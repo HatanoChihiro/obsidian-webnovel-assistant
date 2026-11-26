@@ -4,7 +4,7 @@
 
 # ✍️ WebNovel Assistant
 
-**[English](#english)** | **中文**
+**[English](#english)** | **中文** ｜　**[JP](#japanease)**
 
 [![License](https://img.shields.io/github/license/HatanoChihiro/obsidian-webnovel-assistant?color=blue)](LICENSE)
 [![Obsidian Plugin](https://img.shields.io/badge/Obsidian-Plugin-8b5cf6?logo=obsidian)](https://obsidian.md/plugins?id=web-novel-assistant)
@@ -417,6 +417,32 @@ When the OBS overlay is enabled, its browser source polls the local statistics e
 <br />
 
 <div align="center">
+
+
+---
+<a id="japanease"></a>
+# WebNovel Assistant JP
+
+WebNovel Assistant の日本語ローカライズ・機能拡張版です。
+
+## 主な変更点
+
+- UIの日本語化
+- タイムライン機能の拡張
+- イベント単位での種別管理
+- 執筆支援機能の改善
+- 日本語環境向けのUI調整
+
+## 開発について
+
+本プロジェクトは、AI支援によるコーディングを活用して開発しています。
+
+変更内容の確認、動作検証を継続的に行っています。
+
+## ライセンス
+
+原作のライセンスおよび著作権表示を維持しています。詳細は LICENSE を参照してください。
+
 
 ## 📄 License & 💬 Feedback
 
