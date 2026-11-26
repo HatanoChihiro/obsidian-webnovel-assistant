@@ -415,8 +415,14 @@ Proofreading and note analysis run locally, without automatic dictionary downloa
 When the OBS overlay is enabled, its browser source polls the local statistics endpoint at `127.0.0.1`. Custom CSS that references remote images or fonts may also make the browser source contact those addresses. Settings, writing statistics, and sticky notes are stored in `data.json`; Writing Journey is stored in Novel Info, while native snapshots stay on the current device. See the [User Guide](doc/USER_GUIDE_EN.md#back-up-and-restore-history-data-desktop) for backup and sync scope.
 
 <br />
+
+
 ---
+
+
+
 <a id="japanease"></a>
+
 # WebNovel Assistant JP
 
 WebNovel Assistant の日本語ローカライズ・機能拡張版です。
