@@ -89,7 +89,7 @@ export class HistoryStatsModal extends Modal {
 
 	constructor(app: App, plugin: HistoryStatsModalPlugin) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 		this.plugin = plugin;
 	}
 
@@ -112,16 +112,18 @@ export class HistoryStatsModal extends Modal {
 
 		this.heatDateRowEl = contentEl.createDiv({ cls: 'wn-stats-heat-date-row' });
 		const inputsWrapper = this.heatDateRowEl.createDiv({ cls: 'wn-stats-heat-inputs-wrapper' });
-		inputsWrapper.createDiv({ cls: 'wn-stats-heat-date-label', text: t('modal.start-date-label') });
+		const startField = inputsWrapper.createEl('label', { cls: 'wn-stats-heat-date-field' });
+		startField.createSpan({ cls: 'wn-stats-heat-date-label', text: t('modal.start-date-label') });
 		const defaultStart = window.moment().clone().startOf('year').format('YYYY-MM-DD');
 		const defaultEnd = window.moment().clone().endOf('year').format('YYYY-MM-DD');
-		this.heatStartInput = inputsWrapper.createEl('input', {
+		this.heatStartInput = startField.createEl('input', {
 			type: 'date',
 			cls: 'wn-stats-heat-date-input'
 		});
 		this.heatStartInput.value = this.plugin.settings.heatmapStartDate || defaultStart;
-		inputsWrapper.createDiv({ cls: 'wn-stats-heat-date-label', text: t('modal.end-date-label') });
-		this.heatEndInput = inputsWrapper.createEl('input', {
+		const endField = inputsWrapper.createEl('label', { cls: 'wn-stats-heat-date-field' });
+		endField.createSpan({ cls: 'wn-stats-heat-date-label', text: t('modal.end-date-label') });
+		this.heatEndInput = endField.createEl('input', {
 			type: 'date',
 			cls: 'wn-stats-heat-date-input'
 		});
@@ -188,12 +190,22 @@ const tabs = [
 { id: "year", name: t("modal.by-year") }
 ];
 tabs.forEach(tab => {
-const btn = this.tabGroupEl.createEl("button", { text: tab.name, cls: "wn-stats-tab-btn" });
-if (this.currentTab === tab.id) btn.addClass("is-active");
+const isSelected = this.currentTab === tab.id;
+const btn = this.tabGroupEl.createEl("button", {
+type: "button",
+text: tab.name,
+cls: "wn-stats-tab-btn",
+attr: { "aria-pressed": String(isSelected) }
+});
+if (isSelected) btn.addClass("is-active");
 btn.onclick = () => {
 this.currentTab = tab.id as typeof this.currentTab;
-this.tabGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach(b => b.removeClass("is-active"));
+this.tabGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach(b => {
+b.removeClass("is-active");
+b.setAttribute("aria-pressed", "false");
+});
 btn.addClass("is-active");
+btn.setAttribute("aria-pressed", "true");
 this.renderData();
 };
 });
@@ -206,12 +218,22 @@ const metricTabs = [
 { id: "slackTime", name: t("modal.metric-slack-time") }
 ];
 metricTabs.forEach(tab => {
-const btn = this.metricGroupEl.createEl("button", { text: tab.name, cls: "wn-stats-tab-btn" });
-if (this.currentMetric === tab.id) btn.addClass("is-active");
+const isSelected = this.currentMetric === tab.id;
+const btn = this.metricGroupEl.createEl("button", {
+type: "button",
+text: tab.name,
+cls: "wn-stats-tab-btn",
+attr: { "aria-pressed": String(isSelected) }
+});
+if (isSelected) btn.addClass("is-active");
 btn.onclick = () => {
 this.currentMetric = tab.id as typeof this.currentMetric;
-this.metricGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach(b => b.removeClass("is-active"));
+this.metricGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach(b => {
+b.removeClass("is-active");
+b.setAttribute("aria-pressed", "false");
+});
 btn.addClass("is-active");
+btn.setAttribute("aria-pressed", "true");
 this.renderData();
 };
 });
@@ -298,7 +320,6 @@ this.scrollWrapper = contentEl.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' 
 		const alignedEnd = rangeEnd.clone().isoWeekday(7);
 
 		const totalWeeks = Math.ceil(alignedEnd.diff(alignedStart, 'days') / 7) + 1;
-		const labelOffset = this.contentEl.ownerDocument.body.classList.contains('is-phone') ? 0 : 28;
 
 			// 图例放右上角，先清除旧的
 		const existingLegend = this.heatHeadingEl.querySelector(".wn-stats-heatmap-legend-inline");
@@ -330,7 +351,7 @@ HEAT_LEVELS.forEach(level => {
 			if (w >= 0 && w < totalWeeks) {
 				const spacer = monthRow.createDiv({ cls: 'wn-stats-heatmap-month-label' });
 				spacer.setText(monthStart.format('MMM'));
-				spacer.setCssProps({ left: `calc(${labelOffset}px + ${w} * (100% - ${labelOffset}px) / ${totalWeeks})` });
+				spacer.setCssProps({ left: `${(w / totalWeeks) * 100}%` });
 			}
 		}
 
@@ -398,6 +419,7 @@ HEAT_LEVELS.forEach(level => {
 		if (this.currentTab === 'day') displayKeys = keys.slice(-30);
 
 		if (displayKeys.length === 0) {
+			this.chartContainer.removeClass('is-compact-bars');
 			this.chartContainer.createDiv({ text: t('modal.no-data'), cls: 'wn-stats-empty-msg' });
 			return;
 		}
@@ -420,6 +442,11 @@ HEAT_LEVELS.forEach(level => {
 		currentKey: string
 	): void {
 		this.chartContainer.addClass('wn-stats-bar-mode');
+		const bodyClassList = this.contentEl.ownerDocument.body.classList;
+		const isCompactBars = this.currentTab === 'day'
+			&& ((bodyClassList.contains('is-phone') && displayKeys.length > 7)
+				|| (bodyClassList.contains('is-tablet') && displayKeys.length > 14));
+		this.chartContainer.toggleClass('is-compact-bars', isCompactBars);
 		
 		const maxAbsValue = Math.max(...displayKeys.map(k => Math.abs(getValue(aggregated[k]))), 1);
 

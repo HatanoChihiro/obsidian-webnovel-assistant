@@ -24,7 +24,7 @@ export class TaskAddModal extends Modal {
 		folderPath: string
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 		this.manager = manager;
 		this.defaultPlatform = defaultPlatform;
 		this.onSubmit = onSubmit;
@@ -111,12 +111,16 @@ export class TaskAddModal extends Modal {
 		const typeGroup = typeContainer.createDiv({ cls: 'wn-task-modal-type-group' });
 
 		const wordCountBadge = typeGroup.createEl('button', {
+			type: 'button',
 			text: t('modal.task-type-word-count'),
 			cls: 'wn-task-modal-type-option is-active',
+			attr: { 'aria-pressed': 'true' }
 		});
 		const eventBadge = typeGroup.createEl('button', {
+			type: 'button',
 			text: t('modal.task-type-event'),
 			cls: 'wn-task-modal-type-option',
+			attr: { 'aria-pressed': 'false' }
 		});
 
 		// 字数要求
@@ -145,7 +149,9 @@ export class TaskAddModal extends Modal {
 			e.preventDefault();
 			selectedType = 'wordCount';
 			wordCountBadge.addClass('is-active');
+			wordCountBadge.setAttribute('aria-pressed', 'true');
 			eventBadge.removeClass('is-active');
+			eventBadge.setAttribute('aria-pressed', 'false');
 			targetContainer.hidden = false;
 			snapshotContainer.hidden = false;
 			updatePeriodForType('wordCount');
@@ -155,18 +161,20 @@ export class TaskAddModal extends Modal {
 			e.preventDefault();
 			selectedType = 'event';
 			eventBadge.addClass('is-active');
+			eventBadge.setAttribute('aria-pressed', 'true');
 			wordCountBadge.removeClass('is-active');
+			wordCountBadge.setAttribute('aria-pressed', 'false');
 			targetContainer.hidden = true;
 			snapshotContainer.hidden = true;
 			updatePeriodForType('event');
 		};
 
 		// 按钮
-		const btnContainer = contentEl.createDiv({ cls: 'wn-task-modal-actions' });
-		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
+		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container wn-task-modal-actions' });
+		const cancelBtn = btnContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 
-		const submitBtn = btnContainer.createEl('button', { text: t('common.determine'), cls: 'mod-cta' });
+		const submitBtn = btnContainer.createEl('button', { type: 'button', text: t('common.determine'), cls: 'mod-cta' });
 		submitBtn.onclick = async () => {
 			const platform = platformInput.value.trim();
 			const period = parseInt(periodInput.value, 10);

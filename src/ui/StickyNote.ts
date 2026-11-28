@@ -117,10 +117,11 @@ export class SaveStickyNoteModal extends Modal {
 		const buttonContainer = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttonContainer.addClass('webnovel-btn-container-end');
 		
-		const cancelBtn = buttonContainer.createEl('button', { text: t('common.cancel') });
+		const cancelBtn = buttonContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 		
 		const saveBtn = buttonContainer.createEl('button', { 
+			type: 'button',
 			text: t('common.save'),
 			cls: 'mod-cta'
 		});
@@ -186,7 +187,7 @@ export class ConfirmCloseModal extends Modal {
 		const buttonContainer = contentEl.createDiv({ cls: 'modal-button-container' });
 		buttonContainer.addClass('webnovel-btn-container-end');
 		
-		const dontSaveBtn = buttonContainer.createEl('button', { text: t('modal.do-not-save') });
+		const dontSaveBtn = buttonContainer.createEl('button', { type: 'button', text: t('modal.do-not-save') });
 		dontSaveBtn.onclick = async () => {
 			try {
 				await this.onSubmit(false);
@@ -197,10 +198,11 @@ export class ConfirmCloseModal extends Modal {
 			}
 		};
 		
-		const cancelBtn = buttonContainer.createEl('button', { text: t('common.cancel') });
+		const cancelBtn = buttonContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 		
 		const saveBtn = buttonContainer.createEl('button', { 
+			type: 'button',
 			text: t('common.save'),
 			cls: 'mod-cta'
 		});

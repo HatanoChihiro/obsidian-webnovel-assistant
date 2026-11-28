@@ -9,5 +9,5 @@
 .wn-history-stats-modal .setting-item-heading:first-child .setting-item-name {
 	font-size: 1.15em;
 	font-weight: 700;
-	color: var(--interactive-accent);
+	color: var(--text-normal);
 }

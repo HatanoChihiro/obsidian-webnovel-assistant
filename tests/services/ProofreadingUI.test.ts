@@ -16,6 +16,7 @@ import { DeDiDeScanner } from '../../src/services/proofreading/DeDiDeRule';
 import { PunctuationScanner } from '../../src/services/proofreading/PunctuationRule';
 import type { DeDiDeLexicon } from '../../src/types/proofreading';
 import { getProofreadingDiagnosticDisplayMessage, computeProofreadingPopoverPosition, ProofreadingPopover } from '../../src/ui/ProofreadingPopover';
+import { ChapterReferencePopover } from '../../src/ui/ChapterReferencePopover';
 import type { ProofreadingDiagnostic } from '../../src/types/proofreading';
 import type { EditorView } from '@codemirror/view';
 import { createMockDom } from '../mocks/dom';
@@ -969,6 +970,36 @@ describe('ProofreadingManager prepareDictionaryForEditing, isFileInsideDictionar
 				expect(host2.createDivSpy).not.toHaveBeenCalled();
 				expect(onHide2).toHaveBeenCalledTimes(1);
 			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('closes visible proofreading only when a reference card appears in the same window', () => {
+			vi.useFakeTimers();
+			class ReferencePopover extends ChapterReferencePopover {
+				override registerDomEvent(): void {}
+			}
+			const host = createPopoverHost();
+			const otherHost = createPopoverHost();
+			const onHide = vi.fn();
+			const onHideOther = vi.fn();
+			Object.assign(host.ownerWindow, { MutationObserver: class { observe(): void {} disconnect(): void {} } });
+			const anchor = host.body.createDiv({ cls: 'wn-reference-match' });
+			host.hoveredEls.add(anchor);
+			const proof = new ProofreadingPopover(host.targetEl, host.diag, host.view, host.plugin, true, onHide);
+			const otherProof = new ProofreadingPopover(otherHost.targetEl, otherHost.diag, otherHost.view, otherHost.plugin, true, onHideOther);
+			const reference = new ReferencePopover(anchor as unknown as HTMLElement, [], {} as App);
+			try {
+				vi.advanceTimersByTime(999);
+				expect(onHide).not.toHaveBeenCalled();
+				vi.advanceTimersByTime(1);
+				expect(host.body.querySelector('.wn-reference-popover')).not.toBeNull();
+				expect(onHide).toHaveBeenCalledOnce();
+				expect(onHideOther).not.toHaveBeenCalled();
+			} finally {
+				reference.hide();
+				proof.hide();
+				otherProof.hide();
 				vi.useRealTimers();
 			}
 		});

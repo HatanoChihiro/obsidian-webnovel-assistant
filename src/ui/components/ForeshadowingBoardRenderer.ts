@@ -286,13 +286,14 @@ export class ForeshadowingBoardRenderer {
 		// ─────────────────────────────────────────────
 		const line1 = card.createDiv('wn-foreshadowing-card-line1');
 		
-		const titleWrapper = line1.createDiv('wn-card-title-wrapper');
-		titleWrapper.createSpan({
+		const isPhone = container.ownerDocument.body.classList.contains('is-phone');
+		const headerGroup = line1.createDiv(isPhone ? 'wn-foreshadowing-card-meta' : 'wn-card-title-wrapper');
+		headerGroup.createSpan({
 			cls: `wn-badge wn-foreshadowing-status-badge wn-status-${entry.status}`,
 			text: getForeshadowingStatusText(entry.status)
 		});
 		
-		const titleSpan = titleWrapper.createSpan({
+		const titleSpan = (isPhone ? line1 : headerGroup).createSpan({
 			cls: 'wn-card-description-title',
 			text: entry.description
 		});
@@ -322,7 +323,7 @@ export class ForeshadowingBoardRenderer {
 		};
 
 		if (entry.tags && entry.tags.length > 0) {
-			const tagsWrapper = line1.createDiv('wn-card-tags-wrapper');
+			const tagsWrapper = (isPhone ? headerGroup : line1).createDiv('wn-card-tags-wrapper');
 			for (const tag of entry.tags) {
 				tagsWrapper.createSpan({ cls: 'wn-card-tag-badge', text: `#${tag}` });
 			}
@@ -368,16 +369,16 @@ export class ForeshadowingBoardRenderer {
 					(recoveryFileNames, isStage, note, quote) => {
 						void (async () => {
 							if (!fm) return;
-							if (isStage) {
-								await fm.markAsPartiallyRecovered(foreshadowingFile, entry.description, recoveryFileNames[0], note, quote);
-							} else {
-								await fm.markAsRecovered(foreshadowingFile, entry.description, recoveryFileNames, note, quote);
-							}
-							showPluginNotice(t('notice.foreshadowing-recovered', { links: recoveryFileNames.join('、') }) || '回收变更已更新');
+							const success = isStage
+								? await fm.markAsPartiallyRecovered(foreshadowingFile, entry.description, recoveryFileNames[0], note, quote)
+								: await fm.markAsRecovered(foreshadowingFile, entry.description, recoveryFileNames, note, quote);
+							if (!success) return;
+							showPluginNotice(isStage
+								? t('common.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.PartiallyRecovered) })
+								: t('notice.foreshadowing-recovered', { links: recoveryFileNames.join('、') }));
 							reloadBoard();
 						})();
-					},
-					false // 默认彻底回收
+					}
 				).open();
 			};
 

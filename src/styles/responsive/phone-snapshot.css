@@ -75,6 +75,7 @@ body.is-phone .wn-snapshot-toolbar {
 }
 
 body.is-phone .wn-snapshot-select-group {
+	align-self: end;
 	flex-direction: column;
 	align-items: stretch;
 }

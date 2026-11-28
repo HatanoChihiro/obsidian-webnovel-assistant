@@ -27,7 +27,7 @@ import { FileSuggestModal } from './FileSuggestModal';
 import { Logger } from '../utils/Logger';
 import { formatIgnoredContextSnippet } from '../utils/proofreadingHelpers';
 import { parseDirectorySettingLines, formatDirectorySettingLines } from '../utils/settingHelpers';
-import { applyDestructiveButtonStyle, attachLegacySliderValue } from '../utils/ui';
+import { applyDestructiveButtonStyle, attachLegacySliderValue, getDestructiveButtonClass } from '../utils/ui';
 
 class HistoryRestoreConfirmModal extends Modal {
 	constructor(app: App, private onConfirm: () => Promise<void>) {
@@ -41,24 +41,25 @@ class HistoryRestoreConfirmModal extends Modal {
 			.setDesc(t('setting.history-restore-confirm-desc'))
 			.setHeading();
 
-		new Setting(this.contentEl)
-			.addButton(button => button
-				.setButtonText(t('common.cancel'))
-				.onClick(() => this.close()))
-			.addButton(button => button
-				.setButtonText(t('setting.history-restore-button'))
-				.then(applyDestructiveButtonStyle)
-				.onClick(async () => {
-					button.setDisabled(true);
-					try {
-						await this.onConfirm();
-						this.close();
-					} catch (error) {
-						Logger.error('[SettingsTab] 恢复历史数据失败:', error);
-						showPluginNotice(t('notice.history-restore-failed'));
-						button.setDisabled(false);
-					}
-				}));
+		const actions = this.contentEl.createDiv({ cls: 'wn-base-button-container' });
+		const cancel = actions.createEl('button', { type: 'button', text: t('common.cancel') });
+		cancel.onclick = () => this.close();
+		const confirm = actions.createEl('button', {
+			type: 'button',
+			text: t('setting.history-restore-button'),
+			cls: getDestructiveButtonClass()
+		});
+		confirm.onclick = async () => {
+			confirm.disabled = true;
+			try {
+				await this.onConfirm();
+				this.close();
+			} catch (error) {
+				Logger.error('[SettingsTab] 恢复历史数据失败:', error);
+				showPluginNotice(t('notice.history-restore-failed'));
+				confirm.disabled = false;
+			}
+		};
 	}
 
 	onClose(): void {
@@ -161,14 +162,28 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		}
 
 		tabs.forEach(tab => {
+			const isSelected = this.activeTab === tab.id;
 			const tabEl = navContainer.createDiv({
-				cls: `webnovel-tab-item ${this.activeTab === tab.id ? 'is-active' : ''}`,
-				text: tab.name
+				cls: `webnovel-tab-item ${isSelected ? 'is-active' : ''}`,
+				text: tab.name,
+				attr: {
+					role: 'button',
+					tabindex: '0',
+					'aria-pressed': String(isSelected)
+				}
 			});
-			tabEl.onclick = () => {
+			const selectTab = () => {
 				this.activeTab = tab.id;
 				this.renderSettings();
 			};
+			tabEl.onclick = selectTab;
+			tabEl.addEventListener('keydown', (e: KeyboardEvent) => {
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					selectTab();
+					containerEl.querySelector<HTMLElement>('.webnovel-tab-item.is-active')?.focus({ preventScroll: true });
+				}
+			});
 		});
 
 		// 渲染对应选项卡内容

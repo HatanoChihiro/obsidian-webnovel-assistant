@@ -76,6 +76,7 @@
 .wn-add-lore-modal .wn-lore-relation-toggle-btn,
 .wn-add-lore-modal .wn-lore-relation-remove-btn {
 	height: 30px;
+	min-height: 30px;
 	width: 30px;
 	min-width: 30px;
 	box-sizing: border-box;

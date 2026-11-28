@@ -371,6 +371,7 @@ export class WritingJourneyBoardRenderer {
 		}
 
 		if (event.type === 'chapter.status_changed') {
+			row.addClass('wn-writing-journey-item-status');
 			const actionsEl = contentEl.createDiv('wn-writing-journey-item-actions');
 			const snapshotBtn = actionsEl.createEl('button', {
 				cls: 'wn-writing-journey-btn-snapshot mod-cta',

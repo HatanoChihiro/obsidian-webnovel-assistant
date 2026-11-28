@@ -5,7 +5,7 @@
 
 /* Foreshadowing View */
 .wn-foreshadowing-input-modal h2 {
-	color: var(--interactive-accent);
+	color: var(--text-normal);
 	margin: 0 0 8px 0;
 	padding: 0;
 }

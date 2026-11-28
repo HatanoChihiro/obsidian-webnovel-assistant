@@ -40,18 +40,20 @@
 
 .wn-task-modal-type-group {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	margin-top: 6px;
 	margin-bottom: 12px;
 }
 
 .wn-task-modal-type-option {
-	flex: 1;
+	flex: 1 1 auto;
 	padding: 6px 12px;
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 	color: var(--text-muted);
 	border-radius: 16px;
+	font-family: var(--font-interface);
 	font-size: var(--font-ui-small);
 	font-weight: 500;
 	cursor: pointer;
@@ -65,10 +67,28 @@
 	background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary));
 }
 
-.wn-task-modal-type-option.is-active {
+.wn-task-modal-type-option:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+.wn-task-modal-type-option.is-active,
+.wn-task-modal-type-option[aria-pressed="true"] {
 	border-color: var(--interactive-accent);
-	background: var(--interactive-accent);
-	color: var(--text-on-accent, #ffffff);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	color: var(--text-normal);
 	font-weight: 600;
-	box-shadow: 0 2px 6px color-mix(in srgb, var(--interactive-accent) 30%, transparent);
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+body:is(.is-phone, .is-tablet) .wn-task-modal-content .wn-task-modal-type-group button.wn-task-modal-type-option {
+	height: auto;
+	min-height: 32px;
+	padding: 5px 12px;
+	line-height: 1.3;
+	white-space: normal;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
 }

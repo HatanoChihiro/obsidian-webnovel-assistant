@@ -296,11 +296,12 @@ body .wn-corkboard-card-content .wn-corkboard-textarea:focus {
 
 .wn-corkboard-toggle-btn {
 	background: transparent;
-	border: none;
+	border: 1px solid transparent;
 	color: var(--text-muted);
 	padding: 4px 14px;
 	cursor: pointer;
 	transition: all 0.2s ease;
+	font-family: var(--font-interface);
 	font-size: 0.9em;
 	border-radius: 6px;
 }
@@ -312,9 +313,17 @@ body .wn-corkboard-card-content .wn-corkboard-textarea:focus {
 }
 
 
-.wn-corkboard-toggle-btn.active {
-	background-color: var(--background-primary);
+.wn-corkboard-toggle-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: -2px;
+}
+
+
+.wn-corkboard-toggle-btn.active,
+.wn-corkboard-toggle-btn[aria-pressed="true"] {
+	background-color: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	border-color: var(--interactive-accent);
 	color: var(--text-normal);
-	font-weight: 500;
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--background-modifier-border);
+	font-weight: 600;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }

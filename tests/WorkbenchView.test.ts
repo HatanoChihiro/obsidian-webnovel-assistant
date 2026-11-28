@@ -211,6 +211,7 @@ vi.mock('obsidian', () => {
 			}
 		},
 		setIcon: vi.fn(),
+		setTooltip: vi.fn((el: MockElement, label: string) => el.setAttr('aria-label', label)),
 		Notice: vi.fn(),
 		Menu: MockMenu,
 		Modal: MockModal,

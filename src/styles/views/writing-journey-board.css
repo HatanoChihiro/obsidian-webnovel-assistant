@@ -222,3 +222,41 @@ body.is-phone .wn-writing-journey-deleted-tag {
 		overflow-wrap: anywhere;
 	}
 }
+
+body.is-phone .wn-writing-journey-item-status > .wn-writing-journey-content {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		"title title"
+		"detail actions";
+	align-items: center;
+	gap: 4px 8px;
+	overflow: visible;
+}
+
+body.is-phone .wn-writing-journey-item-status.is-deleted > .wn-writing-journey-content {
+	grid-template-areas:
+		"title deleted"
+		"detail actions";
+}
+
+body.is-phone .wn-writing-journey-item-status .wn-writing-journey-title {
+	grid-area: title;
+}
+
+body.is-phone .wn-writing-journey-item-status .wn-writing-journey-detail {
+	grid-area: detail;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+body.is-phone .wn-writing-journey-item-status .wn-writing-journey-item-actions {
+	grid-area: actions;
+	justify-self: end;
+	margin-left: 0;
+}
+
+body.is-phone .wn-writing-journey-item-status .wn-writing-journey-deleted-tag {
+	grid-area: deleted;
+	justify-self: end;
+}

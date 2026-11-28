@@ -109,8 +109,42 @@ body.is-phone .wn-foreshadowing-board-card {
 }
 
 
-body.is-phone .wn-card-description-title {
-	font-size: var(--wn-phone-font-title);
+body.is-phone .wn-foreshadowing-card-line1 {
+	justify-content: flex-start;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+
+body.is-phone .wn-foreshadowing-card-meta {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	flex-shrink: 0;
+	gap: 6px;
+	min-width: min-content;
+	max-width: 30%;
+}
+
+
+body.is-phone .wn-foreshadowing-card-line1 .wn-card-description-title {
+	min-width: 0;
+	font-size: var(--wn-phone-font-body);
+	white-space: normal;
+	overflow: visible;
+	overflow-wrap: anywhere;
+}
+
+
+body.is-phone .wn-foreshadowing-card-line1 .wn-card-tags-wrapper {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+
+body.is-phone .wn-foreshadowing-card-line1 .wn-card-importance-btn {
+	top: 0;
+	transform: none;
 }
 
 
@@ -211,13 +245,47 @@ body.is-phone .wn-card-actions-wrapper {
 
 body.is-phone .wn-card-action-btn {
 	font-size: var(--wn-phone-font-control);
-	padding: 0 0.625em;
-	height: 2em;
+	padding: 0.25em 0.625em;
+	height: auto;
 	min-height: 2em;
-	max-height: 2em;
-	line-height: 2em;
+	line-height: 1.25;
 	border-radius: 4px;
 	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}
+
+
+/* 手机端伏笔侧栏条目底栏与操作按钮（横竖屏统一紧凑高度，允许换行防 320px 裁切） */
+body.is-phone .wn-foreshadowing-entry-footer {
+	margin-top: 6px;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+
+body.is-phone .wn-foreshadowing-entry-actions {
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+	margin: 0;
+}
+
+
+body.is-phone .wn-foreshadowing-action-btn,
+body.is-phone .wn-foreshadowing-recover-btn,
+body.is-phone .wn-foreshadowing-deprecate-btn {
+	font-size: var(--wn-phone-font-control);
+	padding: 0.25em 0.75em;
+	height: auto;
+	min-height: 2em;
+	border-radius: 4px;
+	line-height: 1.25;
+	margin: 0;
+	white-space: normal;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;

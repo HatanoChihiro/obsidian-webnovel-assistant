@@ -218,7 +218,7 @@ export class TimelineFormComponent {
 					if (opt.value === initialValue || initialFile?.path === opt.file.path) option.selected = true;
 				});
 				
-				const removeBtn = row.createEl('button', { text: '−' });
+				const removeBtn = row.createEl('button', { type: 'button', text: '−' });
 				removeBtn.addClass('webnovel-tl-remove-btn-sm');
 				removeBtn.setAttr('aria-label', t('modal.delete-this-chapter'));
 				removeBtn.onclick = () => {
@@ -234,7 +234,7 @@ export class TimelineFormComponent {
 				createChapterRow();
 			}
 			
-			const addChapterBtn = chapterListContainer.createEl('button', { text: t('modal.add-chapter') });
+			const addChapterBtn = chapterListContainer.createEl('button', { type: 'button', text: t('modal.add-chapter') });
 			addChapterBtn.addClass('webnovel-tl-add-btn-sm');
 			addChapterBtn.onclick = () => {
 				const { row } = createChapterRow();
@@ -248,7 +248,7 @@ export class TimelineFormComponent {
 			quoteInput.placeholder = t('modal.associated-quote-placeholder');
 			quoteInput.addClass('webnovel-tl-desc-input-edit');
 			
-			const deleteEventBtn = eventBlock.createEl('button', { text: t('modal.delete-this-event') });
+			const deleteEventBtn = eventBlock.createEl('button', { type: 'button', text: t('modal.delete-this-event') });
 			deleteEventBtn.addClass('webnovel-tl-delete-event-btn');
 			deleteEventBtn.onclick = () => {
 				eventBlock.remove();
@@ -262,7 +262,7 @@ export class TimelineFormComponent {
 
 		existingItems.forEach(item => createEventBlock(item));
 
-		const addEventBtn = eventsContainer.createEl('button', { text: t('modal.add-event') });
+		const addEventBtn = eventsContainer.createEl('button', { type: 'button', text: t('modal.add-event') });
 		addEventBtn.addClass('webnovel-tl-add-event-btn');
 		addEventBtn.onclick = () => {
 			const { eventBlock } = createEventBlock();
@@ -295,7 +295,7 @@ export class TimelineFormComponent {
 			});
 			if (initialValue) select.value = initialValue;
 
-			const removeBtn = row.createEl('button', { text: '−' });
+			const removeBtn = row.createEl('button', { type: 'button', text: '−' });
 			removeBtn.addClass('webnovel-tl-remove-btn-sm');
 			removeBtn.setAttr('aria-label', t('modal.delete-this-lore'));
 			removeBtn.onclick = () => {
@@ -313,7 +313,7 @@ export class TimelineFormComponent {
 			createLoreRow();
 		}
 
-		const addLoreBtn = loreListContainer.createEl('button', { text: t('modal.add-lore') });
+		const addLoreBtn = loreListContainer.createEl('button', { type: 'button', text: t('modal.add-lore') });
 		addLoreBtn.addClass('webnovel-tl-add-btn-sm');
 		addLoreBtn.onclick = () => {
 			const { row } = createLoreRow();
@@ -337,15 +337,15 @@ export class TimelineFormComponent {
 
 		// 按钮
 		let isSaving = false;
-		const btnRow = form.createDiv({ cls: 'wn-timeline-form-btns' });
-		const cancelBtn = btnRow.createEl('button', { text: t('common.cancel'), cls: 'wn-timeline-action-btn' });
+		const btnRow = form.createDiv({ cls: 'wn-base-button-container wn-timeline-form-btns' });
+		const cancelBtn = btnRow.createEl('button', { type: 'button', text: t('common.cancel'), cls: 'wn-timeline-action-btn' });
 		cancelBtn.onclick = () => {
 			if (isSaving) return;
 			form.remove();
 			onCancel();
 		};
 
-		const saveBtn = btnRow.createEl('button', { text: submitText || t('common.add'), cls: 'wn-timeline-action-btn mod-cta' });
+		const saveBtn = btnRow.createEl('button', { type: 'button', text: submitText || t('common.add'), cls: 'wn-timeline-action-btn mod-cta' });
 		saveBtn.onclick = () => {
 			if (isSaving) return;
 			const isTimePending = Boolean(timePendingCheckbox.checked);

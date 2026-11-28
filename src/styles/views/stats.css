@@ -47,29 +47,40 @@
 /* Stats Tab Group */
 
 .wn-stats-tab-btn {
-	background: transparent;
-	border: none;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
 	box-shadow: none;
 	color: var(--text-muted);
 	cursor: pointer;
 	padding: 4px 8px;
 	border-radius: 4px;
-	transition: all 0.2s;
+	transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+	font-family: var(--font-interface);
+	font-weight: 500;
 	font-size: 0.85em;
 }
 
 
 /* Stats Tab Btn */
 .wn-stats-tab-btn:hover {
-	background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
-	color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+	color: var(--text-normal);
 }
 
 
-.wn-stats-tab-btn.is-active {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	font-weight: bold;
+.wn-stats-tab-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+
+.wn-stats-tab-btn.is-active,
+.wn-stats-tab-btn[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	border-color: var(--interactive-accent);
+	color: var(--text-normal);
+	font-weight: 600;
 }
 
 
@@ -227,6 +238,7 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 	margin-top: 6px;
 	color: var(--text-muted);
 	white-space: nowrap;
+	flex-shrink: 0;
 }
 
 
@@ -236,6 +248,19 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 	font-weight: bold;
 	font-family: var(--font-monospace);
 	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+
+.wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars {
+	min-width: 100%;
+	width: max-content;
+}
+
+
+.wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-label,
+.wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-value {
+	display: none;
 }
 
 
@@ -320,14 +345,17 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 	position: relative;
 	height: 20px;
 	margin-bottom: 4px;
-	margin-left: 28px;
+	margin-left: 30px;
+	overflow: hidden;
 }
 
 
 .wn-stats-heatmap-month-label {
 	position: absolute;
 	font-size: 0.7em;
+	line-height: 1.2;
 	color: var(--text-muted);
+	white-space: nowrap;
 }
 
 

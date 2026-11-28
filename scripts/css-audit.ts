@@ -135,9 +135,10 @@ const genericDragClasses = new Set([
 const ownedViewDataTypes = new Set([
 	'webnovel-workbench',
 	'webnovel-corkboard',
-	'timeline',
-	'webnovel-status',
-	'immersive-sticky-notes',
+	'wn-timeline-view',
+	'writing-status-view',
+	'foreshadowing-view',
+	'immersive-sticky-notes-view',
 ]);
 
 const requiredDeclarations = [

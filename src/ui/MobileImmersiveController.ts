@@ -138,7 +138,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 		}
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-immersive-mobile-settings-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-immersive-mobile-settings-modal');
 	}
 
 	onOpen(): void {

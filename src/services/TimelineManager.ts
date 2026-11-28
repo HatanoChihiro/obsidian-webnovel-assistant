@@ -1585,22 +1585,24 @@ export class TimelineManager {
 		return index;
 	}
 
-	async updateEntry(index: number, updated: TimelineEntry, folderPath?: string, expectedEntry?: TimelineEntry, expectedSource?: { file: TFile; path: string }): Promise<string> {
-		const folder = this.normalizeFolderPath(folderPath);
+	private assertTimelineSource(folder: string, expectedSource?: { file: TFile; path: string }): void {
 		const expectedFile = expectedSource?.file;
 		const expectedPath = expectedSource?.path;
-		const assertSource = (): void => {
-			if (expectedFile && (this.getTimelineFile(folder) !== expectedFile || expectedFile.path !== expectedPath)) {
-				showPluginNotice(t('timeline.conflict-notice'));
-				throw new Error(t('timeline.conflict-notice'));
-			}
-		};
+		if (expectedFile && (this.getTimelineFile(folder) !== expectedFile || expectedFile.path !== expectedPath)) {
+			showPluginNotice(t('timeline.conflict-notice'));
+			throw new Error(t('timeline.conflict-notice'));
+		}
+	}
+
+	async updateEntry(index: number, updated: TimelineEntry, folderPath?: string, expectedEntry?: TimelineEntry, expectedSource?: { file: TFile; path: string }): Promise<string> {
+		const folder = this.normalizeFolderPath(folderPath);
 		const canonicalUpdated = { ...updated, lores: this.canonicalizeLoreList(updated.lores || [], folder) };
 		const frozenUpdated = deepFreezeEntry(deepCloneEntry(canonicalUpdated));
 		const frozenExpected = expectedEntry ? deepFreezeEntry(deepCloneEntry(expectedEntry)) : undefined;
+		const capturedSource = expectedSource ? { file: expectedSource.file, path: expectedSource.path } : undefined;
 
 		return this.writer.enqueue(async () => {
-			assertSource();
+			this.assertTimelineSource(folder, capturedSource);
 			const file = this.getTimelineFile(folder);
 			if (!file) return '';
 
@@ -1608,7 +1610,7 @@ export class TimelineManager {
 			let writeSuccess = false;
 
 			await this.processTimelineFile(file, (existing) => {
-				assertSource();
+				this.assertTimelineSource(folder, capturedSource);
 				const latestEntries = this.parseEntries(existing, folder);
 				const pendingEvents = this.parsePendingEvents(existing);
 				const targetIndex = this.resolveTargetIndex(latestEntries, index, frozenExpected);
@@ -1663,11 +1665,13 @@ export class TimelineManager {
 		});
 	}
 
-	async deleteEntry(index: number, folderPath?: string, expectedEntry?: TimelineEntry): Promise<string> {
+	async deleteEntry(index: number, folderPath?: string, expectedEntry?: TimelineEntry, expectedSource?: { file: TFile; path: string }): Promise<string> {
 		const folder = this.normalizeFolderPath(folderPath);
 		const frozenExpected = expectedEntry ? deepFreezeEntry(deepCloneEntry(expectedEntry)) : undefined;
+		const capturedSource = expectedSource ? { file: expectedSource.file, path: expectedSource.path } : undefined;
 
 		return this.writer.enqueue(async () => {
+			this.assertTimelineSource(folder, capturedSource);
 			const file = this.getTimelineFile(folder);
 			if (!file) return '';
 
@@ -1675,6 +1679,7 @@ export class TimelineManager {
 			let writeSuccess = false;
 
 			await this.processTimelineFile(file, (existing) => {
+				this.assertTimelineSource(folder, capturedSource);
 				const latestEntries = this.parseEntries(existing, folder);
 				const pendingEvents = this.parsePendingEvents(existing);
 				const targetIndex = this.resolveTargetIndex(latestEntries, index, frozenExpected);

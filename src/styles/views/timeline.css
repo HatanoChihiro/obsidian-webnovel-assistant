@@ -22,7 +22,7 @@
 .wn-timeline-view-title {
 	font-size: 1.1em;
 	font-weight: bold;
-	color: var(--interactive-accent);
+	color: var(--text-normal);
 	margin-top: 8px;
 }
 
@@ -280,6 +280,7 @@
 	color: var(--text-muted);
 	line-height: 1.5;
 	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 
@@ -335,25 +336,54 @@
 
 .wn-timeline-filter-btn {
 	padding: 4px 10px;
-	border-radius: 4px;
+	border-radius: var(--radius-s, 4px);
 	border: 1px solid var(--background-modifier-border);
-	background: transparent;
+	background: var(--background-secondary);
 	color: var(--text-muted);
 	cursor: pointer;
+	font-family: var(--font-interface);
 	font-size: 0.85em;
+	line-height: 1.3;
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 
 .wn-timeline-filter-btn:hover {
-	border-color: var(--interactive-accent);
-	color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+	color: var(--text-normal);
 }
 
 
-.wn-timeline-filter-btn.is-active {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
+.wn-timeline-filter-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+
+.wn-timeline-filter-btn.is-active,
+.wn-timeline-filter-btn[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	color: var(--text-normal);
 	border-color: var(--interactive-accent);
+	font-weight: 600;
+}
+
+
+body:is(.is-phone, .is-tablet) .wn-timeline-view-container .wn-timeline-filter-btn {
+	height: auto;
+	min-height: 32px;
+	min-width: 32px;
+	white-space: normal;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}
+
+
+body.is-phone .wn-timeline-view-container .wn-timeline-filter-btn {
+	font-size: var(--wn-phone-font-control);
 }
 
 
@@ -376,11 +406,47 @@
 	background: var(--background-primary);
 	color: var(--text-muted);
 	cursor: pointer;
+	font-family: var(--font-interface);
 	font-size: 0.85em;
+}
+
+
+body:is(.is-phone, .is-tablet) .wn-timeline-view-container .wn-timeline-actions button.wn-timeline-action-btn {
+	height: auto;
+	min-height: 2em;
+	padding: 0.25em 0.75em;
+	line-height: 1.25;
+	box-sizing: border-box;
 }
 
 
 .wn-timeline-action-btn:hover {
 	border-color: var(--interactive-accent);
-	color: var(--interactive-accent);
+	color: var(--text-normal);
+}
+
+
+.wn-timeline-action-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+
+.wn-timeline-actions button.wn-timeline-action-btn.wn-timeline-delete-btn {
+	background: color-mix(in srgb, var(--wn-status-failed) 12%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--wn-status-failed) 55%, var(--background-modifier-border));
+	color: var(--text-normal);
+}
+
+
+.wn-timeline-actions button.wn-timeline-action-btn.wn-timeline-delete-btn:hover {
+	background: color-mix(in srgb, var(--wn-status-failed) 22%, var(--background-primary));
+	border-color: var(--wn-status-failed);
+	color: var(--text-normal);
+}
+
+
+.wn-timeline-actions button.wn-timeline-action-btn.wn-timeline-delete-btn:focus-visible {
+	outline: 2px solid var(--wn-status-failed);
+	outline-offset: 1px;
 }

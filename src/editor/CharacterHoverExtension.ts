@@ -1,8 +1,7 @@
 import type { App, WorkspaceLeaf, TFile } from 'obsidian';
 import { MarkdownView } from 'obsidian';
-import type { Extension } from '@codemirror/state';
-import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
-import { ViewPlugin, Decoration } from '@codemirror/view';
+import { Prec, type Extension } from '@codemirror/state';
+import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { AccurateCountSettings } from '../types/settings';
 import type { CharacterManager } from '../services/CharacterManager';
 import { isLorePopoverEnabled } from '../utils/platform';
@@ -123,7 +122,8 @@ export function buildCharacterHoverExtension(app: App, plugin: CharacterHoverPlu
 			return Decoration.set(builder.sort((a, b) => a.from - b.from));
 		}
 	}, {
-		decorations: v => v.decorations,
+		// 短词标记嵌在默认优先级的外框内，避免切开整段对话的边框。
+		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
 			mouseover(e: MouseEvent, _view: EditorView) {
 				const target = (e.target as HTMLElement)?.closest('.wn-character-match') as HTMLElement;

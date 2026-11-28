@@ -65,7 +65,7 @@ export class DailyStatsModal extends Modal {
 		super(app);
 		this.plugin = plugin;
 		this.date = date;
-		this.modalEl.addClass('wn-plugin-modal', 'wn-daily-stats-modal-container');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-daily-stats-modal-container');
 	}
 
 	open(): void {

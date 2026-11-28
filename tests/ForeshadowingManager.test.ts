@@ -278,6 +278,21 @@ describe('ForeshadowingManager', () => {
     });
 
     describe('Staged Recovery Parsing & Management', () => {
+        it.each(['Staged Progress', 'Resolution in Progress'])('parses the English status %s as partially recovered', (status) => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const markdown = [
+                '## Hidden Passage',
+                '> [[Chapter 1]] - 2026-01-01 12:00',
+                '> A draft moved the curtain.',
+                '',
+                '**Status**：' + status
+            ].join('\n');
+
+            const entries = manager.parseEntries(markdown);
+            expect(entries).toHaveLength(1);
+            expect(entries[0].status).toBe(ForeshadowingStatus.PartiallyRecovered);
+        });
+
         it('parseEntries should correctly parse staged recovery entries', () => {
             const manager = new ForeshadowingManager(mockApp, mockPlugin);
             const markdown = `

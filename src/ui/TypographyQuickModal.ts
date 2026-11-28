@@ -22,7 +22,7 @@ export class TypographyQuickModal extends Modal {
 		private plugin: TypographyQuickPlugin
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 	}
 
 	onOpen(): void {

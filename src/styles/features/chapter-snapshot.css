@@ -177,10 +177,20 @@
 	cursor: pointer;
 }
 
+.wn-snapshot-toolbar-actions button:focus-visible,
+.wn-snapshot-replay-toolbar button:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
 .wn-snapshot-btn-single.is-active,
-.wn-snapshot-btn-only-differences.is-active {
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent);
+.wn-snapshot-btn-single[aria-pressed="true"],
+.wn-snapshot-btn-only-differences.is-active,
+.wn-snapshot-btn-only-differences[aria-pressed="true"] {
+	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
+	font-weight: 600;
 }
 
 .wn-snapshot-panel.is-replay .wn-snapshot-toolbar {
@@ -239,9 +249,12 @@
 	white-space: nowrap;
 }
 
-.wn-snapshot-replay-speed-btn.is-active {
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent);
+.wn-snapshot-replay-speed-btn.is-active,
+.wn-snapshot-replay-speed-btn[aria-pressed="true"] {
+	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
+	font-weight: 600;
 }
 
 .wn-snapshot-replay-body {
@@ -429,16 +442,30 @@
 	margin-left: 8px;
 }
 
+body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writing-journey-btn-snapshot.mod-cta,
 button.wn-writing-journey-btn-snapshot.mod-cta {
+	font-family: var(--font-interface);
 	font-size: calc(var(--font-ui-smaller) * 0.9);
-	font-weight: var(--font-normal);
+	font-weight: 600;
 	line-height: var(--line-height-normal);
 	height: auto;
 	min-height: 0;
 	/* Lift the visible glyphs slightly without changing the button height. */
 	padding: 0.5px 8px 1.5px;
 	border-radius: var(--radius-s);
+	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
 	cursor: pointer;
+}
+
+body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writing-journey-btn-snapshot.mod-cta:hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 26%, var(--background-primary));
+}
+
+body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writing-journey-btn-snapshot.mod-cta:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }
 
 .wn-snapshot-panel.is-single-view .wn-snapshot-row {

@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 import { Modal, Setting } from 'obsidian';
 import { t } from '../i18n';
+import { getDestructiveButtonClass } from '../utils/ui';
 
 export class RestoreSnapshotConfirmModal extends Modal {
 	private readonly ownerDoc: Document;
@@ -56,13 +57,14 @@ export class RestoreSnapshotConfirmModal extends Modal {
 				: t('snapshot.replay-restore-confirm-desc', { time: this.timeLabel, path: this.targetPath })
 		});
 
-		const btnContainer = contentEl.createDiv({ cls: 'wn-snapshot-restore-modal-actions' });
-		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
+		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container wn-snapshot-restore-modal-actions' });
+		const cancelBtn = btnContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.cancel();
 
 		const confirmBtn = btnContainer.createEl('button', {
+			type: 'button',
 			text: t('snapshot.replay-restore-confirm-btn'),
-			cls: 'mod-warning'
+			cls: getDestructiveButtonClass()
 		});
 		confirmBtn.onclick = () => this.confirm();
 	}

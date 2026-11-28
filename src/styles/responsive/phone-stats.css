@@ -69,16 +69,30 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 
 
 .is-phone .wn-history-stats-modal .wn-stats-heat-inputs-wrapper {
-	display: flex;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr)) max-content;
 	align-items: center;
 	gap: 4px;
-	flex-wrap: nowrap;
+	font-size: min(var(--wn-phone-ui-font-size), 4.5vw);
+	max-width: 28em;
+}
+
+
+.is-phone .wn-history-stats-modal .wn-stats-heat-date-field {
+	gap: 4px;
+	min-width: 0;
+}
+
+
+.is-phone .wn-history-stats-modal .wn-stats-heat-date-input {
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 
 .is-phone .wn-history-stats-modal .wn-stats-heat-date-input,
 .is-phone .wn-history-stats-modal .wn-stats-heat-today-btn {
-	font-size: var(--wn-phone-font-control);
+	font-size: 0.8em;
 	padding: 0.2em 0.5em;
 	height: 2em;
 	line-height: 1.2;
@@ -86,6 +100,21 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 	align-items: center;
 	box-sizing: border-box;
 	border-radius: 4px;
+}
+
+
+@media (max-width: 460px) {
+	.is-phone .wn-history-stats-modal .wn-stats-heat-date-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		opacity: 0;
+	}
+
+	.is-phone .wn-history-stats-modal .wn-stats-heat-date-input {
+		padding-inline: 0.35em;
+	}
 }
 
 
@@ -142,19 +171,27 @@ body.is-phone .wn-history-stats-modal .wn-stats-filter-row {
 body.is-phone .wn-history-stats-modal .wn-stats-time-tabs,
 body.is-phone .wn-history-stats-modal .wn-stats-metric-tabs {
 	display: flex;
-	gap: 2px;
+	gap: 4px;
 	width: auto;
-	flex-wrap: nowrap;
+	flex-wrap: wrap;
 }
 
 
 .is-phone .wn-history-stats-modal .wn-stats-tab-btn {
 	font-size: var(--wn-phone-font-control);
-	padding: 0.2em 0.45em;
-	height: 2em;
-	line-height: 1;
+	padding: 0.25em 0.5em;
+	height: auto;
+	min-height: 2em;
+	line-height: 1.25;
+	white-space: normal;
 	box-sizing: border-box;
 	border-radius: 4px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-chart-scroll-wrapper {
+	overflow-x: auto;
+	padding-bottom: 4px;
 }
 
 
@@ -162,9 +199,51 @@ body.is-phone .wn-history-stats-modal .wn-stats-metric-tabs {
 	height: 11.25em;
 	min-height: 11.25em;
 	margin-top: 2px;
-	padding: 0.25em 0.125em 1.75em;
+	padding: 0.25em 0.125em 0.5em;
 	box-sizing: border-box;
 	display: flex;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) {
+	min-width: max-content;
+	gap: 4px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-col {
+	flex: 0 0 42px;
+	width: 42px;
+	min-width: 42px;
+	max-width: 42px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-bar {
+	width: 20px;
+	min-width: 20px;
+	max-width: 20px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars {
+	gap: 2px;
+	padding: 0.35em 0.125em 0.25em;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-col {
+	min-width: 6px;
+	max-width: none;
+	flex: 1 1 0;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-bar {
+	width: 100%;
+	min-width: 4px;
+	max-width: 24px;
+	border-radius: 2px 2px 0 0;
 }
 
 
@@ -181,10 +260,12 @@ body.is-phone .wn-history-stats-modal .wn-stats-large-value {
 body.is-phone .wn-history-stats-modal .wn-stats-time-tabs .wn-stats-tab-btn,
 body.is-phone .wn-history-stats-modal .wn-stats-metric-tabs .wn-stats-tab-btn {
 	font-size: var(--wn-phone-font-control);
-	padding: 0.2em 0.45em;
-	height: 2em;
-	line-height: 1;
+	padding: 0.25em 0.5em;
+	height: auto;
+	min-height: 2em;
+	line-height: 1.25;
 	min-width: 0;
+	white-space: normal;
 	box-sizing: border-box;
 	border-radius: 4px;
 }

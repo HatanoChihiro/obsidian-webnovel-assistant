@@ -238,42 +238,55 @@
 	height: 22px;
 	line-height: 1;
 	padding: 0 8px;
+	font-family: var(--font-interface);
 	font-size: 0.75em;
 	font-weight: 500;
-	border: none;
+	border: 1px solid transparent;
 	border-radius: 4px;
 	box-shadow: none;
 	cursor: pointer;
 	margin-right: 0;
-	color: var(--text-on-accent, #ffffff);
-	transition: background 0.15s ease, opacity 0.15s ease;
+	color: var(--text-normal);
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+	box-sizing: border-box;
 }
 
 
 .wn-task-card .wn-task-complete-btn,
 .wn-task-complete-btn {
-	background: color-mix(in srgb, var(--interactive-accent) 25%, var(--wn-status-done) 75%);
+	background: color-mix(in srgb, var(--wn-status-done) 18%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--wn-status-done) 65%, var(--background-modifier-border));
 	margin-right: 0;
 }
 
 
 .wn-task-card .wn-task-complete-btn:hover,
 .wn-task-complete-btn:hover {
-	opacity: 0.9;
-	background: color-mix(in srgb, var(--interactive-accent) 15%, var(--wn-status-done) 85%);
+	background: color-mix(in srgb, var(--wn-status-done) 28%, var(--background-primary));
+	border-color: var(--wn-status-done);
 }
 
 
 .wn-task-card .wn-task-abandon-btn,
 .wn-task-abandon-btn {
-	background: color-mix(in srgb, var(--interactive-accent) 25%, var(--text-error, var(--interactive-accent)) 75%);
+	background: color-mix(in srgb, var(--wn-status-failed) 16%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--wn-status-failed) 65%, var(--background-modifier-border));
 }
 
 
 .wn-task-card .wn-task-abandon-btn:hover,
 .wn-task-abandon-btn:hover {
-	opacity: 0.9;
-	background: color-mix(in srgb, var(--interactive-accent) 15%, var(--text-error, var(--interactive-accent)) 85%);
+	background: color-mix(in srgb, var(--wn-status-failed) 26%, var(--background-primary));
+	border-color: var(--wn-status-failed);
+}
+
+
+.wn-task-card .wn-task-complete-btn:focus-visible,
+.wn-task-card .wn-task-abandon-btn:focus-visible,
+.wn-task-complete-btn:focus-visible,
+.wn-task-abandon-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }
 
 

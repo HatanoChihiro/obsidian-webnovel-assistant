@@ -1,7 +1,7 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import { Modal, Setting, type App } from 'obsidian';
 import { t } from '../i18n';
-import { applyDestructiveButtonStyle } from '../utils/ui';
+import { applyDestructiveButtonStyle, getDestructiveButtonClass } from '../utils/ui';
 
 export type DailyStatsAction =
 	| { type: 'reset-all' }
@@ -20,17 +20,18 @@ class ConfirmDailyStatsClearAllModal extends Modal {
 			.setDesc(t('command.daily-stats-clear-all-confirm-desc'))
 			.setHeading();
 
-		new Setting(this.contentEl)
-			.addButton(button => button
-				.setButtonText(t('common.cancel'))
-				.onClick(() => this.close()))
-			.addButton(button => button
-				.setButtonText(t('common.confirm'))
-				.then(applyDestructiveButtonStyle)
-				.onClick(() => {
-					this.onConfirm();
-					this.close();
-				}));
+		const actions = this.contentEl.createDiv({ cls: 'wn-base-button-container' });
+		const cancel = actions.createEl('button', { type: 'button', text: t('common.cancel') });
+		cancel.onclick = () => this.close();
+		const confirm = actions.createEl('button', {
+			type: 'button',
+			text: t('common.confirm'),
+			cls: getDestructiveButtonClass()
+		});
+		confirm.onclick = () => {
+			this.onConfirm();
+			this.close();
+		};
 	}
 
 	onClose(): void {

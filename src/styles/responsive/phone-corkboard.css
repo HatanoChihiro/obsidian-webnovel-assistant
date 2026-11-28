@@ -2,6 +2,11 @@
 /* ==========================================================================
    手机端专属微调 (Tablet 平板端维持 Desktop 原生样式)
    ========================================================================== */
+body.is-phone .workspace-leaf-content[data-type="webnovel-workbench"] .wn-workbench-container {
+	padding-inline: 16px;
+}
+
+
 body.is-phone .wn-corkboard-card {
 	min-height: var(--wn-phone-card-min-height);
 	font-size: 1em;
@@ -60,8 +65,50 @@ body.is-phone .wn-corkboard-card-footer {
 
 
 /* ==========================================================================
-   手机端竖屏 (is-phone & orientation: portrait) 工作台显示深度优化
+   手机端 (is-phone 横竖屏共享) 工作台交互控件与页签规范
    ========================================================================== */
+body.is-phone .wn-corkboard-toggle-group {
+	flex-wrap: wrap;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+
+body.is-phone .wn-corkboard-toggle-btn {
+	font-size: var(--wn-phone-font-control);
+	white-space: normal;
+	word-break: break-word;
+	text-align: center;
+	line-height: 1.2;
+	padding: 0.3em 0.5em;
+	height: auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+
+body.is-phone .wn-workbench-filter-input-wrapper {
+	height: auto;
+	min-height: 34px;
+}
+
+
+body.is-phone .wn-workbench-filter-input-wrapper.wn-workbench-filter-tag-search {
+	height: auto;
+	min-height: 34px;
+}
+
+
+body.is-phone .wn-workbench-filter-bar input[type="search"].wn-workbench-filter-input,
+body.is-phone .wn-workbench-filter-bar input.wn-workbench-filter-input {
+	font-size: var(--wn-phone-font-control);
+	height: auto;
+	min-height: 32px;
+	line-height: 1.4;
+}
+
+
 body.is-phone .wn-corkboard-title {
 	display: none;
 }

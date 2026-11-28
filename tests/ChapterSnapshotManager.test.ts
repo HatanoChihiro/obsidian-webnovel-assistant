@@ -174,6 +174,7 @@ vi.mock('obsidian', () => ({
 	Notice: MockNotice,
 	Modal: MockModal,
 	Setting: MockSetting,
+	requireApiVersion: vi.fn(() => false),
 	setIcon: vi.fn()
 }));
 

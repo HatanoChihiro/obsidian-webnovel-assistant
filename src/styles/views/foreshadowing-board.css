@@ -205,28 +205,38 @@
 	padding: 3px 10px;
 	border-radius: 4px;
 	cursor: pointer;
+	font-family: var(--font-interface);
 	transition: all 0.15s ease;
 	user-select: none;
 }
 
+.wn-card-action-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
 .wn-card-action-btn.mod-stage {
-	background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
-	color: var(--interactive-accent);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 30%, transparent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
+	font-weight: 500;
 }
 
 .wn-card-action-btn.mod-stage:hover {
-	background: color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	border-color: var(--interactive-accent);
 }
 
 .wn-card-action-btn.mod-final {
-	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 15%, transparent);
-	color: color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
-	border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 35%, transparent);
+	background: color-mix(in srgb, var(--wn-status-done) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--wn-status-done) 55%, var(--background-modifier-border));
+	font-weight: 500;
 }
 
 .wn-card-action-btn.mod-final:hover {
-	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 30%, transparent);
+	background: color-mix(in srgb, var(--wn-status-done) 22%, var(--background-primary));
+	border-color: var(--wn-status-done);
 }
 
 .wn-card-action-btn.mod-abandon {
@@ -236,18 +246,21 @@
 }
 
 .wn-card-action-btn.mod-abandon:hover {
-	background: var(--background-secondary);
+	background: var(--background-modifier-hover);
+	border-color: var(--text-muted);
 	color: var(--text-normal);
 }
 
 .wn-card-action-btn.mod-restore {
-	background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
-	color: var(--interactive-accent);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 30%, transparent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
+	font-weight: 500;
 }
 
 .wn-card-action-btn.mod-restore:hover {
-	background: color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	border-color: var(--interactive-accent);
 }
 
 .wn-card-source-quote-item {

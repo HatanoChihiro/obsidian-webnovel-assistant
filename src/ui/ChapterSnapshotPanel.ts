@@ -548,7 +548,10 @@ export class ChapterSnapshotPanel {
 			if (this.diffResult) void this.renderPresentation();
 		};
 		this.onlyDifferencesBtnEl = actionsGroup.createEl('button', {
-			cls: 'wn-snapshot-btn-only-differences', text: t('snapshot.only-differences')
+			type: 'button',
+			cls: 'wn-snapshot-btn-only-differences',
+			text: t('snapshot.only-differences'),
+			attr: { 'aria-pressed': 'false' }
 		});
 		this.onlyDifferencesBtnEl.onclick = () => {
 			if (this.isPhonePortrait) this.onlyPhoneDifferences = !this.onlyPhoneDifferences;

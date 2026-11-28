@@ -85,6 +85,11 @@
 
 body.is-phone .wn-proofreading-popover {
 	max-height: 240px;
+	font-size: calc(var(--font-text-size, var(--font-ui-medium)) * 0.875);
+}
+
+body.is-tablet .wn-proofreading-popover {
+	font-size: calc(var(--font-text-size, var(--font-ui-medium)) * 0.875);
 }
 
 .wn-proofreading-popover-header {
@@ -95,11 +100,16 @@ body.is-phone .wn-proofreading-popover {
 }
 
 .wn-proofreading-badge {
-	font-size: 10px;
+	font-family: var(--font-interface);
+	font-size: 0.833em;
 	padding: 2px 6px;
 	border-radius: 4px;
 	font-weight: 600;
 	letter-spacing: 0.5px;
+}
+
+body:is(.is-phone, .is-tablet) .wn-proofreading-popover .wn-proofreading-badge {
+	font-size: calc(var(--font-text-size, var(--font-ui-medium)) * 0.625);
 }
 
 .wn-proofreading-badge-wrong_word {
@@ -146,35 +156,55 @@ body.is-phone .wn-proofreading-popover {
 	flex-shrink: 0;
 }
 
-.wn-proofreading-action-btn {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border: none;
+.wn-proofreading-action-btn,
+body .wn-proofreading-popover .wn-proofreading-action-btn {
+	background: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
 	border-radius: 4px;
 	padding: 4px 8px;
+	font-family: var(--font-interface);
 	font-size: 0.9em;
+	font-weight: 600;
 	cursor: pointer;
-	transition: opacity 0.15s ease;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.wn-proofreading-action-btn:hover {
-	opacity: 0.88;
+.wn-proofreading-action-btn:hover,
+body .wn-proofreading-popover .wn-proofreading-action-btn:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 26%, var(--background-primary));
 }
 
-.wn-proofreading-dismiss-btn {
+.wn-proofreading-dismiss-btn,
+body .wn-proofreading-popover .wn-proofreading-dismiss-btn {
 	background: var(--background-secondary);
 	color: var(--text-muted);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	padding: 4px 8px;
+	font-family: var(--font-interface);
 	font-size: 0.9em;
+	font-weight: 400;
 	cursor: pointer;
-	transition: background-color 0.15s ease;
+	transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.wn-proofreading-dismiss-btn:hover {
+.wn-proofreading-dismiss-btn:hover,
+body .wn-proofreading-popover .wn-proofreading-dismiss-btn:hover {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
+}
+
+body:is(.is-phone, .is-tablet) .wn-proofreading-popover .wn-proofreading-popover-actions button:is(.wn-proofreading-action-btn, .wn-proofreading-dismiss-btn) {
+	height: auto;
+	min-height: 32px;
+	font-size: var(--wn-phone-font-control, var(--font-ui-small));
+}
+
+.wn-proofreading-action-btn:focus-visible,
+.wn-proofreading-dismiss-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }
 
 /* ========== Annotate Dict Modal ========== */

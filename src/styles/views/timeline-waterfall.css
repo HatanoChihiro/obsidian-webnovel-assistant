@@ -278,7 +278,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	gap: 6px;
 }
 
-.wn-timeline-node-edit-btn {
+.wn-timeline-node-actions-btn {
 	background: transparent;
 	border: none;
 	box-shadow: none;
@@ -296,12 +296,12 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.wn-timeline-node-edit-btn:hover {
+.wn-timeline-node-actions-btn:hover {
 	color: var(--text-normal);
 	background-color: var(--background-modifier-hover);
 }
 
-.wn-timeline-node-edit-btn:focus-visible {
+.wn-timeline-node-actions-btn:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 1px;
 }
@@ -666,6 +666,11 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 	flex-direction: column;
 	gap: 10px;
 	padding-bottom: 12px;
+}
+
+
+.wn-timeline-waterfall-sidebar .wn-timeline-unscheduled-list > .wn-corkboard-grid > .wn-corkboard-volume-header {
+	margin-bottom: 0;
 }
 
 
@@ -1075,38 +1080,51 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 	line-height: 1;
 }
 
-.webnovel-tl-remove-btn-sm {
+.webnovel-tl-remove-btn-sm,
+body .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm {
 	width: 28px;
 	height: 28px;
 	padding: 0;
 	border-radius: 4px;
-	background: var(--background-modifier-error);
-	color: var(--text-on-accent);
-	border: none;
+	background: color-mix(in srgb, var(--wn-status-failed) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 60%, var(--background-modifier-border));
 	cursor: pointer;
+	font-family: var(--font-interface);
 	font-size: 16px;
+	font-weight: 500;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	box-sizing: border-box;
 }
 
 .webnovel-tl-add-btn {
 	width: 100%;
 	padding: 8px;
 	border-radius: 4px;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border: none;
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
 	cursor: pointer;
+	font-family: var(--font-interface);
+	font-weight: 500;
 	margin-top: 4px;
 }
 
-.webnovel-tl-add-btn-sm {
+.webnovel-tl-add-btn-sm,
+body .wn-timeline-edit-form button.webnovel-tl-add-btn-sm {
 	width: 100%;
-	padding: 4px;
+	padding: 4px 10px;
 	border-radius: 4px;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border: none;
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
 	cursor: pointer;
-	font-size: 12px;
+	font-family: var(--font-interface);
+	font-size: 0.85em;
+	font-weight: 500;
 	margin-top: 4px;
 }
 
@@ -1115,24 +1133,76 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 	height: 60px;
 }
 
-.webnovel-tl-delete-event-btn {
+.webnovel-tl-delete-event-btn,
+body .wn-timeline-edit-form button.webnovel-tl-delete-event-btn {
 	width: 100%;
-	padding: 8px;
+	padding: 6px 10px;
 	border-radius: 4px;
-	background: var(--background-modifier-error);
-	color: var(--text-on-accent);
-	border: none;
+	background: color-mix(in srgb, var(--wn-status-failed) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 60%, var(--background-modifier-border));
 	cursor: pointer;
+	font-family: var(--font-interface);
+	font-size: 0.85em;
+	font-weight: 500;
 	margin-top: 8px;
 }
 
-.webnovel-tl-add-event-btn {
+.webnovel-tl-add-event-btn,
+body .wn-timeline-edit-form button.webnovel-tl-add-event-btn {
 	width: 100%;
-	padding: 8px;
+	padding: 6px 10px;
 	border-radius: 4px;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border: none;
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
 	cursor: pointer;
+	font-family: var(--font-interface);
+	font-size: 0.85em;
+	font-weight: 500;
 	margin-top: 8px;
+}
+
+body .wn-timeline-edit-form button.webnovel-tl-add-btn-sm:hover,
+body .wn-timeline-edit-form button.webnovel-tl-add-event-btn:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	border-color: var(--interactive-accent);
+}
+
+body .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm:hover,
+body .wn-timeline-edit-form button.webnovel-tl-delete-event-btn:hover {
+	background: color-mix(in srgb, var(--wn-status-failed) 24%, var(--background-primary));
+	border-color: var(--wn-status-failed);
+}
+
+body .wn-timeline-edit-form :is(button.webnovel-tl-remove-btn-sm, button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn):focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+body:is(.is-phone, .is-tablet) .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm {
+	width: 32px;
+	min-width: 32px;
+	height: 32px;
+	min-height: 32px;
+	padding: 0;
+	flex: 0 0 32px;
+}
+
+body:is(.is-phone, .is-tablet) .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
+	width: auto;
+	max-width: 100%;
+	height: auto;
+	min-height: 30px;
+	padding: 4px 12px;
+	line-height: 1.3;
+	white-space: normal;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}
+
+body.is-phone .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
+	font-size: var(--wn-phone-font-control);
 }

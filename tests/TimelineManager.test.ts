@@ -2006,6 +2006,30 @@ timeline:
         expect(wrote).toBe(false);
     });
 
+    it('rejects a queued deleteEntry if its source file is replaced, even with identical node data', async () => {
+        const originalFile = Object.assign(new TFile(), { path: 'Book 1/Timeline.md' });
+        const replacementFile = Object.assign(new TFile(), { path: originalFile.path });
+        let currentFile = originalFile;
+        vi.spyOn(manager, 'getTimelineFile').mockImplementation(() => currentFile);
+        const content = manager.formatEntry({ time: 'Day 1', description: 'Original event', chapter: '', rawBlock: '' });
+        const entry = manager.parseEntries(content, 'Book 1')[0];
+        mockApp.vault.process.mockImplementation(async (_file: TFile, transform: (data: string) => string) => transform(content));
+        const deletion = manager.deleteEntry(0, 'Book 1', entry, { file: originalFile, path: originalFile.path });
+        currentFile = replacementFile;
+        await expect(deletion).rejects.toThrow();
+        expect(mockApp.vault.process).not.toHaveBeenCalled();
+        currentFile = originalFile;
+        let wrote = false;
+        mockApp.vault.process.mockImplementation(async (_file: TFile, transform: (data: string) => string) => {
+            currentFile = replacementFile;
+            const next = transform(content);
+            wrote = true;
+            return next;
+        });
+        await expect(manager.deleteEntry(0, 'Book 1', entry, { file: originalFile, path: originalFile.path })).rejects.toThrow();
+        expect(wrote).toBe(false);
+    });
+
     describe('getTimelineNodesForChapter', () => {
         it('matches chapters with same name across volumes and ignores ambiguous references', () => {
             const vol1Ch1 = Object.assign(new TFile(), { name: '第1章.md', basename: '第1章', path: 'Book 1/卷1/第1章.md', extension: 'md' });

@@ -363,7 +363,7 @@ Requires Obsidian 1.8.7 or later.
 | Compare Current Chapter with Snapshot | View local versions, differences, and replay |
 | Toggle Ordinary Editor Typewriter Scrolling | Toggle centered scrolling and unfocused-line dimming in the ordinary editor |
 | Rebuild Lore Cache | Rebuild lore entries and chapter reference statistics |
-| Annotate to Dictionary | Add selected text from any Markdown document to a custom dictionary |
+| Add to Proofreading Dictionary | Add selected text from any Markdown document to a custom dictionary |
 
 > All commands can get custom shortcuts in **Settings → Hotkeys**
 

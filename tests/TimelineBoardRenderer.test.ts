@@ -322,19 +322,79 @@ class MockElement {
 }
 
 let lastOpenedModal: { contentEl: MockElement; open: () => void; close: () => void } | null = null;
+const menuInstances: Array<{
+	items: Array<{
+		title: string;
+		icon: string | null;
+		warning: boolean;
+		callback?: (evt?: unknown) => void;
+	}>;
+	showAtMouseEvent: ReturnType<typeof vi.fn>;
+	showAtPosition: ReturnType<typeof vi.fn>;
+}> = [];
 
 vi.mock('obsidian', () => ({
 	setIcon: vi.fn((el: unknown, iconId: string) => {
 		(el as MockElement)?.setAttr?.('data-icon', iconId);
 	}),
+	requireApiVersion: vi.fn(() => false),
 	setTooltip: vi.fn(),
 	Platform: { isMobile: false },
 	Notice: vi.fn(),
+	Menu: class {
+		items: Array<{
+			title: string;
+			icon: string | null;
+			warning: boolean;
+			callback?: (evt?: unknown) => void;
+		}> = [];
+		showAtMouseEvent = vi.fn().mockReturnThis();
+		showAtPosition = vi.fn().mockReturnThis();
+		constructor() {
+			menuInstances.push(this);
+		}
+		addItem(cb: (item: {
+			setTitle: (title: string) => unknown;
+			setIcon: (icon: string | null) => unknown;
+			setWarning: (isWarning: boolean) => unknown;
+			onClick: (callback: (evt?: unknown) => void) => unknown;
+		}) => void) {
+			const record: {
+				title: string;
+				icon: string | null;
+				warning: boolean;
+				callback?: (evt?: unknown) => void;
+			} = { title: '', icon: null, warning: false };
+			const item = {
+				setTitle: (title: string) => { record.title = title; return item; },
+				setIcon: (icon: string | null) => { record.icon = icon; return item; },
+				setWarning: (isWarning: boolean) => { record.warning = isWarning; return item; },
+				onClick: (callback: (evt?: unknown) => void) => { record.callback = callback; return item; }
+			};
+			cb(item);
+			this.items.push(record);
+			return this;
+		}
+	},
 	Setting: class {
-		constructor(_containerEl?: unknown) {}
-		setName(_name: string) { return this; }
-		setHeading() { return this; }
-		setDesc(_desc: string) { return this; }
+		settingEl: MockElement | null = null;
+		constructor(containerEl?: unknown) {
+			if (containerEl && typeof (containerEl as MockElement).createDiv === 'function') {
+				this.settingEl = (containerEl as MockElement).createDiv({ cls: 'setting-item' });
+			}
+		}
+		setName(name: string) {
+			this.settingEl?.createDiv({ cls: 'setting-item-name', text: name });
+			return this;
+		}
+		setHeading() {
+			this.settingEl?.addClass('setting-item-heading');
+			return this;
+		}
+		setDesc(desc: string) {
+			this.settingEl?.createDiv({ cls: 'setting-item-description', text: desc });
+			return this;
+		}
 	},
 	Modal: class {
 		modalEl = new MockElement();
@@ -365,7 +425,8 @@ vi.mock('obsidian', () => ({
 }));
 
 vi.mock('../src/i18n', () => ({
-	t: (key: string) => key,
+	t: (key: string, params?: Record<string, string | number>) =>
+		params ? `${key}:${JSON.stringify(params)}` : key,
 	getLocale: () => 'zh-CN'
 }));
 
@@ -385,6 +446,8 @@ describe('TimelineBoardRenderer', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		animationFrameCallbacks = [];
+		menuInstances.length = 0;
+		lastOpenedModal = null;
 
 		mockApp = {
 			vault: {
@@ -1805,8 +1868,9 @@ describe('TimelineBoardRenderer', () => {
 			});
 
 			lastOpenedModal = null;
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			editBtn.click();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			const modalEl = lastOpenedModal!.contentEl;
@@ -2243,7 +2307,7 @@ describe('TimelineBoardRenderer', () => {
 		const fictionalChapter1 = createMockFile('第1章.md', 'FictionalBook/第1章.md');
 		const fictionalChapter2 = createMockFile('第2章.md', 'FictionalBook/第2章.md');
 
-		it('renders keyboard-focusable pencil button at right of vertical node title with setTooltip and aria-label, stopping propagation', async () => {
+		it('renders keyboard-focusable node actions button at right of vertical node title with setTooltip and aria-label, stopping propagation', async () => {
 			const entry: TimelineEntry = {
 				time: '永和元年春',
 				type: '主线',
@@ -2274,26 +2338,44 @@ describe('TimelineBoardRenderer', () => {
 			const titleDiv = container.querySelector('.wn-timeline-node-title');
 			expect(titleDiv).not.toBeNull();
 
-			const editBtn = titleDiv?.querySelector('.wn-timeline-node-edit-btn');
-			expect(editBtn).not.toBeNull();
-			expect(editBtn?.getAttr('aria-label')).toBe('common.edit');
-			expect(editBtn?.getAttr('data-icon')).toBe('pencil');
-			expect(setTooltip).toHaveBeenCalledWith(editBtn, 'common.edit');
+			const actionsBtn = titleDiv?.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
+			expect(actionsBtn?.getAttr('aria-label')).toBe('timeline.node-actions');
+			expect(actionsBtn?.getAttr('aria-haspopup')).toBe('menu');
+			expect(actionsBtn?.getAttr('title')).toBeNull();
+			expect(actionsBtn?.getAttr('data-icon')).toBe('ellipsis');
+			expect(setTooltip).toHaveBeenCalledWith(actionsBtn, 'timeline.node-actions');
 
-			// Preserves horizontal title layout: time text is sibling before editBtn
+			// Preserves horizontal title layout: time text is sibling before actionsBtn
 			const timeTextEl = titleDiv?.querySelector('.wn-timeline-node-time-text');
 			expect(timeTextEl).not.toBeNull();
 			expect(timeTextEl?.textContent).toBe('永和元年春');
 
-			// Stop propagation on edit button click
+			// Click opens native Menu anchored to button position in its ownerDocument
 			const clickEvt = { stopPropagation: vi.fn(), preventDefault: vi.fn() };
-			editBtn?.onclick?.(clickEvt);
+			actionsBtn?.onclick?.(clickEvt);
 			expect(clickEvt.stopPropagation).toHaveBeenCalled();
+			expect(menuInstances).toHaveLength(1);
+			const clickMenu = menuInstances[0];
+			expect(clickMenu.showAtPosition).toHaveBeenCalledWith(
+				{ x: actionsBtn.mockRect.left, y: actionsBtn.mockRect.bottom },
+				actionsBtn.ownerDocument
+			);
+			expect(clickMenu.items.map(i => ({ title: i.title, icon: i.icon, warning: i.warning }))).toEqual([
+				{ title: 'timeline.edit-node', icon: 'pencil', warning: false },
+				{ title: 'timeline.delete-node', icon: 'trash', warning: true }
+			]);
 
-			// Keydown on edit button stops propagation
-			const keyEvt = { key: 'Enter', stopPropagation: vi.fn() };
-			editBtn?.dispatchEvent('keydown', keyEvt);
-			expect(keyEvt.stopPropagation).toHaveBeenCalled();
+			// Keydown Enter/Space stops propagation without preventDefault, letting native button click invoke onclick
+			const enterEvt = { key: 'Enter', stopPropagation: vi.fn(), preventDefault: vi.fn() };
+			actionsBtn?.dispatchEvent('keydown', enterEvt);
+			expect(enterEvt.stopPropagation).toHaveBeenCalled();
+			expect(enterEvt.preventDefault).not.toHaveBeenCalled();
+			const spaceEvt = { key: ' ', stopPropagation: vi.fn(), preventDefault: vi.fn() };
+			actionsBtn?.dispatchEvent('keydown', spaceEvt);
+			expect(spaceEvt.stopPropagation).toHaveBeenCalled();
+			expect(spaceEvt.preventDefault).not.toHaveBeenCalled();
+			expect(menuInstances).toHaveLength(1);
 		});
 
 		it('opens thin edit modal with full deep-cloned initial TimelineEntry including all items, chapter, origin, importance, and lores', async () => {
@@ -2327,9 +2409,10 @@ describe('TimelineBoardRenderer', () => {
 				getChapterEvents: vi.fn().mockReturnValue([])
 			});
 
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn');
-			expect(editBtn).not.toBeNull();
-			editBtn?.click();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn');
+			expect(actionsBtn).not.toBeNull();
+			actionsBtn?.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 
 			expect(lastOpenedModal).not.toBeNull();
 			const modalContent = lastOpenedModal!.contentEl;
@@ -2400,10 +2483,11 @@ describe('TimelineBoardRenderer', () => {
 			// Trigger blur which initiates pending inline save
 			void descEl.onblur?.();
 
-			// Click node edit button synchronously while inline save is in-flight
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			expect(editBtn).not.toBeNull();
-			editBtn.click();
+			// Click node actions -> Edit synchronously while inline save is in-flight
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 
 			// Flush microtasks; modal should NOT have opened yet because pending save is still in flight
 			await new Promise(resolve => setTimeout(resolve, 0));
@@ -2443,9 +2527,10 @@ describe('TimelineBoardRenderer', () => {
 				getChapterEvents: vi.fn().mockReturnValue([])
 			});
 
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			expect(editBtn).not.toBeNull();
-			editBtn.click();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			const cancelBtn = lastOpenedModal!.contentEl.querySelector('.wn-timeline-action-btn') as unknown as MockElement;
@@ -2488,9 +2573,10 @@ describe('TimelineBoardRenderer', () => {
 				getChapterEvents: vi.fn().mockReturnValue([])
 			});
 
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			expect(editBtn).not.toBeNull();
-			editBtn.click();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			const modal = lastOpenedModal!;
@@ -2547,9 +2633,10 @@ describe('TimelineBoardRenderer', () => {
 				getChapterEvents: vi.fn().mockReturnValue([])
 			});
 
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			expect(editBtn).not.toBeNull();
-			editBtn.click();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			const modal = lastOpenedModal!;
@@ -2603,11 +2690,12 @@ describe('TimelineBoardRenderer', () => {
 				getChapterEvents: vi.fn().mockReturnValue([])
 			});
 
-			const editBtns = container.querySelectorAll('.wn-timeline-node-edit-btn');
-			expect(editBtns).toHaveLength(2);
+			const actionsBtns = container.querySelectorAll('.wn-timeline-node-actions-btn');
+			expect(actionsBtns).toHaveLength(2);
 
 			// Edit Node B (index 1)
-			editBtns[1].click();
+			actionsBtns[1].click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			const modal = lastOpenedModal!;
@@ -2670,15 +2758,17 @@ describe('TimelineBoardRenderer', () => {
 
 			void descEl.onblur?.();
 
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			expect(editBtn).not.toBeNull();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
 
 			const openSpy = vi.spyOn(TimelineEditModal.prototype, 'open');
 
-			// Multiple rapid clicks while inline save is pending
-			editBtn.click();
-			editBtn.click();
-			editBtn.click();
+			// Multiple rapid Edit menu activations while inline save is pending
+			actionsBtn.click();
+			const menu = menuInstances[menuInstances.length - 1];
+			menu?.items[0]?.callback?.();
+			menu?.items[0]?.callback?.();
+			menu?.items[0]?.callback?.();
 
 			await new Promise(resolve => setTimeout(resolve, 0));
 			expect(openSpy).not.toHaveBeenCalled();
@@ -2721,9 +2811,10 @@ describe('TimelineBoardRenderer', () => {
 				getChapterEvents: vi.fn().mockReturnValue([])
 			});
 
-			const editBtn = container.querySelector('.wn-timeline-node-edit-btn') as unknown as MockElement;
-			expect(editBtn).not.toBeNull();
-			editBtn.click();
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			expect(actionsBtn).not.toBeNull();
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[0]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			const modal = lastOpenedModal!;
@@ -2744,6 +2835,286 @@ describe('TimelineBoardRenderer', () => {
 
 			// User draft is preserved
 			expect(timeInput.value).toBe('永和七年夏');
+		});
+
+		it('shows display time (including localized pending time), event count (0 and legacy single), and chapter-preservation notice in delete confirmation, and cancel writes nothing', async () => {
+			const pendingZeroEntry: TimelineEntry = {
+				time: '',
+				timePending: true,
+				nodeId: 'nd_pending_zero',
+				description: '',
+				chapter: '',
+				rawBlock: '',
+				items: []
+			};
+			const legacySingleEntry: TimelineEntry = {
+				time: '永和八年',
+				description: '旧单事件',
+				chapter: '[[第1章]]',
+				rawBlock: ''
+			};
+			const reloadBoardSpy = vi.fn();
+
+			await TimelineBoardRenderer.render({
+				app: mockApp,
+				plugin: mockPlugin,
+				container: container as unknown as HTMLElement,
+				files: [fictionalChapter1],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: [pendingZeroEntry, legacySingleEntry],
+				onSaveStateChange: vi.fn(),
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			});
+
+			const actionsBtns = container.querySelectorAll('.wn-timeline-node-actions-btn');
+			expect(actionsBtns).toHaveLength(2);
+
+			// 0-event pending node
+			actionsBtns[0].click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			expect(lastOpenedModal).not.toBeNull();
+			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.time-pending');
+			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.confirm-delete-node-desc:{"count":0}');
+
+			const cancelBtn0 = lastOpenedModal!.contentEl.querySelector('.wn-base-button-container')?.children[0];
+			expect(cancelBtn0).toBeDefined();
+			cancelBtn0!.click();
+			expect(mockPlugin.timelineManager.deleteEntry).not.toHaveBeenCalled();
+			expect(reloadBoardSpy).not.toHaveBeenCalled();
+
+			// Legacy single-event node
+			lastOpenedModal = null;
+			actionsBtns[1].click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			expect(lastOpenedModal).not.toBeNull();
+			expect(lastOpenedModal!.contentEl.textContent).toContain('永和八年');
+			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.confirm-delete-node-desc:{"count":1}');
+
+			const cancelBtn1 = lastOpenedModal!.contentEl.querySelector('.wn-base-button-container')?.children[0];
+			expect(cancelBtn1).toBeDefined();
+			cancelBtn1!.click();
+			expect(mockPlugin.timelineManager.deleteEntry).not.toHaveBeenCalled();
+			expect(reloadBoardSpy).not.toHaveBeenCalled();
+		});
+
+		it('deletes node using original storage index, pinned bookFolder, deep snapshot, and source identity even when descending and returning empty string', async () => {
+			const entry0: TimelineEntry = {
+				time: '永和九年',
+				description: '节点零',
+				chapter: '',
+				rawBlock: '',
+				items: [{ description: '节点零', chapter: '' }]
+			};
+			const entry1: TimelineEntry = {
+				time: '永和十年',
+				type: '主线',
+				lores: ['灵剑宗'],
+				description: '节点一事件1\n节点一事件2',
+				chapter: '[[第1章]], [[第2章]]',
+				rawBlock: '',
+				items: [
+					{ description: '节点一事件1', chapter: '[[第1章]]' },
+					{ description: '节点一事件2', chapter: '[[第2章]]' }
+				]
+			};
+			const reloadBoardSpy = vi.fn();
+			const onSaveStateChangeSpy = vi.fn();
+			(mockPlugin.timelineManager.deleteEntry as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce('');
+
+			await TimelineBoardRenderer.render({
+				app: mockApp,
+				plugin: mockPlugin,
+				container: container as unknown as HTMLElement,
+				files: [fictionalChapter1, fictionalChapter2],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: [entry0, entry1],
+				isDescending: true,
+				onSaveStateChange: onSaveStateChangeSpy,
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			});
+
+			// First rendered node is entry1 (original index 1) due to isDescending: true
+			const actionsBtns = container.querySelectorAll('.wn-timeline-node-actions-btn');
+			actionsBtns[0].click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			expect(lastOpenedModal).not.toBeNull();
+			expect(lastOpenedModal!.contentEl.textContent).toContain('永和十年');
+			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.confirm-delete-node-desc:{"count":2}');
+
+			const confirmBtn = lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement;
+			confirmBtn.click();
+
+			await vi.waitFor(() => {
+				expect(mockPlugin.timelineManager.deleteEntry).toHaveBeenCalledTimes(1);
+			});
+
+			expect(mockPlugin.timelineManager.deleteEntry).toHaveBeenCalledWith(
+				1,
+				'FictionalBook',
+				expect.objectContaining({
+					time: '永和十年',
+					type: '主线',
+					lores: ['灵剑宗'],
+					items: expect.arrayContaining([
+						expect.objectContaining({ description: '节点一事件1' }),
+						expect.objectContaining({ description: '节点一事件2' })
+					])
+				}),
+				expect.objectContaining({ path: 'FictionalBook/Timeline.md' })
+			);
+			expect(onSaveStateChangeSpy).toHaveBeenCalledWith(true);
+			expect(onSaveStateChangeSpy).toHaveBeenCalledWith(false);
+			expect(reloadBoardSpy).toHaveBeenCalledTimes(1);
+			expect(Notice).not.toHaveBeenCalled();
+		});
+
+		it('awaits pending inline saves before delete snapshot, avoids duplicate conflict notice, and reports real errors while refreshing', async () => {
+			const entry: TimelineEntry = {
+				time: '永和十一年',
+				description: '待修改事件',
+				chapter: '',
+				rawBlock: '',
+				items: [{ description: '待修改事件', chapter: '' }]
+			};
+			const reloadBoardSpy = vi.fn();
+			const onSaveStateChangeSpy = vi.fn();
+
+			await TimelineBoardRenderer.render({
+				app: mockApp,
+				plugin: mockPlugin,
+				container: container as unknown as HTMLElement,
+				files: [fictionalChapter1],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: [entry],
+				onSaveStateChange: onSaveStateChangeSpy,
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			});
+
+			const descEl = container.querySelector('.wn-timeline-item-desc') as unknown as MockElement;
+			descEl.click();
+			descEl.textContent = '行内更新后事件';
+
+			let resolveInline!: (content: string) => void;
+			const inlinePromise = new Promise<string>(resolve => { resolveInline = resolve; });
+			(mockPlugin.timelineManager.updateEntry as unknown as ReturnType<typeof vi.fn>).mockReturnValueOnce(inlinePromise);
+			void descEl.onblur?.();
+
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect(lastOpenedModal).toBeNull();
+
+			resolveInline('updated');
+			await vi.waitFor(() => {
+				expect(lastOpenedModal).not.toBeNull();
+			});
+
+			// Reject with conflict notice -> renderer should not emit duplicate Notice, but still reset saving and reload
+			(mockPlugin.timelineManager.deleteEntry as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+				new Error('timeline.conflict-notice')
+			);
+			const confirmBtn = lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement;
+			confirmBtn.click();
+
+			await vi.waitFor(() => {
+				expect(reloadBoardSpy).toHaveBeenCalledTimes(2);
+			});
+			expect(Notice).not.toHaveBeenCalled();
+			expect(onSaveStateChangeSpy).toHaveBeenLastCalledWith(false);
+			expect(mockPlugin.timelineManager.deleteEntry).toHaveBeenCalledWith(
+				0,
+				'FictionalBook',
+				expect.objectContaining({
+					items: [expect.objectContaining({ description: '行内更新后事件' })]
+				}),
+				expect.objectContaining({ path: 'FictionalBook/Timeline.md' })
+			);
+
+			// Real disk error -> renderer reports localized error notice and refreshes
+			lastOpenedModal = null;
+			(mockPlugin.timelineManager.deleteEntry as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+				new Error('Simulated disk failure')
+			);
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
+			(lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement).click();
+
+			await vi.waitFor(() => {
+				expect(Notice).toHaveBeenCalledTimes(1);
+			});
+			expect(reloadBoardSpy).toHaveBeenCalledTimes(3);
+			expect(onSaveStateChangeSpy).toHaveBeenLastCalledWith(false);
+
+			// Late inline save started while confirm modal is open: awaited on confirm, and failed late save aborts delete
+			lastOpenedModal = null;
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
+
+			descEl.click();
+			descEl.textContent = '确认期间修改事件';
+			let rejectLateInline!: (err: Error) => void;
+			const lateInlinePromise = new Promise<string>((_resolve, reject) => { rejectLateInline = reject; });
+			(mockPlugin.timelineManager.updateEntry as unknown as ReturnType<typeof vi.fn>).mockReturnValueOnce(lateInlinePromise);
+			void descEl.onblur?.();
+
+			const deleteCallsBefore = (mockPlugin.timelineManager.deleteEntry as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+			const saveCallsBefore = onSaveStateChangeSpy.mock.calls.length;
+			(lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement).click();
+
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect(mockPlugin.timelineManager.deleteEntry).toHaveBeenCalledTimes(deleteCallsBefore);
+			expect(onSaveStateChangeSpy.mock.calls.slice(saveCallsBefore)).toEqual([]);
+
+			rejectLateInline(new Error('Late save failed'));
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect(mockPlugin.timelineManager.deleteEntry).toHaveBeenCalledTimes(deleteCallsBefore);
+			expect(onSaveStateChangeSpy.mock.calls.slice(saveCallsBefore)).toEqual([[false]]);
+		});
+
+		it('guards missing timeline source when confirming node deletion', async () => {
+			const entry: TimelineEntry = {
+				time: '永和十二年',
+				description: '缺失源文件节点',
+				chapter: '',
+				rawBlock: ''
+			};
+			(mockPlugin.timelineManager.getTimelineFile as unknown as ReturnType<typeof vi.fn>).mockReturnValue(null);
+			const onSaveStateChangeSpy = vi.fn();
+
+			await TimelineBoardRenderer.render({
+				app: mockApp,
+				plugin: mockPlugin,
+				container: container as unknown as HTMLElement,
+				files: [fictionalChapter1],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: [entry],
+				onSaveStateChange: onSaveStateChangeSpy,
+				reloadBoard: vi.fn(),
+				getChapterEvents: vi.fn().mockReturnValue([])
+			});
+
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			expect(lastOpenedModal).not.toBeNull();
+
+			(lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement).click();
+			await vi.waitFor(() => {
+				expect(Notice).toHaveBeenCalled();
+			});
+			expect(mockPlugin.timelineManager.deleteEntry).not.toHaveBeenCalled();
+			expect(onSaveStateChangeSpy).toHaveBeenLastCalledWith(false);
 		});
 	});
 

@@ -67,8 +67,42 @@ export interface HomepageRendererPlugin
 	getTrackedMarkdownFiles(): TFile[];
 }
 
+const previewPaddingGuards = new WeakMap<HTMLElement, { users: number; restore: () => void }>();
+
+function suppressPreviewBottomPadding(sizer: HTMLElement, observerType: typeof MutationObserver): () => void {
+	let guard = previewPaddingGuards.get(sizer);
+	if (!guard) {
+		let nativePadding = '';
+		const clearPadding = () => {
+			const { paddingBottom } = sizer.style;
+			if (!paddingBottom) return;
+			// Obsidian rewrites this inline padding when the reading view resizes.
+			nativePadding = paddingBottom;
+			sizer.setCssStyles({ paddingBottom: '' });
+		};
+		const observer = new observerType(clearPadding);
+		clearPadding();
+		observer.observe(sizer, { attributes: true, attributeFilter: ['style'] });
+		guard = {
+			users: 0,
+			restore: () => {
+				observer.disconnect();
+				if (nativePadding && !sizer.style.paddingBottom) sizer.setCssStyles({ paddingBottom: nativePadding });
+			}
+		};
+		previewPaddingGuards.set(sizer, guard);
+	}
+	guard.users++;
+	return () => {
+		if (--guard.users !== 0) return;
+		previewPaddingGuards.delete(sizer);
+		guard.restore();
+	};
+}
+
 export class HomepageRenderChild extends MarkdownRenderChild {
 	private observer: ResizeObserver | null = null;
+	private restorePreviewPadding: (() => void) | null = null;
 	private generation = 0;
 	private disposed = false;
 	private leafContent: Element | null = null;
@@ -93,6 +127,8 @@ export class HomepageRenderChild extends MarkdownRenderChild {
 		this.disposed = true;
 		this.observer?.disconnect();
 		this.observer = null;
+		this.restorePreviewPadding?.();
+		this.restorePreviewPadding = null;
 		this.containerEl.classList.remove('webnovel-homepage-root');
 		if (this.leafContent && !this.leafContent.querySelector('.webnovel-homepage-root')) {
 			this.leafContent.classList.remove('is-webnovel-homepage');
@@ -111,6 +147,12 @@ export class HomepageRenderChild extends MarkdownRenderChild {
 		if (!updateLayout || !isCurrent() || !this.containerEl.isConnected) return;
 		const win = this.containerEl.ownerDocument.defaultView;
 		if (!win) return;
+		if (!this.restorePreviewPadding && !this.containerEl.closest('.markdown-embed')) {
+			const sizer = this.containerEl.closest<HTMLElement>('.markdown-preview-sizer');
+			if (sizer?.matches('.markdown-reading-view > .markdown-preview-view > .markdown-preview-sizer')) {
+				this.restorePreviewPadding = suppressPreviewBottomPadding(sizer, win.MutationObserver);
+			}
+		}
 		this.observer = new win.ResizeObserver(() => {
 			if (isCurrent()) updateLayout();
 		});

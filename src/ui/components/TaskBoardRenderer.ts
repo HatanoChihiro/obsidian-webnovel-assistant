@@ -5,6 +5,7 @@ import type { TaskManager } from '../../services/TaskManager';
 import { getTaskStatusText, getTaskTypeText } from '../../i18n/data-keys';
 import { formatCount } from '../../utils';
 import { t } from '../../i18n';
+import { getDestructiveButtonClass } from '../../utils/ui';
 import { createCardImportanceButton } from './CardImportanceButton';
 
 export type TaskBoardManager = Pick<
@@ -58,12 +59,13 @@ class TaskAbandonConfirmModal extends Modal {
 
         const buttonContainer = contentEl.createDiv({ cls: 'wn-base-button-container' });
 
-        const cancelBtn = buttonContainer.createEl('button', { text: t('common.cancel') });
+        const cancelBtn = buttonContainer.createEl('button', { type: 'button', text: t('common.cancel') });
         cancelBtn.onclick = () => this.close();
 
         const confirmBtn = buttonContainer.createEl('button', {
+            type: 'button',
             text: t('task.abandon'),
-            cls: 'mod-warning wn-task-abandon-confirm-btn'
+            cls: `${getDestructiveButtonClass()} wn-task-abandon-confirm-btn`
         });
         confirmBtn.onclick = () => {
             this.close();
@@ -96,10 +98,11 @@ class TaskCompleteConfirmModal extends Modal {
 
         const buttonContainer = contentEl.createDiv({ cls: 'wn-base-button-container' });
 
-        const cancelBtn = buttonContainer.createEl('button', { text: t('common.cancel') });
+        const cancelBtn = buttonContainer.createEl('button', { type: 'button', text: t('common.cancel') });
         cancelBtn.onclick = () => this.close();
 
         const confirmBtn = buttonContainer.createEl('button', {
+            type: 'button',
             text: t('task.complete'),
             cls: 'mod-cta wn-task-complete-confirm-btn'
         });

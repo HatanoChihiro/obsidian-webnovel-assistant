@@ -250,6 +250,9 @@ export interface TooltipOptions {
 }
 
 export function setIcon(el: any, iconId: string) {}
+export function requireApiVersion(_version: string): boolean {
+	return false;
+}
 export function setTooltip(el: HTMLElement, tooltip: string, _options?: TooltipOptions): void {
 	el.setAttribute('aria-label', tooltip);
 }

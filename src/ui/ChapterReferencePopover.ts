@@ -5,6 +5,7 @@ import { getForeshadowingStatusText } from '../i18n/data-keys';
 import { isMobile } from '../utils/platform';
 import { smartLocateAndHighlight } from '../utils/leaf';
 import { createCardImportanceButton } from './components/CardImportanceButton';
+import { ProofreadingPopover } from './ProofreadingPopover';
 
 export interface ChapterReferencePopoverOptions {
 	onToggleImportance?: (item: ChapterReferenceItem, important: boolean) => Promise<void>;
@@ -59,6 +60,7 @@ export class ChapterReferencePopover extends Component {
 	}
 	private show(): void {
 		if (this.disposed || !this.target.isConnected || this.element) return;
+		ProofreadingPopover.closeForDocument(this.ownerDocument);
 		const element = this.ownerDocument.body.createDiv({ cls: 'wn-reference-popover' });
 		element.remove();
 		element.setAttribute('role', 'dialog');

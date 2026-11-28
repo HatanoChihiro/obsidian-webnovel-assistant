@@ -1,5 +1,5 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
-import { TFile, TFolder, Vault, Component, type TAbstractFile, type WorkspaceLeaf, ItemView, Menu, Modal, Setting, setIcon } from 'obsidian';
+import { TFile, TFolder, Vault, Component, type TAbstractFile, type WorkspaceLeaf, ItemView, Menu, Modal, Setting, setIcon, setTooltip } from 'obsidian';
 import type { App, ViewStateResult } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../types/foreshadowing';
 import type { AccurateCountSettings } from '../types/settings';
@@ -43,6 +43,7 @@ export {
 	getWorkbenchBoardLabel
 };
 import { Logger } from '../utils/Logger';
+import { getDestructiveButtonClass } from '../utils/ui';
 import {
 	getLoreAliasesForBook,
 	WorkbenchFilterIndex,
@@ -213,12 +214,16 @@ class ConfirmModal extends Modal {
         const { contentEl } = this;
         new Setting(contentEl).setHeading().setName(t('common.warning'));
         contentEl.createEl('p', { text: this.message });
-        const btnContainer = contentEl.createDiv({ cls: 'webnovel-modal-button-container' });
+        const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container' });
         
-        const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
+        const cancelBtn = btnContainer.createEl('button', { type: 'button', text: t('common.cancel') });
         cancelBtn.onclick = () => this.close();
         
-        const confirmBtn = btnContainer.createEl('button', { text: t('common.confirm'), cls: 'mod-warning' });
+        const confirmBtn = btnContainer.createEl('button', {
+            type: 'button',
+            text: t('common.confirm'),
+            cls: getDestructiveButtonClass()
+        });
         confirmBtn.onclick = () => {
             this.onConfirm();
             this.close();
@@ -1599,15 +1604,30 @@ export class WorkbenchView extends ItemView {
             ] as const;
 
             for (const m of modes) {
-                const btn = layoutSwitcher.createDiv(`wn-lore-board-switcher-btn ${layoutMode === m.id ? 'is-active' : ''}`);
+                const isSelected = layoutMode === m.id;
+                const btn = layoutSwitcher.createDiv({
+                    cls: `wn-lore-board-switcher-btn ${isSelected ? 'is-active' : ''}`,
+                    attr: {
+                        role: 'button',
+                        tabindex: '0',
+                        'aria-pressed': String(isSelected)
+                    }
+                });
                 setIcon(btn, m.icon);
-                btn.title = m.label;
-                btn.onclick = async () => {
+                setTooltip(btn, m.label);
+                const activateMode = async () => {
                     if (this.plugin.settings.loreBoardLayout === m.id) return;
                     this.plugin.settings.loreBoardLayout = m.id;
                     await this.plugin.saveSettings();
                     void this.reloadBoard();
                 };
+                btn.onclick = () => { void activateMode(); };
+                btn.addEventListener('keydown', (e: KeyboardEvent) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        void activateMode();
+                    }
+                });
             }
         }
 
@@ -2220,19 +2240,29 @@ export class WorkbenchView extends ItemView {
         };
 
         const updateButtonActive = (activeBtn: HTMLElement) => {
-            toggleGroup.querySelectorAll('.wn-corkboard-toggle-btn').forEach(b => b.removeClass('active'));
+            toggleGroup.querySelectorAll('.wn-corkboard-toggle-btn').forEach(b => {
+                b.removeClass('active');
+                b.setAttribute('aria-pressed', 'false');
+            });
             activeBtn.addClass('active');
+            activeBtn.setAttribute('aria-pressed', 'true');
         };
 
         visibleBoards.forEach((boardId) => {
             const label = getWorkbenchBoardLabel(boardId);
+            const isSelected = this.sortMode === boardId;
 
             const btn = toggleGroup.createSpan({
                 text: label,
-                cls: `wn-corkboard-toggle-btn ${this.sortMode === boardId ? 'active' : ''}`
+                cls: `wn-corkboard-toggle-btn ${isSelected ? 'active' : ''}`,
+                attr: {
+                    role: 'button',
+                    tabindex: '0',
+                    'aria-pressed': String(isSelected)
+                }
             });
 
-            btn.onclick = () => {
+            const selectBoard = () => {
                 if (this.sortMode === boardId) return;
                 updateButtonActive(btn);
                 this.sortMode = boardId;
@@ -2241,6 +2271,13 @@ export class WorkbenchView extends ItemView {
                 saveSortMode();
                 void this.reloadBoard();
             };
+            btn.onclick = selectBoard;
+            btn.addEventListener('keydown', (e: KeyboardEvent) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectBoard();
+                }
+            });
         });
 
         let loadedTimelineEntries: TimelineEntry[] | null | undefined;
@@ -2316,7 +2353,7 @@ export class WorkbenchView extends ItemView {
                 btn.setAttr('tabindex', '0');
                 btn.setAttr('aria-pressed', this.isTimelineTrajectoryMode === mode.trajectory ? 'true' : 'false');
                 setIcon(btn, mode.icon);
-                btn.title = mode.label;
+                setTooltip(btn, mode.label);
                 const selectMode = () => {
                     if (this.isTimelineTrajectoryMode === mode.trajectory) return;
                     this.isTimelineTrajectoryMode = mode.trajectory;
@@ -2532,6 +2569,9 @@ export class WorkbenchView extends ItemView {
                 fragment.appendChild(buffer.firstChild);
             }
             const activeElement = this.container.ownerDocument.activeElement;
+            const activeInBoard = activeElement && this.container.contains(activeElement) ? activeElement : null;
+            const restoreBoardFocus = activeInBoard?.matches?.('.wn-corkboard-toggle-btn:focus-visible');
+            const restoreLayoutFocus = activeInBoard?.matches?.('.wn-lore-board-switcher-btn:focus-visible');
             const restoreSidebarFocus = this.sortMode === 'timeline' && activeElement && this.container.contains(activeElement)
                 && (activeElement.classList.contains('wn-timeline-sidebar-collapse-btn')
                     || activeElement.classList.contains('wn-timeline-sidebar-expand-handle'));
@@ -2547,6 +2587,11 @@ export class WorkbenchView extends ItemView {
             prevComponent?.unload();
             this.restorePendingFilterFocus(renderId);
             this.restorePendingTimelineQuickAddFocus(renderId);
+            if (restoreBoardFocus) {
+                this.container.querySelector<HTMLElement>('.wn-corkboard-toggle-btn.active')?.focus({ preventScroll: true });
+            } else if (restoreLayoutFocus) {
+                this.container.querySelector<HTMLElement>('.wn-lore-board-switcher-btn.is-active')?.focus({ preventScroll: true });
+            }
             if (restoreSidebarFocus) {
                 const selector = this.isTimelineSidebarCollapsed
                     ? '.wn-timeline-sidebar-expand-handle'

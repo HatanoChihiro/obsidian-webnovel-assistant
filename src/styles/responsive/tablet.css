@@ -108,11 +108,82 @@ body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-toggle-group {
 body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-toggle-btn {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
+	height: auto;
 	min-height: 30px;
 	padding: 3px 10px;
+	white-space: normal;
+	text-align: center;
 	box-sizing: border-box;
 }
 
 body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-header > .wn-workbench-filter-bar {
 	margin-top: 6px;
+}
+
+/* Align Quick corner panels comfortably inside tablet viewports without changing desktop */
+body.is-tablet .modal-container.wn-corner-modal-container {
+	padding: 44px 16px 20px 16px;
+}
+
+body.is-tablet .modal-container.wn-corner-modal-container .modal.wn-corner-modal {
+	max-width: calc(100vw - 32px);
+}
+
+/* ========== Tablet History Stats Charts ========== */
+body.is-tablet .wn-history-stats-modal .wn-stats-heat-date-input,
+body.is-tablet .wn-history-stats-modal .wn-stats-heat-today-btn {
+	height: var(--input-height, 32px);
+	min-height: 0;
+	padding: 0 10px;
+	font-size: 0.85em;
+	line-height: 1.2;
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+	white-space: nowrap;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-heat-today-btn {
+	justify-content: center;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-chart-scroll-wrapper {
+	overflow-x: auto;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) {
+	min-width: max-content;
+	gap: 6px;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-col {
+	flex: 0 0 48px;
+	width: 48px;
+	min-width: 48px;
+	max-width: 48px;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-bar {
+	width: 24px;
+	min-width: 24px;
+	max-width: 24px;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars {
+	gap: 3px;
+	padding: 6px 4px;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-col {
+	min-width: 10px;
+	max-width: none;
+	flex: 1 1 0;
+}
+
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-bar {
+	width: 78%;
+	min-width: 8px;
+	max-width: 28px;
+	border-radius: 3px 3px 0 0;
 }

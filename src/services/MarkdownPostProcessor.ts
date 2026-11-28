@@ -132,7 +132,7 @@ export class MarkdownPostProcessor {
 								showPluginNotice(t('notice.foreshadowing-entry-not-found'));
 							}
 						});
-					}).open();
+					}, 'final').open();
 				});
 			});
 

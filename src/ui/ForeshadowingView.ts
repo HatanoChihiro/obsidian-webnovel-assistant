@@ -144,8 +144,14 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			{ label: getForeshadowingStatusText('deprecated'), value: ForeshadowingStatus.Deprecated },
 		];
 		filters.forEach(f => {
-			const btn = filterRow.createEl('button', { text: f.label, cls: 'wn-foreshadowing-filter-btn' });
-			if (this.filterStatus === f.value) btn.addClass('is-active');
+			const isSelected = this.filterStatus === f.value;
+			const btn = filterRow.createEl('button', {
+				type: 'button',
+				text: f.label,
+				cls: 'wn-foreshadowing-filter-btn',
+				attr: { 'aria-pressed': String(isSelected) }
+			});
+			if (isSelected) btn.addClass('is-active');
 			btn.onclick = () => {
 				this.filterStatus = f.value;
 				void this.refresh();
@@ -385,7 +391,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 		// 回收按钮 (未回收 或 阶段回收中)
 		if (entry.status === ForeshadowingStatus.Pending || entry.status === ForeshadowingStatus.PartiallyRecovered) {
-			const recoverBtn = actions.createEl('button', { text: t('foreshadowing.action-recovery'), cls: 'wn-foreshadowing-action-btn wn-foreshadowing-recover-btn' });
+			const recoverBtn = actions.createEl('button', { type: 'button', text: t('foreshadowing.action-recovery'), cls: 'wn-foreshadowing-action-btn wn-foreshadowing-recover-btn' });
 			recoverBtn.onclick = () => {
 				const actionFolder = folder;
 				const foreshadowingFile = this.getForeshadowingFile(actionFolder);
@@ -410,7 +416,9 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 									);
 								}
 								if (success) {
-									showPluginNotice(t('notice.foreshadowing-recovered', { links: recoveryFileNames.map(f => `[[${f}]]`).join('、') }));
+									showPluginNotice(isStage
+										? t('common.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.PartiallyRecovered) })
+										: t('notice.foreshadowing-recovered', { links: recoveryFileNames.map(f => `[[${f}]]`).join('、') }));
 									if (!this.isRefreshCurrent(generation, actionFolder)) return;
 									this.schedulePendingRefresh();
 								}
@@ -418,12 +426,11 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 								console.error('[ForeshadowingView] recovery failed:', err);
 							}
 						})();
-					},
-					false // 默认彻底回收
+					}
 				).open();
 			};
 
-			const deprecateBtn = actions.createEl('button', { text: t('common.deprecate'), cls: 'wn-foreshadowing-action-btn wn-foreshadowing-deprecate-btn' });
+			const deprecateBtn = actions.createEl('button', { type: 'button', text: t('common.deprecate'), cls: 'wn-foreshadowing-action-btn wn-foreshadowing-deprecate-btn' });
 			deprecateBtn.onclick = () => {
 				const actionFolder = folder;
 				const foreshadowingFile = this.getForeshadowingFile(actionFolder);
@@ -448,7 +455,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 		// 恢复按钮（已废弃状态显示）
 		if (entry.status === ForeshadowingStatus.Deprecated) {
-			const restoreBtn = actions.createEl('button', { text: t('common.restore'), cls: 'wn-foreshadowing-action-btn' });
+			const restoreBtn = actions.createEl('button', { type: 'button', text: t('common.restore'), cls: 'wn-foreshadowing-action-btn' });
 			restoreBtn.onclick = async () => {
 				const actionFolder = folder;
 				const foreshadowingFile = this.getForeshadowingFile(actionFolder);

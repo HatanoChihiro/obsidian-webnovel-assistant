@@ -1,6 +1,6 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
 import type { App, Component, WorkspaceLeaf } from 'obsidian';
-import { setIcon, setTooltip, TFile, Modal } from 'obsidian';
+import { setIcon, setTooltip, TFile, Modal, Menu, Setting } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../../types/foreshadowing';
 import {
 	deepCloneEntry,
@@ -20,6 +20,7 @@ import { TimelineAddModal } from '../TimelineAddModal';
 import { TimelineEditModal } from '../TimelineEditModal';
 import { t } from '../../i18n';
 import { Logger } from '../../utils/Logger';
+import { getDestructiveButtonClass } from '../../utils/ui';
 import { smartLocateAndHighlight } from '../../utils/leaf';
 import { ChapterSorter } from '../../services/ChapterSorter';
 import { getDeterministicChapterDisplayOrder } from '../../utils/chapterDisplayOrder';
@@ -50,22 +51,36 @@ function getTimelineDragKind(dataTransfer: DataTransfer | null): TimelineDragKin
 }
 
 class ConfirmDeleteEventModal extends Modal {
-	constructor(app: App, private title: string, private onConfirm: () => void) {
+	constructor(
+		app: App,
+		private title: string,
+		private onConfirm: () => void,
+		private description?: string
+	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 	}
 
 	onOpen() {
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createDiv({ text: this.title, cls: 'modal-title' });
+		new Setting(contentEl)
+			.setHeading()
+			.setName(this.title);
+		if (this.description) {
+			contentEl.createEl('p', { text: this.description, cls: 'wn-timeline-delete-description' });
+		}
 
 		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container' });
 		
-		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
+		const cancelBtn = btnContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 
-		const confirmBtn = btnContainer.createEl('button', { text: t('common.confirm'), cls: 'mod-warning' });
+		const confirmBtn = btnContainer.createEl('button', {
+			type: 'button',
+			text: t('common.confirm'),
+			cls: getDestructiveButtonClass()
+		});
 		confirmBtn.onclick = () => {
 			this.onConfirm();
 			this.close();
@@ -75,6 +90,15 @@ class ConfirmDeleteEventModal extends Modal {
 	onClose() {
 		this.contentEl.empty();
 	}
+}
+
+function getTimelineEntryItems(entry: TimelineEntry): TimelineItem[] {
+	if (entry.items !== undefined) {
+		return entry.items;
+	}
+	return (entry.description || entry.chapter || entry.origin || entry.important)
+		? [{ description: entry.description, chapter: entry.chapter, origin: entry.origin, important: entry.important }]
+		: [];
 }
 
 function getPlaintextContent(el: HTMLElement): string {
@@ -594,7 +618,7 @@ export class TimelineBoardRenderer {
 
 		// Track in-flight inline editor saves for this rendered board to preserve interaction ordering
 		const pendingInlineSaves = new Set<Promise<boolean>>();
-		let isEditModalLaunching = false;
+		let isNodeActionLaunching = false;
 		let activeInlineNodeForm: HTMLElement | null = null;
 		const typeOptions = [...new Set([
 			...(plugin.settings.timeline?.defaultTypes || []),
@@ -1255,25 +1279,21 @@ export class TimelineBoardRenderer {
 					allowChapterDrop: false
 				});
 
-				const editBtn = titleDiv.createEl('button', {
-					cls: 'clickable-icon wn-timeline-node-edit-btn'
+				const actionsBtn = titleDiv.createEl('button', {
+					cls: 'clickable-icon wn-timeline-node-actions-btn'
 				});
-				editBtn.setAttr('type', 'button');
-				editBtn.setAttr('aria-label', t('common.edit'));
-				setTooltip(editBtn, t('common.edit'));
-				setIcon(editBtn, 'pencil');
-				editBtn.addEventListener('dragstart', (e) => e.stopPropagation());
-				editBtn.addEventListener('keydown', (e: KeyboardEvent) => {
-					if (e.key === 'Enter' || e.key === ' ') {
-						e.stopPropagation();
-					}
-				});
-				editBtn.onclick = (e: MouseEvent) => {
-					e.stopPropagation();
-					if (isEditModalLaunching) {
+				actionsBtn.setAttr('type', 'button');
+				actionsBtn.setAttr('aria-label', t('timeline.node-actions'));
+				actionsBtn.setAttr('aria-haspopup', 'menu');
+				setTooltip(actionsBtn, t('timeline.node-actions'));
+				setIcon(actionsBtn, 'ellipsis');
+				actionsBtn.addEventListener('dragstart', (e) => e.stopPropagation());
+
+				const launchEditNodeModal = (): void => {
+					if (isNodeActionLaunching) {
 						return;
 					}
-					isEditModalLaunching = true;
+					isNodeActionLaunching = true;
 					const targetBookFolder = bookFolder;
 					void (async () => {
 						try {
@@ -1326,17 +1346,108 @@ export class TimelineBoardRenderer {
 						} catch (err) {
 							Logger.error('[TimelineBoard] 打开节点编辑对话框失败:', err);
 						} finally {
-							isEditModalLaunching = false;
+							isNodeActionLaunching = false;
 						}
 					})();
 				};
 
+				const launchDeleteNodeConfirm = (): void => {
+					if (isNodeActionLaunching) {
+						return;
+					}
+					isNodeActionLaunching = true;
+					const targetBookFolder = bookFolder;
+					void (async () => {
+						try {
+							if (pendingInlineSaves.size > 0) {
+								const inlineSaveOk = await awaitPendingInlineSaves();
+								if (!inlineSaveOk) {
+									return;
+								}
+							}
+
+							const currentOriginalIndex = allEntries.indexOf(entry);
+							const targetIndex = currentOriginalIndex >= 0 ? currentOriginalIndex : entryIndex;
+							const originalEntrySnapshot = deepCloneEntry(entry);
+							const snapshotDisplayTime = getTimelineNodeDisplayTime(originalEntrySnapshot);
+							const eventCount = getTimelineEntryItems(originalEntrySnapshot).length;
+							const confirmTitle = t('timeline.confirm-delete-node', { time: snapshotDisplayTime });
+							const confirmDesc = t('timeline.confirm-delete-node-desc', { count: eventCount });
+
+							new ConfirmDeleteEventModal(app, confirmTitle, () => {
+								void (async () => {
+									if (pendingInlineSaves.size > 0) {
+										const inlineSaveOk = await awaitPendingInlineSaves();
+										if (!inlineSaveOk) {
+											return;
+										}
+									}
+									onSaveStateChange(true);
+									let shouldReload = false;
+									try {
+										if (!timelineSource) {
+											const message = t('common.no-files-hint', { type: t('setting.timeline') });
+											showPluginNotice(message);
+											return;
+										}
+										await timelineManager.deleteEntry(targetIndex, targetBookFolder, originalEntrySnapshot, timelineSource);
+										shouldReload = true;
+									} catch (err) {
+										Logger.error('[TimelineBoard] 删除时间节点失败:', err);
+										const msg = err instanceof Error ? err.message : String(err);
+										if (msg !== t('timeline.conflict-notice')) {
+											showPluginNotice(t('modal.save-failed', { error: msg }));
+										}
+										shouldReload = true;
+									} finally {
+										onSaveStateChange(false);
+										if (shouldReload) {
+											reloadBoard();
+										}
+									}
+								})();
+							}, confirmDesc).open();
+						} catch (err) {
+							Logger.error('[TimelineBoard] 打开节点删除确认对话框失败:', err);
+						} finally {
+							isNodeActionLaunching = false;
+						}
+					})();
+				};
+
+				const openNodeActionsMenu = (): void => {
+					const menu = new Menu();
+					menu.addItem((item) => {
+						item.setTitle(t('timeline.edit-node'))
+							.setIcon('pencil')
+							.onClick(() => {
+								launchEditNodeModal();
+							});
+					});
+					menu.addItem((item) => {
+						item.setTitle(t('timeline.delete-node'))
+							.setIcon('trash')
+							.setWarning(true)
+							.onClick(() => {
+								launchDeleteNodeConfirm();
+							});
+					});
+					const rect = actionsBtn.getBoundingClientRect();
+					menu.showAtPosition({ x: rect.left, y: rect.bottom }, actionsBtn.ownerDocument);
+				};
+
+				actionsBtn.addEventListener('keydown', (e: KeyboardEvent) => {
+					if (e.key === 'Enter' || e.key === ' ') {
+						e.stopPropagation();
+					}
+				});
+				actionsBtn.onclick = (e: MouseEvent) => {
+					e.stopPropagation();
+					openNodeActionsMenu();
+				};
+
 				// 2. Render each item row (sub-lane) or empty structural node dropzone
-				const items: TimelineItem[] = entry.items !== undefined
-					? entry.items
-					: (entry.description || entry.chapter || entry.origin || entry.important
-						? [{ description: entry.description, chapter: entry.chapter, origin: entry.origin, important: entry.important }]
-						: []);
+				const items: TimelineItem[] = getTimelineEntryItems(entry);
 				const visibleItemIndices = items.map((_item, index) => index);
 
 				if (visibleItemIndices.length === 0) {

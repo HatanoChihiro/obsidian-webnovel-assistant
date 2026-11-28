@@ -1,6 +1,6 @@
 import { editorInfoField, type App, type TFile } from 'obsidian';
-import { StateEffect, type Extension } from '@codemirror/state';
-import { ViewPlugin, Decoration, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { Prec, StateEffect, type Extension } from '@codemirror/state';
+import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ChapterReferenceItem, ReferenceCluster } from '../types/reference';
 import {
@@ -174,7 +174,8 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		private resolveTarget(event: Event): HTMLElement | null {
 			const target = event.target as Element | null;
 			const element = typeof target?.closest === 'function' ? target : target?.parentElement;
-			if (element?.closest('.wn-character-match') && isLorePopoverEnabled(plugin.settings)) {
+			if ((element?.closest('.wn-character-match') && isLorePopoverEnabled(plugin.settings))
+				|| (element?.closest('.wn-proofreading-match') && plugin.settings.proofreading?.enabled)) {
 				this.closePopover();
 				return null;
 			}
@@ -249,7 +250,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		}
 		destroy(): void { this.destroyed = true; this.request++; this.touch = null; this.unsubscribe?.(); this.closePopover(); this.clearMatchCaches(); }
 	}, {
-		decorations: value => value.decorations,
+		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
 			mouseover(event, view) {
 				if (isMobile()) return;

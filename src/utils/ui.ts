@@ -4,9 +4,12 @@ import { requireApiVersion, type ButtonComponent, type SliderComponent } from 'o
 import { t } from '../i18n';
 import { cleanForPlainCopy, type MarkdownCleanerOptions } from './markdownCleaner';
 
-/**
- * Apply destructive/warning styling across Obsidian 1.8.7+ and 1.13.0+ hosts.
- */
+/** Return the destructive CSS class supported by the current Obsidian version. */
+export function getDestructiveButtonClass(): 'mod-destructive' | 'mod-warning' {
+	return requireApiVersion('1.13.0') ? 'mod-destructive' : 'mod-warning';
+}
+
+/** Apply destructive styling through the native button API when available. */
 export function applyDestructiveButtonStyle(button: ButtonComponent): void {
 	if (requireApiVersion('1.13.0')) {
 		button.setDestructive();

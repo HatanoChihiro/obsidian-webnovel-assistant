@@ -29,6 +29,7 @@
 
 .wn-timeline-form-label {
 	display: block;
+	font-family: var(--font-interface);
 	font-size: 0.85em;
 	color: var(--text-muted);
 	margin-bottom: 3px;
@@ -43,6 +44,7 @@
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 	color: var(--text-normal);
+	font-family: var(--font-interface);
 	font-size: 0.85em;
 	box-sizing: border-box;
 }
@@ -97,12 +99,78 @@
 .wn-timeline-form-btns {
 	display: flex;
 	justify-content: flex-end;
-	gap: 6px;
-	margin-top: 10px;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+
+body .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn:not(.mod-cta),
+body .wn-timeline-inline-node-form .wn-timeline-inline-node-actions button.wn-timeline-action-btn:not(.mod-cta) {
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border);
+	font-family: var(--font-interface);
+	font-weight: 400;
+}
+
+
+body .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn:not(.mod-cta):hover,
+body .wn-timeline-inline-node-form .wn-timeline-inline-node-actions button.wn-timeline-action-btn:not(.mod-cta):hover {
+	background-color: var(--background-modifier-hover);
+	border-color: var(--text-muted);
+	color: var(--text-normal);
+}
+
+
+body .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn.mod-cta,
+body .modal.wn-plugin-modal .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn.mod-cta,
+body .wn-timeline-inline-node-form .wn-timeline-inline-node-actions button.wn-timeline-action-btn.mod-cta {
+	background-color: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
+	font-family: var(--font-interface);
+	font-weight: 600;
+}
+
+
+body .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn.mod-cta:hover,
+body .modal.wn-plugin-modal .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn.mod-cta:hover,
+body .wn-timeline-inline-node-form .wn-timeline-inline-node-actions button.wn-timeline-action-btn.mod-cta:hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-primary));
+	color: var(--text-normal);
+}
+
+
+body:is(.is-phone, .is-tablet) .wn-timeline-edit-form :is(select, input[type="text"]).wn-timeline-form-input {
+	height: auto;
+	min-height: 32px;
+	line-height: 1.3;
+	padding: 4px 8px;
+}
+
+
+body:is(.is-phone, .is-tablet) .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn {
+	height: auto;
+	min-height: 32px;
+	padding: 5px 14px;
+	line-height: 1.3;
+	white-space: normal;
+}
+
+
+body:is(.is-phone, .is-tablet) .modal.wn-plugin-modal .wn-timeline-form-btns button.wn-timeline-action-btn {
+	min-height: 44px;
+}
+
+
+body.is-phone .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-action-btn {
+	font-size: var(--wn-phone-font-control);
 }
 
 
 .wn-timeline-form-hint {
+	font-family: var(--font-interface);
 	font-size: 0.85em;
 	color: var(--text-muted);
 	margin-bottom: 8px;
@@ -110,7 +178,7 @@
 
 
 .wn-timeline-add-modal h2 {
-	color: var(--interactive-accent);
+	color: var(--text-normal);
 	margin: 0 0 8px 0;
 	padding: 0;
 }
@@ -128,4 +196,9 @@
 
 .wn-timeline-add-modal .setting-item-description {
 	font-size: 0.8em;
+}
+.modal.wn-modal-content-heading .wn-timeline-delete-description {
+	margin: 8px 0 0;
+	text-align: start;
+	color: var(--text-muted);
 }

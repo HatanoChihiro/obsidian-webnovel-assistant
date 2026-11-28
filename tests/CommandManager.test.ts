@@ -140,77 +140,315 @@ describe('CommandManager - refresh-lore-cache', () => {
     });
 
     it('checks the trimmed next-chapter path before creating a file', async () => {
-        const commands = new Map<string, { id: string; editorCallback?: (editor: Editor, view: MarkdownView) => Promise<void> }>();
-        const file = Object.assign(new TFile(), { basename: '第1章 标题', parent: null });
+        const commands = new Map<string, CommandManagerRegisteredCommand>();
+        const file = Object.assign(new TFile(), { name: '第1章 标题.md', basename: '第1章 标题', path: '第1章 标题.md', extension: 'md', parent: null });
         const getAbstractFileByPath = vi.fn().mockReturnValue(null);
+        const activeView = Object.assign(Object.create(MarkdownView.prototype), {
+            file,
+            leaf: { openFile: vi.fn().mockResolvedValue(undefined) }
+        }) as MarkdownView;
         const plugin = {
-            app: { vault: { getAbstractFileByPath } },
+            app: {
+                vault: { getAbstractFileByPath },
+                workspace: { getActiveViewOfType: vi.fn().mockReturnValue(activeView) }
+            },
             settings: {},
-            addCommand: (command: { id: string }) => commands.set(command.id, command)
+            immersiveManuscriptManager: { getBookChaptersForFile: vi.fn().mockReturnValue([]) },
+            immersiveModeManager: {
+                isImmersiveSessionActive: () => false,
+                isManuscriptModeActive: () => false,
+                getActiveSessionMainView: () => null,
+                navigateManuscriptChapter: vi.fn()
+            },
+            addCommand: (command: CommandManagerRegisteredCommand) => commands.set(command.id, command)
         } as unknown as WebNovelAssistantPlugin;
-        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplate').mockImplementation(() => {});
+        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplateContent').mockResolvedValue(null);
         try {
             new CommandManager(plugin).registerAllCommands();
-            await commands.get('create-next-chapter')?.editorCallback?.({} as Editor, { file } as MarkdownView);
-            expect(getAbstractFileByPath).toHaveBeenCalledWith('第2章.md');
+            expect(commands.get('create-next-chapter')?.checkCallback?.(false)).toBe(true);
+            await vi.waitFor(() => {
+                expect(getAbstractFileByPath).toHaveBeenCalledWith('第2章.md');
+            });
         } finally {
             templateSpy.mockRestore();
         }
     });
 });
 
-describe('CommandManager - create-next-chapter navigation', () => {
+describe('CommandManager - chapter navigation commands', () => {
+    const makeFile = (path: string, parent: TFile['parent'] = null): TFile => {
+        const name = path.split('/').pop() ?? path;
+        const basename = name.replace(/\.[^/.]+$/, '');
+        return Object.assign(new TFile(), { name, basename, path, extension: 'md', parent });
+    };
+
+    const makeView = (file: TFile | null) => {
+        const openFile = vi.fn().mockResolvedValue(undefined);
+        const leaf = { openFile };
+        const view = Object.assign(Object.create(MarkdownView.prototype), { file, leaf }) as MarkdownView & {
+            leaf: { openFile: ReturnType<typeof vi.fn> };
+        };
+        return { view, leaf, openFile };
+    };
+
+    const createDeferred = <T,>() => {
+        let resolve!: (value: T) => void;
+        const promise = new Promise<T>(r => { resolve = r; });
+        return { promise, resolve };
+    };
+
+    const setupChapterCommands = (options: {
+        activeView: MarkdownView | null;
+        mainView?: MarkdownView | null;
+        chapters?: TFile[];
+        existingFile?: TFile | null;
+        immersive?: boolean;
+        manuscript?: boolean;
+        createdFile?: TFile;
+    }) => {
+        const commands = new Map<string, CommandManagerRegisteredCommand>();
+        const getAbstractFileByPath = vi.fn().mockReturnValue(options.existingFile ?? null);
+        const create = vi.fn().mockResolvedValue(options.createdFile ?? makeFile('第2章.md'));
+        const getActiveViewOfType = vi.fn().mockReturnValue(options.activeView);
+        const getBookChaptersForFile = vi.fn().mockReturnValue(options.chapters ?? []);
+        const getActiveSessionMainView = vi.fn().mockReturnValue(options.mainView ?? options.activeView);
+        const navigateManuscriptChapter = vi.fn().mockResolvedValue(undefined);
+        const markHandledCreate = vi.fn();
+        const refreshManually = vi.fn();
+        const plugin = {
+            app: {
+                vault: { getAbstractFileByPath, create },
+                workspace: { getActiveViewOfType }
+            },
+            settings: {},
+            immersiveManuscriptManager: { getBookChaptersForFile },
+            immersiveModeManager: {
+                isImmersiveSessionActive: () => Boolean(options.immersive),
+                isManuscriptModeActive: () => Boolean(options.manuscript),
+                getActiveSessionMainView,
+                navigateManuscriptChapter
+            },
+            writingJourneyService: { markHandledCreate },
+            fileExplorerPatcher: { refreshManually },
+            addCommand: (command: CommandManagerRegisteredCommand) => commands.set(command.id, command)
+        } as unknown as WebNovelAssistantPlugin;
+
+        new CommandManager(plugin).registerAllCommands();
+        return {
+            prevCmd: commands.get('go-to-previous-chapter'),
+            nextCmd: commands.get('create-next-chapter'),
+            getAbstractFileByPath,
+            create,
+            getActiveViewOfType,
+            getBookChaptersForFile,
+            getActiveSessionMainView,
+            navigateManuscriptChapter,
+            markHandledCreate,
+            refreshManually
+        };
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        resetNoticeMessages();
+    });
+
+    it('registers both commands with side-effect-free checkCallback and honors immersive main view isolation', async () => {
+        const ch1 = makeFile('Book/第1章.md');
+        const ch2 = makeFile('Book/第2章.md');
+        const main = makeView(ch2);
+        const ref = makeView(makeFile('Book/设定/世界观.md'));
+        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplateContent').mockResolvedValue('');
+        try {
+            const normal = setupChapterCommands({ activeView: main.view, chapters: [ch1, ch2] });
+            expect(normal.prevCmd?.name).toBe('跳转到上一章');
+            expect(normal.nextCmd?.name).toBe('跳转到下一章（不存在时创建）');
+            expect((normal.prevCmd as unknown as { hotkeys?: unknown }).hotkeys).toBeUndefined();
+            expect((normal.nextCmd as unknown as { hotkeys?: unknown }).hotkeys).toBeUndefined();
+            expect(normal.prevCmd?.checkCallback?.(true)).toBe(true);
+            expect(normal.nextCmd?.checkCallback?.(true)).toBe(true);
+            expect(normal.getBookChaptersForFile).not.toHaveBeenCalled();
+            expect(main.openFile).not.toHaveBeenCalled();
+            expect(normal.create).not.toHaveBeenCalled();
+            expect(templateSpy).not.toHaveBeenCalled();
+
+            normal.getActiveViewOfType.mockReturnValue(null);
+            expect(normal.prevCmd?.checkCallback?.(true)).toBe(false);
+            expect(normal.nextCmd?.checkCallback?.(true)).toBe(false);
+
+            const immersive = setupChapterCommands({
+                activeView: ref.view,
+                mainView: main.view,
+                chapters: [ch1, ch2],
+                immersive: true
+            });
+            expect(immersive.prevCmd?.checkCallback?.(false)).toBe(true);
+            await vi.waitFor(() => {
+                expect(main.openFile).toHaveBeenCalledWith(ch1, { active: true });
+            });
+            expect(ref.openFile).not.toHaveBeenCalled();
+
+            immersive.getActiveSessionMainView.mockReturnValue(null);
+            expect(immersive.prevCmd?.checkCallback?.(true)).toBe(false);
+            expect(immersive.nextCmd?.checkCallback?.(true)).toBe(false);
+        } finally {
+            templateSpy.mockRestore();
+        }
+    });
+
+    it('navigates canonical cross-volume neighbors and no-ops on first chapter or non-canonical file', async () => {
+        const vol1Last = makeFile('Book/卷一/第1章 起航.md');
+        const vol2First = makeFile('Book/卷二/第3章 风暴.md');
+        const looseNote = makeFile('Notes/草稿.md');
+        const { view, openFile } = makeView(vol1Last);
+        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplateContent').mockResolvedValue('');
+        try {
+            const h = setupChapterCommands({ activeView: view, chapters: [vol1Last, vol2First] });
+
+            // Previous on first chapter is a no-op
+            expect(h.prevCmd?.checkCallback?.(false)).toBe(true);
+            await Promise.resolve();
+            expect(openFile).not.toHaveBeenCalled();
+
+            // Next jumps to adjacent cross-volume chapter instead of creating
+            expect(h.nextCmd?.checkCallback?.(false)).toBe(true);
+            await vi.waitFor(() => expect(openFile).toHaveBeenCalledWith(vol2First, { active: true }));
+            expect(h.create).not.toHaveBeenCalled();
+            expect(templateSpy).not.toHaveBeenCalled();
+
+            // Previous navigates back across volumes
+            await Promise.resolve();
+            await Promise.resolve();
+            view.file = vol2First;
+            expect(h.prevCmd?.checkCallback?.(false)).toBe(true);
+            await vi.waitFor(() => expect(openFile).toHaveBeenCalledWith(vol1Last, { active: true }));
+
+            // Non-canonical Markdown file does not invent a previous chapter
+            await Promise.resolve();
+            await Promise.resolve();
+            openFile.mockClear();
+            view.file = looseNote;
+            expect(h.prevCmd?.checkCallback?.(false)).toBe(true);
+            await Promise.resolve();
+            expect(openFile).not.toHaveBeenCalled();
+        } finally {
+            templateSpy.mockRestore();
+        }
+    });
+
     it.each([
         { manuscript: true, exists: false },
         { manuscript: true, exists: true },
         { manuscript: false, exists: false },
         { manuscript: false, exists: true }
-    ])('opens the next chapter through the correct navigation path (manuscript=$manuscript, exists=$exists)', async ({ manuscript, exists }) => {
+    ])('routes terminal creation and exact-path fallback (manuscript=$manuscript, exists=$exists)', async ({ manuscript, exists }) => {
         vi.useFakeTimers();
-        const current = Object.assign(new TFile(), { basename: '第1章', path: '第1章.md', parent: null });
-        const next = Object.assign(new TFile(), { basename: '第2章', path: '第2章.md', parent: null });
-        const openFile = vi.fn().mockResolvedValue(undefined);
-        const getLeaf = vi.fn().mockReturnValue({ openFile });
-        const create = vi.fn().mockResolvedValue(next);
-        const navigateManuscriptChapter = vi.fn().mockResolvedValue(undefined);
-        const commands = new Map<string, { id: string; editorCallback?: (editor: Editor, view: MarkdownView) => Promise<void> }>();
-        const plugin = {
-            app: {
-                vault: { getAbstractFileByPath: vi.fn().mockReturnValue(exists ? next : null), create },
-                workspace: { getLeaf }
-            },
-            settings: {},
-            immersiveModeManager: {
-                isManuscriptModeActive: () => manuscript,
-                navigateManuscriptChapter
-            },
-            addCommand: (command: { id: string }) => commands.set(command.id, command)
-        } as unknown as WebNovelAssistantPlugin;
-        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplate').mockImplementation((_app, _settings, callback) => callback('Fictional chapter template'));
+        const current = makeFile('第1章.md');
+        const next = makeFile('第2章.md');
+        const { view, openFile } = makeView(current);
+        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplateContent').mockResolvedValue('Fictional template');
         try {
-            new CommandManager(plugin).registerAllCommands();
-            await commands.get('create-next-chapter')?.editorCallback?.({} as Editor, { file: current } as MarkdownView);
+            const h = setupChapterCommands({
+                activeView: view,
+                chapters: exists ? [] : [current],
+                existingFile: exists ? next : null,
+                immersive: manuscript,
+                manuscript,
+                createdFile: next
+            });
+            expect(h.nextCmd?.checkCallback?.(false)).toBe(true);
             await vi.waitFor(() => {
                 if (manuscript) {
-                    expect(navigateManuscriptChapter).toHaveBeenCalledWith(next);
-                    expect(getLeaf).not.toHaveBeenCalled();
+                    expect(h.navigateManuscriptChapter).toHaveBeenCalledWith(next);
                     expect(openFile).not.toHaveBeenCalled();
                 } else {
-                    expect(openFile).toHaveBeenCalledWith(next);
-                    expect(getLeaf).toHaveBeenCalledWith(false);
-                    expect(navigateManuscriptChapter).not.toHaveBeenCalled();
+                    expect(openFile).toHaveBeenCalledWith(next, { active: true });
+                    expect(h.navigateManuscriptChapter).not.toHaveBeenCalled();
                 }
             });
             if (exists) {
-                expect(create).not.toHaveBeenCalled();
+                expect(h.create).not.toHaveBeenCalled();
                 expect(templateSpy).not.toHaveBeenCalled();
             } else {
-                expect(create).toHaveBeenCalledWith('第2章.md', 'Fictional chapter template');
+                expect(h.markHandledCreate).toHaveBeenCalledWith('第2章.md');
+                expect(h.create).toHaveBeenCalledWith('第2章.md', 'Fictional template');
+                expect(mockNoticeMessages.some(msg => msg.includes('第2章.md'))).toBe(true);
+                vi.advanceTimersByTime(100);
+                expect(h.refreshManually).toHaveBeenCalledTimes(1);
             }
         } finally {
             templateSpy.mockRestore();
             vi.clearAllTimers();
             vi.useRealTimers();
+        }
+    });
+
+    it('guards duplicate in-flight work per leaf, supports cancellation, and rechecks target existence after template', async () => {
+        const chA = makeFile('BookA/第1章.md');
+        const chB = makeFile('BookB/第1章.md');
+        const createdDuringModal = makeFile('BookA/第2章.md');
+        const leafA = makeView(chA);
+        const leafB = makeView(chB);
+        const tplA = createDeferred<string | null>();
+        const tplB = createDeferred<string | null>();
+        let existingA: TFile | null = null;
+        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplateContent')
+            .mockReturnValueOnce(tplA.promise)
+            .mockReturnValueOnce(tplB.promise);
+        try {
+            const h = setupChapterCommands({ activeView: leafA.view, chapters: [chA] });
+            h.getAbstractFileByPath.mockImplementation((path: string) => (path === '第2章.md' ? existingA : null));
+
+            // Duplicate invocation on leafA is ignored while in flight
+            expect(h.nextCmd?.checkCallback?.(false)).toBe(true);
+            expect(h.nextCmd?.checkCallback?.(false)).toBe(true);
+            expect(templateSpy).toHaveBeenCalledTimes(1);
+
+            // Unrelated leafB is not blocked and cancellation aborts cleanly
+            h.getActiveViewOfType.mockReturnValue(leafB.view);
+            h.getBookChaptersForFile.mockReturnValue([chB]);
+            expect(h.nextCmd?.checkCallback?.(false)).toBe(true);
+            expect(templateSpy).toHaveBeenCalledTimes(2);
+            tplB.resolve(null);
+            await Promise.resolve();
+            expect(h.create).not.toHaveBeenCalled();
+            expect(leafB.openFile).not.toHaveBeenCalled();
+
+            // Target appears before leafA template resolves -> opens existing file without creating
+            h.getActiveViewOfType.mockReturnValue(leafA.view);
+            existingA = createdDuringModal;
+            tplA.resolve('Fictional template');
+            await vi.waitFor(() => {
+                expect(leafA.openFile).toHaveBeenCalledWith(createdDuringModal, { active: true });
+            });
+            expect(h.create).not.toHaveBeenCalled();
+        } finally {
+            templateSpy.mockRestore();
+        }
+    });
+
+    it.each(['rename', 'switch'] as const)('aborts creation if source file mutates (%s) during async template selection', async (mutation) => {
+        const current = makeFile('第1章.md');
+        const { view, openFile } = makeView(current);
+        const tpl = createDeferred<string | null>();
+        const templateSpy = vi.spyOn(TemplateModule, 'resolveChapterTemplateContent').mockReturnValue(tpl.promise);
+        try {
+            const h = setupChapterCommands({ activeView: view, chapters: [current] });
+            expect(h.nextCmd?.checkCallback?.(false)).toBe(true);
+
+            if (mutation === 'rename') {
+                current.path = '第1章-改名.md';
+            } else {
+                view.file = makeFile('第9章.md');
+            }
+            tpl.resolve('Fictional template');
+            await Promise.resolve();
+            await Promise.resolve();
+
+            expect(h.create).not.toHaveBeenCalled();
+            expect(openFile).not.toHaveBeenCalled();
+        } finally {
+            templateSpy.mockRestore();
         }
     });
 });

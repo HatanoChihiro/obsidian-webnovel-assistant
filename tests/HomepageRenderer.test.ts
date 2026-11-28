@@ -269,4 +269,43 @@ describe('HomepageRenderChild observer lifecycle', () => {
 		child.onunload();
 		expect(disconnect).toHaveBeenCalledOnce();
 	});
+
+	it('removes native trailing padding until the last homepage child leaves the reading view', async () => {
+		const style = { paddingBottom: '320px', width: '100%' };
+		const sizer = {
+			style,
+			matches: vi.fn().mockReturnValue(true),
+			setCssStyles: (styles: Partial<typeof style>) => { Object.assign(style, styles); }
+		};
+		const observe = vi.fn();
+		const disconnect = vi.fn();
+		let onStyleChange: () => void = () => {};
+		class PreviewMutationObserver {
+			observe = observe;
+			disconnect = disconnect;
+			constructor(onChange: () => void) { onStyleChange = onChange; }
+		}
+		const first = createRenderChild();
+		const second = createRenderChild();
+		for (const { child, container, resumeWelcome } of [first, second]) {
+			container.closest.mockImplementation((selector: string) => selector === '.markdown-preview-sizer' ? sizer : null);
+			Object.assign(container.ownerDocument.defaultView, { MutationObserver: PreviewMutationObserver });
+			const render = child.render();
+			resumeWelcome();
+			await render;
+		}
+		expect(style.paddingBottom).toBe('');
+		expect(style.width).toBe('100%');
+		expect(observe).toHaveBeenCalledExactlyOnceWith(sizer, { attributes: true, attributeFilter: ['style'] });
+
+		first.child.onunload();
+		expect(disconnect).not.toHaveBeenCalled();
+		style.paddingBottom = '280px';
+		onStyleChange();
+		expect(style.paddingBottom).toBe('');
+
+		second.child.onunload();
+		expect(disconnect).toHaveBeenCalledOnce();
+		expect(style.paddingBottom).toBe('280px');
+	});
 });

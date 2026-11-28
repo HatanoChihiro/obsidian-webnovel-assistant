@@ -362,7 +362,7 @@ This way `番外1` → number 1, `番外2` → number 2, and they are automatica
 - Excluded by default: Markdown formatting markers, code blocks, YAML frontmatter, footnotes, and `%%…%%` comments; footnotes and comments can be included with the setting below
 
 #### Current Count and Writing Increments
-The current count measures existing document content; daily and session net counts measure recorded changes, so deleting text can reduce those totals. Changing the counting mode or rebuilding the cache updates current counts without rewriting stored daily history. To correct today's history manually, run **Reset today writing stats** and choose whether to correct only the word count or clear today's data.
+The current count measures existing document content; daily and session net counts measure recorded changes, so deleting text can reduce those totals. Changing the counting mode or rebuilding the cache updates current counts without rewriting stored daily history. To correct today's history manually, run **Reset Today's Writing Stats** and choose whether to correct net words or clear today's data.
 
 #### Word Count Modes
 
@@ -502,7 +502,7 @@ If word counts are displayed incorrectly:
 - **History**: Click "View Historical Statistics" in the panel
 
 ##### Reset Statistics
-- Command palette → `Reset today writing stats` opens an action panel: clear all of today's data; clear only today's words while keeping focus time, slack time, and the current timer state; or correct today's words to a specified integer.
+- Run **Reset Today's Writing Stats** from the command palette. **Clear all** resets today's writing data and stops the timer. **Clear net words** resets today's and the current session's net words while keeping the timer and time totals. **Correct net words** sets today's net words to the integer you enter.
 
 #### Related Settings
 - **Idle Timeout Threshold**: How many seconds without keyboard input count as slack time (default: 60 seconds)
@@ -598,7 +598,7 @@ Use the links after each panel title to jump to its detailed feature documentati
 
 1. Turn on **Enable manuscript mode** under **Settings → Immersive Mode** (off by default). Open a non-excluded Markdown chapter that matches a chapter naming rule or lies in a strict-mode exception directory, then enter Immersive Mode. Manuscript mode always requires chapter eligibility; disabling strict chapter mode does not make it include all ordinary documents.
 2. Chapters appear in the work's chapter order in one continuous view. The active chapter uses Obsidian's native editor; other chapters load previews as needed. Scrolling or dragging the scrollbar lets you read other chapters without automatically changing the editing target.
-3. Click a chapter title to edit from its start, or click a passage to continue at that position. You can also switch from the chapter list or run **Create Next Chapter (Smart Increment)**. The current chapter is saved before switching; a failed save cancels the switch and preserves edits.
+3. Click a chapter title to edit from its start, or click a passage to continue at that position. You can also switch from the chapter list or run **Go to Previous Chapter** and **Go to Next Chapter (Create if Missing)**. The current chapter is saved before switching. A failed save cancels the switch and preserves edits.
 4. Cursor and reading positions are remembered per work and restored when returning. This view keeps chapter files separate. Read Novel Info, timelines, lore, and other supporting documents in the reference pane; opening a non-chapter in the main editor returns to an eligible chapter.
 5. Disable **Enable Manuscript Mode** to return to single-chapter immersive editing. On phones and tablets, you can toggle manuscript mode from the top bar’s quick settings.
 
@@ -651,7 +651,7 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 ### Smart Chapter Creation
 
 #### Overview
-- Provides three entry points: **+ New Chapter** in the Workbench, plus **Create Next Chapter (Smart Increment)** and **Split Chapter at Cursor** in the Command Palette.
+- Create chapters through **+ New Chapter** in the Workbench, or through **Go to Next Chapter (Create if Missing)** and **Split Chapter at Cursor** in the Command Palette.
 - Uses enabled custom chapter naming rules first, with built-in support for common Arabic-number, Chinese-number, and decimal chapter formats.
 - All three paths integrate with [Chapter Templates](#chapter-templates): no valid template creates a blank chapter, one template is applied automatically, and multiple templates open a selector that also offers a blank chapter.
 
@@ -660,11 +660,10 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 2. The plugin suggests the next chapter name from existing files in the latest chapter folder of the current work. You may edit the full chapter name in the dialog; do not add the `.md` extension.
 3. Confirm the name and choose a chapter template when prompted. The file is created in the current work's latest chapter folder, and the Workbench refreshes while remaining open.
 
-#### Create the Next Chapter from the Command Palette
-1. Open an existing chapter whose filename contains a recognizable chapter number.
-2. Open the Command Palette (Ctrl/Cmd + P) and run **Create Next Chapter (Smart Increment)**, or assign it under **Settings → Hotkeys**.
-3. The plugin preserves the current numbering structure, increments the number, and creates the next chapter in the same folder. The previous chapter's descriptive title is not carried into the new filename.
-4. If the calculated target already exists, the plugin opens it instead of creating a duplicate. Otherwise, it applies the selected template, creates the file, and opens it automatically.
+#### Navigate Chapters from the Command Palette
+1. Open a chapter in regular or immersive mode. In the Command Palette (Ctrl/Cmd + P), run **Go to Previous Chapter** or **Go to Next Chapter (Create if Missing)**. You can also bind both commands under Obsidian's **Settings → Hotkeys**. Any hotkey already bound to **Create Next Chapter (Smart Increment)** still works.
+2. Both commands follow the work's chapter order, including across volumes. On the first chapter, **Go to Previous Chapter** keeps you on the current chapter.
+3. On the last chapter, **Go to Next Chapter (Create if Missing)** uses the current numbering format to create and open a chapter in the same folder. It follows your chapter template settings when creating the file.
 
 > **If creation fails**: When neither a custom rule nor a built-in number format recognizes the current filename, creation stops with a notice. Rename the file or add the corresponding format under Chapter Naming Rules.
 
@@ -683,7 +682,7 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 #### Overview
 - Configure one or more Markdown templates in Settings for creating new chapters.
 - With no template, new chapters are blank; with one template, it is applied automatically; with multiple templates, creating a chapter opens a selector that also allows a blank chapter.
-- Chapter templates apply to chapters created from the Workbench and through both **Create Next Chapter (Smart Increment)** and **Split Chapter at Cursor**.
+- Chapter templates apply to chapters created from the Workbench and through **Go to Next Chapter (Create if Missing)** and **Split Chapter at Cursor**.
 
 #### How to Use
 1. Open plugin settings and enable **Enable Chapter Template**.
@@ -701,7 +700,7 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 
 #### How to Use
 1. Select **Merge Chapters** to the left of the work-status button in the Workbench All Chapters panel, or right-click a work or volume folder in the File Explorer and select **Merge Chapters**.
-2. Chapters start selected. Toggle them individually or use **Select All/Deselect All**; Shift-click a checkbox to select or deselect a range in the current list order.
+2. Chapters start selected. Toggle them individually or use **Select All** or **Deselect All**. When a search is active, **Select Filtered** and **Deselect Filtered** apply to every matching chapter. Shift-click a checkbox to select or deselect a range in the current list order.
 3. On desktop, search chapter or volume names; bulk selection affects only visible results and keeps hidden selections. On mobile, use **Range** to choose start/end chapters or select by volume, and **Directory** to search and navigate the preview. The selected count covers the entire list; export is unavailable when none are selected.
 4. Choose whether to include chapter titles. Export includes only selected chapters in their existing order; preview and revision still show all chapters. Mobile keeps chapter names on cards even when exported titles are disabled.
 5. Desktop supports applying revisions back or exporting directly. **Apply and Overwrite Originals** and **Apply and Export** save all modified chapters; selection controls only the merged export. Partial export preserves drafts for unselected chapters. Mobile supports preview and export without source revision.
@@ -782,8 +781,8 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 #### Overview
 - **Mark Foreshadowing**: Flag plot threads that need to be resolved.
 - **Multi-Stage Resolution**: Track foreshadowing through progressive stages (`[Stage]`) until final resolution (`[Resolved]`), matching the organic flow of long-form storytelling.
-- **Multi-Chapter Links**: Associate a single foreshadowing entry with multiple chapters during progressive stages or final resolution.
-- **Workbench Foreshadowing Board**: Dedicated board view inside Writing Workbench categorized into `Pending` (Unresolved & Stage), `Resolved`, and `Deprecated` sections with collapsible groups.
+- **Multi-Chapter Links**: Each progress update links to one chapter. A full resolution can link to multiple chapters.
+- **Workbench Foreshadowing Board**: Dedicated board view inside Writing Workbench categorized into **Pending Resolution** (including entries with progress updates), **Resolved**, and **Abandoned** sections with collapsible groups.
 - **Tag Categories**: Organize and filter foreshadowing with tags.
 - **Smart Jump & Highlight**: Click any foreshadowing card to automatically open the note and flash-highlight the target line.
 
@@ -799,19 +798,17 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 ##### Viewing & Managing Foreshadowing
 - **Method 1: Workbench Foreshadowing Board (Recommended)**
   1. Open Writing Workbench and switch to the **Foreshadowing Board** tab.
-  2. View entries grouped under `Pending` (Unresolved + Progressive Stage), `Resolved`, and `Deprecated`.
+  2. View entries grouped under **Pending Resolution**, **Resolved**, and **Abandoned**.
   3. Filter entries in real-time using the top keyword search input.
 - **Method 2: Sidebar Foreshadowing Panel**
   1. Click the left Ribbon icon (bookmark icon) or command palette → `Toggle Foreshadowing Panel`.
   2. Filter by status and tags.
 
 ##### Resolving & Advancing Foreshadowing
-- **Progressive Stage Resolution**:
-  1. Click **Stage Resolution** on a foreshadowing card or panel entry.
-  2. Enter progressive notes and select associated chapters (e.g., "Chapter 15: Revealed part of hero's past"). The entry remains in `Pending` with appended stage logs.
-- **Final Resolution**:
-  1. Click **Final Resolution**.
-  2. Select the final resolution chapter(s) and submit. Status updates to `Resolved`.
+1. Click **Resolve…** on a foreshadowing card or sidebar entry.
+2. Choose **Progress Update** to record progress and link a chapter. The entry shows **Resolution in Progress**. If you enter multiple chapters, the update uses the first one.
+3. Choose **Full Resolution** to mark the entry **Resolved**. Separate multiple chapter filenames with commas.
+
 - **In the Foreshadowing File**:
   1. Open the foreshadowing file (default: `Foreshadowing.md`).
   2. Place the cursor on the entry.
@@ -839,8 +836,8 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 **Method 1: From Selected Text**
 1. Select text describing an event
 2. Right-click → `Add to Timeline`
-3. Enter the time, type, and other information
-4. Click save
+3. Enter the time and type. Use **Link Chapter** to associate chapters with an event and **Link Lore Entry** to associate lore with the time node.
+4. Use the minus buttons to remove links, then click Save.
 
 **Method 2: In the Timeline Panel**
 1. Open the Timeline panel
@@ -874,7 +871,7 @@ Select **Trajectory** in the Workbench timeline to view events across time nodes
 
 - The protagonist leaves home and embarks on an adventure [[Chapter 1]]
 
-**Type**：Main Plot
+**Type**：Main
 
 ---
 
@@ -882,12 +879,12 @@ Select **Trajectory** in the Workbench timeline to view events across time nodes
 
 - The protagonist meets a mysterious old man at the tavern [[Chapter 5]]
 
-**Type**：Side Plot
+**Type**：Subplot
 ```
 
 #### Related Settings
 - **Timeline File Name**: Default `Timeline`, customizable
-- **Default Types**: Preset common types (default: Main Plot, Side Plot, Flashback, Foreshadowing Line, Hidden Line)
+- **Common Types**: The default choices are Main, Subplot, Flashback, Foreshadowing, and Hidden. Separate types with commas or spaces and use one word per type.
 - **Enable Timeline Hover Cards**: Off by default; enables background highlights and cards for linked original text. Disabling hides both.
 
 ---
@@ -1088,15 +1085,15 @@ The board and Lore Overview also have a separate large-card preview setting (off
   - **Typos**: Table header `| Typo | Suggestion | Description |` (Chinese `| 错词 | 建议 | 说明 |`).
   - **Synonyms**: Table header `| Synonym Group | Description |` (Chinese `| 近义词组 | 说明 |`), supporting symmetric bidirectional recommendations (one group per word).
   - **Sensitive Words**: Table header `| Term | Suggestions | Level | Exceptions | Description |` (Chinese `| 词语 | 建议 | 级别 | 例外 | 说明 |`), with severity levels `Info` / `Warning` (or Chinese `提示` / `警告`).
-  - **Template Creation & Restoration**: Missing templates are automatically created on first enabling proofreading or on first using **Annotate to Dictionary** (via desktop context menu or cross-platform command). Clicking **Regenerate Missing Templates** restores missing default Markdown table files without overwriting existing content.
+  - **Template Creation & Restoration**: Missing templates are automatically created on first enabling proofreading or on first using **Add to Proofreading Dictionary** (via desktop context menu or cross-platform command). Clicking **Regenerate Missing Templates** restores missing default Markdown table files without overwriting existing content.
 - **Punctuation Check**: Disabled by default. Suggests Chinese full-width or English half-width punctuation based on the surrounding text language (independent of UI language), and checks paired punctuation (such as `“”` or `《》`) for unclosed, isolated, or consecutive occurrences.
-- **Underline Patterns & Interactive Cards**: Highlights issues in the visible viewport with distinct underline styles. Hover or click any highlight to view replacement cards with one-click in-place application. In any Markdown document except the proofreading dictionary files, select short single-line text and right-click **Annotate to Dictionary** on desktop, or run the same command on any platform to add a custom entry.
+- **Underline Patterns & Interactive Cards**: Highlights issues in the visible viewport with distinct underline styles. Hover or click any highlight to view replacement cards with one-click in-place application. In any Markdown document except the proofreading dictionary files, select short single-line text and right-click **Add to Proofreading Dictionary** on desktop, or run the same command on any platform to add a custom entry.
 
 #### How to Use
 1. Open **Settings → Proofreading** (located to the right of Typography) and enable **Enable Proofreading**.
 2. On first activation, `Proofreading Dictionaries/` (or `校对词典/` in Chinese locale) and default template Markdown files are automatically created (or loaded directly if already present). Use **Regenerate Missing Templates** if template files are accidentally removed.
 3. Type in any Markdown document within the active scope, and diagnostics in the visible viewport will highlight automatically. Hover over or click highlighted text to view replacement options and apply them in place. To check documents outside configured workspaces, enable **Enable Vault-wide Proofreading**.
-4. In any Markdown document except the proofreading dictionary files, select short single-line text and right-click **Annotate to Dictionary** on desktop. You can also assign the command under **Settings → Hotkeys** or add it to Obsidian's mobile toolbar. The first use also prepares the dictionary directory and templates.
+4. In any Markdown document except the proofreading dictionary files, select short single-line text and right-click **Add to Proofreading Dictionary** on desktop. You can also assign the command under **Settings → Hotkeys** or add it to Obsidian's mobile toolbar. The first use also prepares the dictionary directory and templates.
 5. Toggle **Punctuation Check** independently in Settings as needed.
 6. To use the downloadable Chinese dictionaries and grammar hints, click **Update Basic Typo Dictionary** or **Update Rule Dictionary** as needed; after downloading the rule dictionary, enable the experimental **“De/Di/De” Grammar Check** manually.
 7. In a suggestion card, choose **Dismiss Here** to hide only that contextual suggestion, or **Never Suggest for Word** to add the word to the global ignored list.
@@ -1163,7 +1160,7 @@ Chapter goals, counts, and status summaries follow the current eligible chapter,
 2. A detailed historical data window opens
 3. You can view statistics for any date
 
-Click a day in a heatmap or daily bar chart on the homepage, Writing Status panel, or history view to open **Daily Writing Details** (4.1.0). It shows active hours, total/focus/slack time, added words, and writing speed from existing statistics; missing records are not reconstructed.
+Click a day in a heatmap or daily bar chart on the homepage, Writing Status panel, or history view to open **Daily Writing Stats**. It shows active hours, total time, focus time, slack time, net words, and writing speed. Deletions reduce net words, which can be negative.
 
 ##### Back Up and Restore History Data (Desktop)
 1. Open **Settings → WebNovel Assistant → Data Output**
@@ -1406,11 +1403,12 @@ This list matches the commands currently registered by the plugin. Commands mark
 
 ##### Chapters and Statistics
 - **Set Chapter Word Count Goal**
-- **Create Next Chapter (Smart Increment)**
+- **Go to Previous Chapter**
+- **Go to Next Chapter (Create if Missing)**
 - **Split Chapter at Cursor**
 - **Manually Refresh Chapter Sort (Usually Unnecessary)**
 - **Rebuild Folder Word Count Cache**
-- **Reset today writing stats**
+- **Reset Today's Writing Stats**
 - **Compare current chapter with snapshot**
 - **Start/Pause Focus Time Tracking** (desktop only)
 
@@ -1420,7 +1418,7 @@ This list matches the commands currently registered by the plugin. Commands mark
 - **Add to Timeline**
 - **Add New Lore Entry**
 - **Rebuild Lore Cache**
-- **Annotate to Dictionary**
+- **Add to Proofreading Dictionary**
 
 ##### Sticky Notes, Search, and Documents
 - **Open Sticky Note List**
@@ -1444,7 +1442,7 @@ Here are some recommended shortcut configurations (for reference only):
 | Create Blank Floating Note | `Ctrl/Cmd + Shift + N` | N = Note |
 | Advanced Search | `Ctrl/Cmd + Shift + H` | H = Hunt |
 | Start/Pause Focus Time Tracking | `Ctrl/Cmd + Shift + P` | P = Pause |
-| Create Next Chapter (Smart Increment) | `Ctrl/Cmd + Shift + C` | C = Create |
+| Go to Next Chapter (Create if Missing) | `Ctrl/Cmd + Shift + C` | C = Create |
 
 > **Tips**:
 > - Shortcuts can be freely customized to your personal preferences
@@ -1483,7 +1481,7 @@ A: In Editing Mode, existing leading spaces or tabs may trigger Obsidian's wrapp
 - **Troubleshooting clue**: Unusual indentation can help you spot leading whitespace, but does not necessarily mean a space was entered by mistake. The plugin's first-line indent changes only the display; it does not automatically add or remove spaces in the text.
 
 ### Q: Why does proofreading miss issues or produce inaccurate or false-positive results?
-A: Proofreading runs entirely locally and does not use AI or online semantic analysis. The official local dictionaries are still growing, so limited coverage can cause missed issues; context-based checks such as De/Di/De and punctuation may also flag proper nouns, fictional phrasing, or ambiguous sentences. Treat every suggestion as a prompt for manual review rather than applying it blindly. Use **Annotate to Dictionary** to add missing entries to your custom dictionaries. Contributions of high-confidence entries and anonymized examples to the repository's `dictionary` branch are also welcome; see the contribution instructions in the Proofreading section.
+A: Proofreading runs entirely locally and does not use AI or online semantic analysis. The official local dictionaries are still growing, so limited coverage can cause missed issues; context-based checks such as De/Di/De and punctuation may also flag proper nouns, fictional phrasing, or ambiguous sentences. Treat every suggestion as a prompt for manual review rather than applying it blindly. Use **Add to Proofreading Dictionary** to add missing entries to your custom dictionaries. Contributions of high-confidence entries and anonymized examples to the repository's `dictionary` branch are also welcome; see the contribution instructions in the Proofreading section.
 
 ### Q: Why did history or sticky notes fail to sync through Obsidian Sync, and has this been fixed?
 A: Older plugin versions stored history, sticky notes, and caches in additional JSON files, while Obsidian Sync primarily recognizes a third-party plugin's `data.json`. This could sync settings without syncing history or notes. The latest plugin now stores settings, writing history, and sticky notes together in `data.json`, and performs a one-time migration from old files when the corresponding data has not yet been migrated. `cache-data.json` and downloaded official dictionaries remain device-local because they can be rebuilt or downloaded again. Update every device to the latest version, wait for Obsidian Sync to finish, and then reload the plugin. Before uninstalling, reinstalling, or working on mobile, backing up the complete `data.json` is still recommended.

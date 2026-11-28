@@ -6,10 +6,11 @@
 
 @media (hover: none) and (pointer: coarse) {
 
-	/* Disable hover effects */
-	.wn-stats-tab-btn:hover {
-		background: transparent;
+	/* Disable hover effects on unselected tabs without hiding active state */
+	.wn-stats-tab-btn:not(.is-active):hover {
+		background: var(--background-secondary);
 		color: var(--text-muted);
+		border-color: var(--background-modifier-border);
 	}
 }
 

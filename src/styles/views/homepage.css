@@ -552,3 +552,13 @@
 	background: var(--text-muted);
 	color: unset;
 }
+
+/* Tablet homepage heatmap: fit full year in container width without horizontal scroll */
+body.is-tablet .wn-homepage-grid-cell .wn-stats-heatmap-grid {
+	overflow-x: visible;
+}
+
+body.is-tablet .wn-homepage-grid-cell .wn-stats-heatmap-cell {
+	min-width: 0;
+	min-height: 0;
+}

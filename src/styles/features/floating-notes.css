@@ -129,6 +129,15 @@ body .wn-my-sticky-close {
 	transition: all 0.2s;
 }
 
+body:is(.is-phone, .is-tablet) .wn-my-floating-sticky-note :is(.wn-my-sticky-btn, .wn-my-sticky-close) {
+	width: 26px;
+	min-width: 26px;
+	height: 26px;
+	min-height: 26px;
+	padding: 0;
+	box-sizing: border-box;
+}
+
 body .wn-my-sticky-btn svg,
 body .wn-my-sticky-close svg {
 	width: 16px;

@@ -10,13 +10,13 @@
 body.is-phone {
 	/* Obsidian mobile text size is the only base; the semantic scale follows it. */
 	--wn-phone-ui-font-size: var(--font-text-size, var(--font-ui-medium));
-	--wn-phone-font-display: 1.2em;
-	--wn-phone-font-title: 0.95em;
-	--wn-phone-font-body: 0.875em;
-	--wn-phone-font-control: 0.8em;
-	--wn-phone-font-meta: 0.75em;
-	--wn-phone-font-caption: 0.625em;
-	--wn-phone-font-kpi: 1.1em;
+	--wn-phone-font-display: calc(var(--wn-phone-ui-font-size) * 1.2);
+	--wn-phone-font-title: calc(var(--wn-phone-ui-font-size) * 0.95);
+	--wn-phone-font-body: calc(var(--wn-phone-ui-font-size) * 0.875);
+	--wn-phone-font-control: calc(var(--wn-phone-ui-font-size) * 0.8);
+	--wn-phone-font-meta: calc(var(--wn-phone-ui-font-size) * 0.75);
+	--wn-phone-font-caption: calc(var(--wn-phone-ui-font-size) * 0.625);
+	--wn-phone-font-kpi: calc(var(--wn-phone-ui-font-size) * 1.1);
 	--wn-phone-card-radius: 0.5em;
 	--wn-phone-card-gap: 0.625em;
 	--wn-phone-card-padding: 0.625em;
@@ -24,4 +24,13 @@ body.is-phone {
 	--wn-phone-card-body-padding: 0.5em;
 	--wn-phone-card-footer-padding: 0.375em 0.5em;
 	--wn-phone-card-min-height: 6.25em;
+}
+
+/* These modals render their title inside the content area. */
+body.is-phone .modal.wn-modal-content-heading > .modal-header {
+	display: none;
+}
+
+body.is-phone .modal.wn-modal-content-heading > .modal-content > .setting-item.setting-item-heading:first-child {
+	padding-inline-end: var(--touch-size-m, 40px);
 }

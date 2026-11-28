@@ -43,3 +43,9 @@ body.is-phone .wn-homepage-completed-synopsis,
 body.is-phone .wn-homepage-task-row:not(.wn-homepage-task-sub) {
 	font-size: var(--wn-phone-font-body);
 }
+
+
+body.is-phone .wn-mini-chart-label,
+body.is-phone .wn-mini-chart-value {
+	font-size: min(var(--wn-phone-font-caption), 3.1vw);
+}

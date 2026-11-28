@@ -1,5 +1,5 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
-import { MarkdownView, TFile } from 'obsidian';
+import { MarkdownView, TFile, type WorkspaceLeaf } from 'obsidian';
 import { isDesktop } from '../utils/platform';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { copyDocumentContent } from '../utils/ui';
@@ -15,7 +15,7 @@ import { AddLoreModal } from '../ui/AddLoreModal';
 import { t } from '../i18n';
 import { getDefaultFileName } from '../i18n/data-keys';
 import { GoalModal } from '../ui/GoalModal';
-import { resolveChapterTemplate } from '../utils/template';
+import { resolveChapterTemplateContent } from '../utils/template';
 import { TypographyQuickModal } from '../ui/TypographyQuickModal';
 import { Logger } from '../utils/Logger';
 import { DailyStatsActionModal, type DailyStatsAction } from '../ui/DailyStatsActionModal';
@@ -39,8 +39,17 @@ function getSelectedOrCursorWord(editor: {
 	return '';
 }
 
+interface ChapterCommandContext {
+	view: MarkdownView;
+	leaf: WorkspaceLeaf;
+	file: TFile;
+	sourcePath: string;
+	immersiveActive: boolean;
+}
+
 export class CommandManager {
 	private plugin: WebNovelAssistantPlugin;
+	private chapterNavigationLeaves = new WeakSet<WorkspaceLeaf>();
 
 	constructor(plugin: WebNovelAssistantPlugin) {
 		this.plugin = plugin;
@@ -320,74 +329,28 @@ export class CommandManager {
 		});
 
 		this.plugin.addCommand({
+			id: 'go-to-previous-chapter',
+			name: t('command.go-to-previous-chapter'),
+			icon: 'arrow-left',
+			checkCallback: (checking: boolean) => {
+				const ctx = this.resolveChapterCommandContext();
+				if (!ctx) return false;
+				if (checking) return true;
+				this.runChapterNavigation(ctx.leaf, () => this.goToPreviousChapter(ctx));
+				return true;
+			}
+		});
+
+		this.plugin.addCommand({
 			id: 'create-next-chapter',
 			name: t('command.create-next-chapter'),
 			icon: 'file-plus',
-			editorCallback: async (editor, view) => {
-				const currentFile = view.file;
-				if (!currentFile) return;
-
-				const openNextChapter = async (file: TFile): Promise<void> => {
-					const immersiveManager = this.plugin.immersiveModeManager;
-					if (immersiveManager?.isManuscriptModeActive()) {
-						await immersiveManager.navigateManuscriptChapter(file);
-					} else {
-						await this.plugin.app.workspace.getLeaf(false).openFile(file);
-					}
-				};
-
-				const folder = currentFile.parent;
-				const siblingNames = folder
-					? folder.children
-						.filter((f): f is TFile => f instanceof TFile && f.extension === 'md')
-						.map(f => f.basename)
-					: [];
-
-				const suggestedFileName = ChapterSorter.getNextChapterName(currentFile.basename, siblingNames);
-				if (!suggestedFileName) {
-					showPluginNotice(t('notice.chapter-number-unrecognized'));
-					return;
-				}
-				const newFileName = suggestedFileName.replace(/\.md$/i, '').trimEnd() + '.md';
-
-				const newFilePath = folder && folder.path !== '/' ? `${folder.path}/${newFileName}` : newFileName;
-				const existingFile = this.plugin.app.vault.getAbstractFileByPath(newFilePath);
-				if (existingFile instanceof TFile) {
-
-					await openNextChapter(existingFile);
-
-					return;
-
-				}
-				resolveChapterTemplate(this.plugin.app, this.plugin.settings, (templateContent) => {
-					if (templateContent === null) {
-						// 用户在多模板弹窗中取消了创建
-						return;
-					}
-					void (async () => {
-						try {
-							this.plugin.writingJourneyService?.markHandledCreate(newFilePath);
-							const newFile = await this.plugin.app.vault.create(newFilePath, templateContent);
-							const bookRoot = findBookRoot(this.plugin.app, this.plugin, currentFile, true);
-							if (bookRoot && this.plugin.writingJourneyService) {
-								try {
-									await this.plugin.writingJourneyService.recordChapterCreated(bookRoot, newFilePath, newFile.basename, 'create-next');
-								} catch (journeyErr) {
-									Logger.error('[CommandManager] Failed to record writing journey event for create-next:', journeyErr);
-								}
-							}
-							await openNextChapter(newFile);
-							showPluginNotice(t('notice.chapter-created', { name: newFileName }));
-							// 延迟触发文件树重排序，确保 DOM 挂载完成后自动恢复规则排序
-							window.setTimeout(() => {
-								this.plugin.fileExplorerPatcher?.refreshManually();
-							}, 100);
-						} catch (error) {
-							console.error(error);
-							showPluginNotice(t('notice.chapter-create-failed', { error: String(error) }));
-						}
-					})();
-				});
+			checkCallback: (checking: boolean) => {
+				const ctx = this.resolveChapterCommandContext();
+				if (!ctx) return false;
+				if (checking) return true;
+				this.runChapterNavigation(ctx.leaf, () => this.goToOrCreateNextChapter(ctx));
+				return true;
 			}
 		});
 
@@ -470,6 +433,143 @@ export class CommandManager {
 				showPluginNotice(t('notice.chapter-sort-refreshed'));
 			}
 		});
+	}
+
+	private resolveChapterCommandContext(): ChapterCommandContext | null {
+		const immersiveManager = this.plugin.immersiveModeManager;
+		const immersiveActive = immersiveManager.isImmersiveSessionActive();
+		const view = immersiveActive
+			? immersiveManager.getActiveSessionMainView()
+			: this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+		const file = view?.file;
+		if (!view || !file) {
+			return null;
+		}
+		return { view, leaf: view.leaf, file, sourcePath: file.path, immersiveActive };
+	}
+
+	private isChapterContextStillCurrent(ctx: ChapterCommandContext): boolean {
+		const current = this.resolveChapterCommandContext();
+		return Boolean(
+			current
+			&& current.immersiveActive === ctx.immersiveActive
+			&& current.view === ctx.view
+			&& current.leaf === ctx.leaf
+			&& current.file === ctx.file
+			&& current.sourcePath === ctx.sourcePath
+		);
+	}
+
+	private runChapterNavigation(leaf: WorkspaceLeaf, task: () => Promise<void>): void {
+		if (this.chapterNavigationLeaves.has(leaf)) {
+			return;
+		}
+		this.chapterNavigationLeaves.add(leaf);
+		void (async () => {
+			try {
+				await task();
+			} catch (error) {
+				Logger.error('[CommandManager] Chapter navigation failed:', error);
+			} finally {
+				this.chapterNavigationLeaves.delete(leaf);
+			}
+		})();
+	}
+
+	private getCanonicalChapterNeighbor(file: TFile, offset: -1 | 1): TFile | null {
+		const chapters = this.plugin.immersiveManuscriptManager.getBookChaptersForFile(file);
+		const currentIndex = chapters.findIndex(chapter => chapter.path === file.path);
+		return currentIndex === -1 ? null : (chapters[currentIndex + offset] ?? null);
+	}
+
+	private async openChapter(file: TFile, ctx: ChapterCommandContext): Promise<void> {
+		if (this.plugin.immersiveModeManager.isManuscriptModeActive()) {
+			await this.plugin.immersiveModeManager.navigateManuscriptChapter(file);
+			return;
+		}
+		await ctx.leaf.openFile(file, { active: true });
+	}
+
+	private async goToPreviousChapter(ctx: ChapterCommandContext): Promise<void> {
+		const previousChapter = this.getCanonicalChapterNeighbor(ctx.file, -1);
+		if (!previousChapter) return;
+		await this.openChapter(previousChapter, ctx);
+	}
+
+	private async goToOrCreateNextChapter(ctx: ChapterCommandContext): Promise<void> {
+		const nextChapter = this.getCanonicalChapterNeighbor(ctx.file, 1);
+		if (nextChapter) {
+			await this.openChapter(nextChapter, ctx);
+			return;
+		}
+
+		const currentFile = ctx.file;
+		const folder = currentFile.parent;
+		const siblingNames = folder
+			? folder.children
+				.filter((f): f is TFile => f instanceof TFile && f.extension === 'md')
+				.map(f => f.basename)
+			: [];
+
+		const suggestedFileName = ChapterSorter.getNextChapterName(currentFile.basename, siblingNames);
+		if (!suggestedFileName) {
+			showPluginNotice(t('notice.chapter-number-unrecognized'));
+			return;
+		}
+		const newFileName = suggestedFileName.replace(/\.md$/i, '').trimEnd() + '.md';
+
+		const newFilePath = folder && folder.path !== '/' ? `${folder.path}/${newFileName}` : newFileName;
+		const existingFile = this.plugin.app.vault.getAbstractFileByPath(newFilePath);
+		if (existingFile instanceof TFile) {
+			await this.openChapter(existingFile, ctx);
+			return;
+		}
+
+		let templateContent: string | null;
+		try {
+			templateContent = await resolveChapterTemplateContent(this.plugin.app, this.plugin.settings);
+		} catch (error) {
+			Logger.error('Failed to read chapter template:', error);
+			templateContent = '';
+		}
+		if (templateContent === null || !this.isChapterContextStillCurrent(ctx)) {
+			return;
+		}
+
+		const existingAfterTemplate = this.plugin.app.vault.getAbstractFileByPath(newFilePath);
+		if (existingAfterTemplate instanceof TFile) {
+			await this.openChapter(existingAfterTemplate, ctx);
+			return;
+		}
+
+		let newFile: TFile;
+		try {
+			this.plugin.writingJourneyService?.markHandledCreate(newFilePath);
+			newFile = await this.plugin.app.vault.create(newFilePath, templateContent);
+		} catch (error) {
+			Logger.error('[CommandManager] Failed to create next chapter:', error);
+			showPluginNotice(t('notice.chapter-create-failed', { error: String(error) }));
+			return;
+		}
+
+		const bookRoot = findBookRoot(this.plugin.app, this.plugin, currentFile, true);
+		if (bookRoot && this.plugin.writingJourneyService) {
+			try {
+				await this.plugin.writingJourneyService.recordChapterCreated(bookRoot, newFilePath, newFile.basename, 'create-next');
+			} catch (journeyErr) {
+				Logger.error('[CommandManager] Failed to record writing journey event for create-next:', journeyErr);
+			}
+		}
+
+		showPluginNotice(t('notice.chapter-created', { name: newFileName }));
+		// 延迟触发文件树重排序，确保 DOM 挂载完成后自动恢复规则排序
+		window.setTimeout(() => {
+			this.plugin.fileExplorerPatcher?.refreshManually();
+		}, 100);
+
+		if (this.isChapterContextStillCurrent(ctx)) {
+			await this.openChapter(newFile, ctx);
+		}
 	}
 
 	private registerForeshadowingCommands() {
@@ -585,7 +685,8 @@ export class CommandManager {
 									showPluginNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
 								}
 							})();
-						}
+						},
+						'final'
 					).open();
 					return true;
 				} else {

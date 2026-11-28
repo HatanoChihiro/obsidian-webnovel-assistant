@@ -32,7 +32,7 @@ body .modal.wn-plugin-modal h2,
 	font-family: var(--font-interface);
 	font-size: 1.15em;
 	font-weight: 700;
-	color: var(--interactive-accent);
+	color: var(--text-normal);
 	line-height: 1.3;
 }
 
@@ -55,8 +55,47 @@ body .modal.wn-plugin-modal .setting-item.setting-item-heading:not(:first-of-typ
 .wn-base-button-container {
 	display: flex;
 	justify-content: flex-end;
+	flex-wrap: wrap;
 	gap: 10px;
 	margin-top: 16px;
+}
+
+body .modal.wn-plugin-modal :is(.wn-base-button-container, .webnovel-btn-container-end, .wn-modal-button-container) button.mod-cta:not(.mod-warning):not(.mod-destructive),
+body .modal.wn-plugin-modal .modal-button-container button.mod-cta:not(.mod-warning):not(.mod-destructive) {
+	background-color: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
+	font-family: var(--font-interface);
+	font-weight: 600;
+}
+
+body .modal.wn-plugin-modal :is(.wn-base-button-container, .webnovel-btn-container-end, .wn-modal-button-container) button.mod-cta:not(.mod-warning):not(.mod-destructive):hover,
+body .modal.wn-plugin-modal .modal-button-container button.mod-cta:not(.mod-warning):not(.mod-destructive):hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-primary));
+	color: var(--text-normal);
+}
+
+body .modal.wn-plugin-modal :is(.wn-base-button-container, .webnovel-btn-container-end, .wn-modal-button-container) button,
+body .modal.wn-plugin-modal .modal-button-container button {
+	font-family: var(--font-interface);
+}
+
+body .modal.wn-plugin-modal :is(.wn-base-button-container, .webnovel-btn-container-end, .wn-modal-button-container) button:focus-visible,
+body .modal.wn-plugin-modal .modal-button-container button:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+body .modal.wn-plugin-modal .wn-base-button-container button:is(.mod-warning, .mod-destructive) {
+	background-color: color-mix(in srgb, var(--wn-status-failed) 18%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--wn-status-failed);
+	font-weight: 600;
+}
+
+body .modal.wn-plugin-modal .wn-base-button-container button:is(.mod-warning, .mod-destructive):not(:disabled):hover {
+	background-color: color-mix(in srgb, var(--wn-status-failed) 28%, var(--background-primary));
+	color: var(--text-normal);
 }
 
 .wn-base-tag-button {

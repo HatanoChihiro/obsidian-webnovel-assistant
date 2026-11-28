@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EditorState } from '@codemirror/state';
-import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
+import { EditorState, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { App, TFile } from 'obsidian';
 import { buildCharacterHoverExtension, type CharacterHoverPlugin } from '../src/editor/CharacterHoverExtension';
 import { compileReferencePlan, matchChapterReferences } from '../src/services/ChapterReferenceService';
 import { buildChapterReferenceExtension } from '../src/editor/ChapterReferenceExtension';
+import { buildProofreadingExtension } from '../src/editor/ProofreadingExtension';
 import type { ChapterReferenceItem } from '../src/types/reference';
 import type { WebNovelAssistantPlugin } from '../src/types/plugin';
 import { ForeshadowingStatus } from '../src/types/foreshadowing';
@@ -26,6 +27,32 @@ vi.mock('../src/ui/ChapterReferencePopover', () => ({ ChapterReferencePopover: c
 	constructor(...args: unknown[]) { referencePopoverMock.open(...args); }
 	hide(): void { referencePopoverMock.hide(); }
 } }));
+
+it.each(['before', 'after'])('keeps inline WNA marks inside a dialogue registered %s them', position => {
+	const app = {} as App;
+	const plugin = {} as WebNovelAssistantPlugin;
+	const marks = [
+		[buildCharacterHoverExtension(app, plugin), 'character'],
+		[buildProofreadingExtension(app, plugin), 'proofreading'],
+		[buildChapterReferenceExtension(app, plugin), 'chapter-reference']
+	] as const;
+	const makeDecoration = (className: string, from: number, to: number) =>
+		Decoration.set([Decoration.mark({ class: className }).range(from, to)]);
+	const instances = new Map(marks.map(([extension, className]) =>
+		[extension, { decorations: makeDecoration(className, 1, 4) }]));
+	const view = { plugin: (extension: Extension) => instances.get(extension) } as unknown as EditorView;
+	const dialogue = EditorView.decorations.of(() => makeDecoration('dialogue', 0, 7));
+	const wna = marks.map(([extension]) => extension);
+	const state = EditorState.create({
+		doc: '“虚构对话。”',
+		extensions: position === 'before' ? [dialogue, ...wna] : [...wna, dialogue]
+	});
+	const decorationOrder = state.facet(EditorView.decorations).map(source => {
+		const set = typeof source === 'function' ? source(view) : source;
+		return set.iter().value?.spec.class;
+	});
+	expect(decorationOrder).toEqual(['character', 'proofreading', 'chapter-reference', 'dialogue']);
+});
 
 describe('character highlight cache', () => {
 	it('does not repeatedly compare long quote suffixes when compiling the match plan', () => {
@@ -327,6 +354,54 @@ describe('character highlight cache', () => {
 		extension.domEventHandlers.touchend({ target: referenceTarget, changedTouches: [touch] }, view);
 		expect(referencePopoverMock.open).toHaveBeenCalledTimes(3);
 		instance.destroy();
+	});
+
+	it.each(['timeline', 'foreshadowing'] as const)('gives proofreading priority inside %s references', type => {
+		referencePopoverMock.open.mockClear();
+		referencePopoverMock.hide.mockClear();
+		const file = { path: 'Book/chapter.md' } as TFile;
+		const text = 'A lantern marked the trail';
+		const item: ChapterReferenceItem = type === 'timeline'
+			? { id: 'event', type, quote: text, description: 'An event', sourceFile: file }
+			: { id: 'clue', type, quote: text, description: 'A clue', sourceFile: file, kind: 'creation', status: ForeshadowingStatus.Pending, tags: [] };
+		const settings = { proofreading: { enabled: true } };
+		const chapterReferenceService = { onRefresh: () => vi.fn(), isAnyReferenceEnabled: () => true, getReferencesSync: () => [item] };
+		const extension = buildChapterReferenceExtension({} as App, { settings, chapterReferenceService } as unknown as WebNovelAssistantPlugin) as unknown as {
+			create(view: EditorView): { destroy(): void };
+			domEventHandlers: Record<'mouseover' | 'click' | 'touchstart' | 'touchend', (event: unknown, view: EditorView) => void>;
+		};
+		const view = {
+			state: { doc: EditorState.create({ doc: text }).doc, field: () => ({ file }) },
+			visibleRanges: [{ from: 0, to: text.length }],
+			plugin: () => instance
+		} as unknown as EditorView;
+		const instance = extension.create(view);
+		const ownerDocument = { getSelection: () => ({ isCollapsed: true }) };
+		const referenceTarget = { ownerDocument, getAttribute: () => `0:${text.length}`,
+			closest: (selector: string): unknown => selector === '.wn-reference-match' ? referenceTarget : null };
+		const proofTarget = { ownerDocument,
+			closest: (selector: string): unknown => selector === '.wn-proofreading-match' ? proofTarget : referenceTarget.closest(selector) };
+		const handlers = extension.domEventHandlers;
+		try {
+			handlers.mouseover({ target: referenceTarget }, view);
+			expect(referencePopoverMock.open).toHaveBeenCalledTimes(1);
+			handlers.mouseover({ target: proofTarget }, view);
+			expect(referencePopoverMock.hide).toHaveBeenCalledTimes(1);
+			handlers.click({ target: proofTarget, detail: 1 }, view);
+			const touch = { clientX: 10, clientY: 10 };
+			handlers.touchstart({ target: proofTarget, touches: [touch] }, view);
+			handlers.touchend({ target: proofTarget, changedTouches: [touch] }, view);
+			expect(referencePopoverMock.open).toHaveBeenCalledTimes(1);
+
+			handlers.mouseover({ target: referenceTarget }, view);
+			expect(referencePopoverMock.open).toHaveBeenCalledTimes(2);
+			settings.proofreading.enabled = false;
+			handlers.touchstart({ target: proofTarget, touches: [touch] }, view);
+			handlers.touchend({ target: proofTarget, changedTouches: [touch] }, view);
+			expect(referencePopoverMock.open).toHaveBeenCalledTimes(3);
+		} finally {
+			instance.destroy();
+		}
 	});
 
 	it('does not trigger lore popover on click or hover when enableLorePopover is false', () => {

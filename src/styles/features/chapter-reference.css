@@ -132,13 +132,33 @@
 	margin-top: 4px;
 }
 
+body .wn-reference-popover .wn-reference-item-actions button.wn-reference-action-link.mod-cta,
 button.wn-reference-action-link.mod-cta {
+	font-family: var(--font-interface);
 	font-size: calc(var(--font-ui-smaller) * 0.9);
-	font-weight: var(--font-normal);
+	font-weight: 600;
 	line-height: var(--line-height-normal);
 	height: auto;
 	min-height: 0;
 	padding: 0.5px 8px 1.5px;
 	border-radius: var(--radius-s);
+	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
 	cursor: pointer;
+}
+
+body:is(.is-phone, .is-tablet) .wn-reference-popover .wn-reference-item-actions button.wn-reference-action-link.mod-cta {
+	min-height: 32px;
+	padding: 4px 8px;
+	font-size: var(--wn-phone-font-control, var(--font-ui-small));
+}
+
+body .wn-reference-popover .wn-reference-item-actions button.wn-reference-action-link.mod-cta:hover {
+	background-color: color-mix(in srgb, var(--interactive-accent) 26%, var(--background-primary));
+}
+
+body .wn-reference-popover .wn-reference-item-actions button.wn-reference-action-link.mod-cta:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }

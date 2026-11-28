@@ -66,7 +66,7 @@ const FORESHADOWING_STATUS = {
 	},
 	'en': {
 		pending: 'Unresolved',
-		partially_recovered: 'Staged Progress',
+		partially_recovered: 'Resolution in Progress',
 		recovered: 'Resolved',
 		deprecated: 'Abandoned',
 	},
@@ -81,6 +81,7 @@ export const FORESHADOWING_STATUS_MAP: Record<string, string> = {
 	'deprecated': 'deprecated',
 	// 英文本地化值（首字母大写）
 	'Unresolved': 'pending',
+	'Resolution in Progress': 'partially_recovered',
 	'Staged Progress': 'partially_recovered',
 	'StagedProgress': 'partially_recovered',
 	'In Progress': 'partially_recovered',

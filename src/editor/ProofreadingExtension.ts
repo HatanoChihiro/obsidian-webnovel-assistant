@@ -1,6 +1,6 @@
 import { MarkdownView, editorInfoField, type App, type WorkspaceLeaf, type TFile } from 'obsidian';
-import { StateEffect, type Extension } from '@codemirror/state';
-import { ViewPlugin, Decoration, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { Prec, StateEffect, type Extension } from '@codemirror/state';
+import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ProofreadingDiagnostic } from '../types/proofreading';
 import { ProofreadingPopover } from '../ui/ProofreadingPopover';
@@ -249,7 +249,7 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 			);
 		}
 	}, {
-		decorations: v => v.decorations,
+		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
 			mouseover(e: MouseEvent, view: EditorView) {
 				const target = (e.target as HTMLElement)?.closest('.wn-proofreading-match') as HTMLElement;

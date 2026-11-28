@@ -13,6 +13,19 @@
 }
 
 
+body:is(.is-phone, .is-tablet) .webnovel-settings-rule-item .wn-settings-order-btn {
+	width: 26px;
+	min-width: 26px;
+	height: 26px;
+	min-height: 26px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}
+
+
 .is-phone .webnovel-settings-rule-item .setting-item-control {
 	width: 100%;
 	justify-content: flex-start;

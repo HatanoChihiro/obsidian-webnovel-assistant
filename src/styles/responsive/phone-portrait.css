@@ -62,33 +62,22 @@
 		order: 3;
 		display: flex;
 		flex-direction: row;
-		flex-wrap: wrap;
 		justify-content: center;
 		align-items: center;
 		width: 100%;
-		max-width: 100%;
 		gap: 0;
 		padding: 3px;
 		margin-top: 4px;
 		margin-bottom: 0;
-		box-sizing: border-box;
 	}
 
 	body.is-phone .wn-corkboard-toggle-btn {
 		flex: 1 1 auto;
 		min-width: 0;
 		max-width: 100%;
-		white-space: normal;
-		word-break: break-word;
-		text-align: center;
-		font-size: var(--wn-phone-font-control);
 		font-weight: 500;
 		padding: 0.3em 0.25em;
 		border-radius: 4px;
-		line-height: 1.2;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
 	}
 
 	/* 搜索框说明文字与计数微缩 */
@@ -104,15 +93,6 @@
 		min-width: 4em;
 	}
 
-	body.is-phone .wn-workbench-filter-input-wrapper {
-		height: 30px;
-	}
-
-	body.is-phone .wn-workbench-filter-input-wrapper.wn-workbench-filter-tag-search {
-		height: auto;
-		min-height: 30px;
-	}
-
 	body.is-phone .wn-workbench-filter-history {
 		order: 5;
 	}
@@ -120,13 +100,6 @@
 	body.is-phone .wn-workbench-filter-icon svg {
 		width: 14px;
 		height: 14px;
-	}
-
-	body.is-phone body .wn-workbench-filter-bar input[type="search"].wn-workbench-filter-input,
-	body.is-phone body .wn-workbench-filter-bar input.wn-workbench-filter-input,
-	body.is-phone input.wn-workbench-filter-input {
-		font-size: var(--wn-phone-font-control);
-		height: 2em;
 	}
 
 	body.is-phone input.wn-workbench-filter-input::placeholder,
@@ -226,6 +199,10 @@
 		font-size: var(--wn-phone-font-meta);
 		padding: 1px 5px;
 		border-radius: 8px;
+	}
+
+	body.is-phone .wn-lore-board-cards-grid {
+		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 	}
 
 	/* 设定卡片与其他工作台卡片共享标题、正文和间距层级 */
@@ -400,35 +377,6 @@
 	body.is-phone .wn-badge-foreshadowing {
 		font-size: var(--wn-phone-font-meta);
 		padding: 2px 6px;
-	}
-
-	body.is-phone .wn-foreshadowing-entry-footer {
-		margin-top: 6px;
-		gap: 8px;
-		align-items: center;
-	}
-
-	body.is-phone .wn-foreshadowing-entry-actions {
-		gap: 8px;
-		align-items: center;
-		margin: 0;
-	}
-
-	body.is-phone .wn-foreshadowing-action-btn,
-	body.is-phone .wn-foreshadowing-recover-btn,
-	body.is-phone .wn-foreshadowing-deprecate-btn {
-		font-size: var(--wn-phone-font-control);
-		padding: 0 0.75em;
-		height: 2em;
-		min-height: 2em;
-		max-height: 2em;
-		border-radius: 4px;
-		line-height: 2em;
-		margin: 0;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		box-sizing: border-box;
 	}
 
 	/* 悬浮卡片 / Popover 浮窗保持紧凑，标题与内容字号由上方规则单独控制 */

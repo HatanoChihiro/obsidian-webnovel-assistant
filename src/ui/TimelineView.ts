@@ -532,13 +532,13 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		// 操作按钮（悬停显示）
 		const actions = content.createDiv({ cls: 'wn-timeline-actions' });
 
-		const editBtn = actions.createEl('button', { text: t('common.edit'), cls: 'wn-timeline-action-btn' });
+		const editBtn = actions.createEl('button', { type: 'button', text: t('common.edit'), cls: 'wn-timeline-action-btn' });
 		editBtn.onclick = () => {
 			this.editingIndex = index;
 			void this.refresh();
 		};
 
-		const deleteBtn = actions.createEl('button', { text: t('common.delete'), cls: 'wn-timeline-action-btn wn-timeline-delete-btn' });
+		const deleteBtn = actions.createEl('button', { type: 'button', text: t('common.delete'), cls: 'wn-timeline-action-btn wn-timeline-delete-btn' });
 		deleteBtn.onclick = () => {
 			const actionFolder = folder;
 			void (async () => {

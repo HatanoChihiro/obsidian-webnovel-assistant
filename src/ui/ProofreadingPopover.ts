@@ -130,6 +130,10 @@ export function computeProofreadingPopoverPosition(
 export class ProofreadingPopover extends Component {
 	private static activePopoversByDoc = new WeakMap<Document, ProofreadingPopover>();
 
+	public static closeForDocument(document: Document): void {
+		ProofreadingPopover.activePopoversByDoc.get(document)?.hide();
+	}
+
 	private targetEl: HTMLElement;
 	private diag: ProofreadingDiagnostic;
 	private view: EditorView;

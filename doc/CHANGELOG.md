@@ -1,3 +1,45 @@
+## 🛠 v4.2.1
+
+### 新增功能
+
+- 工作台时间轴支持编辑和删除整个节点。删除节点时保留关联的章节文件。
+
+### 功能优化
+
+- 扩展章节切换快捷键，普通和沉浸模式均支持切换上一章/下一章，并将末章智能创建下一章功能整合至切章流程。
+- 优化手机和平板端 UI 样式，改进创作主页与写作数据追踪面板的热力图及柱状图展示。
+- 统一工作台、侧栏和弹窗的控件样式，改善平板端的字号适配。
+- 改善编辑器与 aDHL 的兼容性。
+
+### Bug 修复
+
+- 修复时间轴未关联章节卡片遮挡分卷标题的问题。
+- 修复部分主题下控件和搜索高亮难以辨认的问题。
+- 修复校对建议与伏笔或时间线引用卡片同时弹出的问题，优先显示校对建议。
+- 修复写作数据追踪面板热力图月份标注错位及平板端「今年」按钮高度未对齐的问题。
+- 修正多处界面翻译和提示文案。
+
+### English Changelog
+
+#### New Features
+
+- Edit or delete entire nodes in the Workbench timeline. Deleting a node keeps its linked chapter files.
+
+#### Improvements
+
+- Expanded chapter navigation hotkeys to switch between previous and next chapters in regular and immersive modes, integrating smart next-chapter creation at the end of a work.
+- Refined the UI on phones and tablets, including heatmap and bar chart layouts in the creation homepage and writing statistics panel.
+- Made controls more consistent across the Workbench, sidebars, and dialogs, and improved text scaling on tablets.
+- Improved editor compatibility with aDHL.
+
+#### Bug Fixes
+
+- Fixed chapter cards overlapping volume headings in the timeline’s Unassociated Chapters list.
+- Fixed hard-to-read controls and search highlights in some themes.
+- Fixed proofreading and reference popovers appearing together. Proofreading suggestions now take priority.
+- Fixed misaligned heatmap month labels and the "This Year" button height on tablets in the writing statistics panel.
+- Corrected UI translations and messages.
+
 ## 🚀 v4.2.0
 
 ### 新增功能

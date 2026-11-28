@@ -46,7 +46,7 @@ export class ForeshadowingInputModal extends Modal {
 		existingDescriptions: string[] = []
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 		this.plugin = plugin;
 		this.sourceFileName = sourceFileName;
 		this.selectedContent = selectedContent;
@@ -227,7 +227,7 @@ class ChapterMultiSelectModal extends Modal {
 
 	constructor(app: App, candidates: ChapterCandidateOption[], onSubmit: (chapters: string[]) => void) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 		this.candidates = candidates;
 		this.onSubmit = onSubmit;
 	}
@@ -348,10 +348,9 @@ export class ForeshadowingRecoveryModal extends Modal {
 	private contentPreview: string;
 	private folderPath: string;
 	private onSubmit: (recoveryFileNames: string[], isStage: boolean, note: string, quote?: string) => void;
-	private initialIsStage: boolean;
 	private initialQuote: string;
 	
-	private isStage: boolean;
+	private isStage = false;
 	private inputEl!: HTMLInputElement;
 	private noteEl!: HTMLInputElement;
 	private quoteEl!: HTMLTextAreaElement;
@@ -363,17 +362,15 @@ export class ForeshadowingRecoveryModal extends Modal {
 		contentPreview: string,
 		folderPath: string,
 		onSubmit: (recoveryFileNames: string[], isStage: boolean, note: string, quote?: string) => void,
-		initialIsStage: boolean = false,
+		private readonly resolutionMode: 'selectable' | 'final' = 'selectable',
 		initialQuote: string = ''
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 		this.plugin = plugin;
 		this.contentPreview = contentPreview;
 		this.folderPath = folderPath;
 		this.onSubmit = onSubmit;
-		this.initialIsStage = initialIsStage;
-		this.isStage = initialIsStage;
 		this.initialQuote = initialQuote;
 		
 		const targetFiles = ChapterSorter.getAllChapters(this.app, this.plugin, this.folderPath);
@@ -389,8 +386,7 @@ export class ForeshadowingRecoveryModal extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 
-		const titleText = this.initialIsStage ? t('common.mark-stage-recovered') : t('common.mark-final-recovered');
-		new Setting(contentEl).setName(titleText).setHeading();
+		new Setting(contentEl).setName(t('modal.mark-recovered')).setHeading();
 
 		// 内容预览
 		const preview = this.contentPreview.length > 60
@@ -401,26 +397,29 @@ export class ForeshadowingRecoveryModal extends Modal {
 			cls: 'wn-foreshadowing-preview'
 		});
 
-		// 回收模式选择 (阶段回收 vs 彻底回收)
-		const modeSetting = new Setting(contentEl)
-			.setName(t('common.recovery-mode'));
-		
-		const modeContainer = modeSetting.controlEl.createDiv({ cls: 'webnovel-radio-group' });
-		
-		const stageRadioLabel = modeContainer.createEl('label', { cls: 'webnovel-radio-label' });
-		const stageRadio = stageRadioLabel.createEl('input', { type: 'radio', value: 'stage' });
-		stageRadio.name = 'recovery-mode';
-		stageRadio.checked = this.isStage;
-		stageRadioLabel.createSpan({ text: t('common.recovery-mode-stage') });
+		if (this.resolutionMode === 'selectable') {
+			// 回收模式选择 (阶段回收 vs 彻底回收)
+			const modeSetting = new Setting(contentEl)
+				.setName(t('common.recovery-mode'))
+				.setDesc(t('common.recovery-mode-desc'));
 
-		const finalRadioLabel = modeContainer.createEl('label', { cls: 'webnovel-radio-label' });
-		const finalRadio = finalRadioLabel.createEl('input', { type: 'radio', value: 'final' });
-		finalRadio.name = 'recovery-mode';
-		finalRadio.checked = !this.isStage;
-		finalRadioLabel.createSpan({ text: t('common.recovery-mode-final') });
+			const modeContainer = modeSetting.controlEl.createDiv({ cls: 'webnovel-radio-group' });
 
-		stageRadio.onchange = () => { if (stageRadio.checked) this.isStage = true; };
-		finalRadio.onchange = () => { if (finalRadio.checked) this.isStage = false; };
+			const stageRadioLabel = modeContainer.createEl('label', { cls: 'webnovel-radio-label' });
+			const stageRadio = stageRadioLabel.createEl('input', { type: 'radio', value: 'stage' });
+			stageRadio.name = 'recovery-mode';
+			stageRadio.checked = this.isStage;
+			stageRadioLabel.createSpan({ text: t('common.recovery-mode-stage') });
+
+			const finalRadioLabel = modeContainer.createEl('label', { cls: 'webnovel-radio-label' });
+			const finalRadio = finalRadioLabel.createEl('input', { type: 'radio', value: 'final' });
+			finalRadio.name = 'recovery-mode';
+			finalRadio.checked = !this.isStage;
+			finalRadioLabel.createSpan({ text: t('common.recovery-mode-final') });
+
+			stageRadio.onchange = () => { if (stageRadio.checked) this.isStage = true; };
+			finalRadio.onchange = () => { if (finalRadio.checked) this.isStage = false; };
+		}
 
 		// 获取当前活动编辑器的章节文件与划选文本（若焦点在侧边栏，退回至主工作区 Markdown 叶子节点）
 		let activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -569,7 +568,7 @@ export class ConfirmCreateForeshadowingFileModal extends Modal {
 		onConfirm: () => void
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 		this.fileName = fileName;
 		this.folderPath = folderPath;
 		this.onConfirm = onConfirm;

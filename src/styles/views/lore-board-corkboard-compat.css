@@ -22,6 +22,7 @@
 	min-width: 28px;
 	min-height: 28px;
 	padding: 0;
+	border: 1px solid transparent;
 	border-radius: 4px;
 	cursor: pointer;
 	color: var(--text-muted);
@@ -46,9 +47,17 @@
 }
 
 
-.wn-lore-board-switcher-btn.is-active {
-	color: var(--interactive-accent);
-	background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+.wn-lore-board-switcher-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 2px;
+}
+
+
+.wn-lore-board-switcher-btn.is-active,
+.wn-lore-board-switcher-btn[aria-pressed="true"] {
+	color: var(--text-normal);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
 }
 
 

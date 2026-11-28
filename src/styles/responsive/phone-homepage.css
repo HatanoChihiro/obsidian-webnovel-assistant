@@ -1,6 +1,21 @@
 /* ========== Homepage mobile layout ========== */
 /* Mobile Phone (is-phone) Creation Homepage Layout Optimizations */
 
+body.is-phone .workspace-leaf-content.is-webnovel-homepage {
+	--wn-homepage-sizer-inline-padding: 0px;
+}
+
+
+body.is-phone .workspace-leaf-content.is-webnovel-homepage .markdown-reading-view .markdown-preview-view {
+	padding-inline: 16px;
+}
+
+
+body.is-phone:is(.is-floating-nav, .auto-full-screen) .workspace-leaf-content.is-webnovel-homepage .markdown-reading-view > .markdown-preview-view > .markdown-preview-sizer {
+	padding-bottom: max(20px, var(--view-bottom-spacing, 0px));
+}
+
+
 body.is-phone .wn-homepage-welcome-section {
 	display: flex;
 	flex-direction: column;
@@ -170,46 +185,45 @@ body.is-phone .wn-homepage-grid-right {
 
 
 
-/* Mobile Phone (is-phone) Creation Homepage Heatmap Optimizations */
+/* Mobile Phone (is-phone) Creation Homepage & History Stats Heatmap Optimizations */
 
-body.is-phone .webnovel-homepage .wn-stats-heatmap-grid,
+body.is-phone .webnovel-homepage-root .wn-stats-heatmap-grid,
+body.is-phone .wn-homepage-grid-cell .wn-stats-heatmap-grid,
 body.is-phone .wn-history-stats-modal .wn-stats-heatmap-grid {
-	gap: 0.1em;
-	overflow-x: auto;
-	-webkit-overflow-scrolling: touch;
-	touch-action: pan-x pan-y;
-	padding-bottom: var(--wn-mobile-heatmap-padding-bottom, 6px);
+	gap: 1px;
+	overflow-x: visible;
+	padding-bottom: var(--wn-mobile-heatmap-padding-bottom, 4px);
 	width: 100%;
 	scrollbar-width: none;
 }
 
 
-body.is-phone .webnovel-homepage .wn-stats-heatmap-grid::-webkit-scrollbar,
-body.is-phone .wn-history-stats-modal .wn-stats-heatmap-grid::-webkit-scrollbar {
-	display: none;
-}
-
-
-body.is-phone .webnovel-homepage .wn-stats-heatmap-row,
+body.is-phone .webnovel-homepage-root .wn-stats-heatmap-row,
+body.is-phone .wn-homepage-grid-cell .wn-stats-heatmap-row,
 body.is-phone .wn-history-stats-modal .wn-stats-heatmap-row {
-	gap: 0.1em;
-	width: max-content;
-	min-width: 100%;
+	gap: 1px;
+	width: 100%;
+	min-width: 0;
 }
 
 
-body.is-phone .webnovel-homepage .wn-stats-heatmap-cell,
+body.is-phone .webnovel-homepage-root .wn-stats-heatmap-cell,
+body.is-phone .wn-homepage-grid-cell .wn-stats-heatmap-cell,
 body.is-phone .wn-history-stats-modal .wn-stats-heatmap-cell {
-	flex: 0 0 0.55em;
-	width: 0.55em;
-	height: 0.55em;
-	border-radius: 2px;
+	flex: 1 1 0;
+	width: auto;
+	height: auto;
+	min-width: 0;
+	min-height: 0;
+	aspect-ratio: 1 / 1;
+	border-radius: 1px;
 }
 
 
-body.is-phone .webnovel-homepage .wn-stats-heatmap-today,
+body.is-phone .webnovel-homepage-root .wn-stats-heatmap-today,
+body.is-phone .wn-homepage-grid-cell .wn-stats-heatmap-today,
 body.is-phone .wn-history-stats-modal .wn-stats-heatmap-today {
-	outline: 1.5px solid var(--interactive-accent);
-	outline-offset: 0.5px;
-	border-radius: 2px;
+	outline: 1px solid var(--interactive-accent);
+	outline-offset: 0;
+	border-radius: 1px;
 }
