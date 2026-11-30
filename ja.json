@@ -1715,6 +1715,6 @@
   "setting.lore-highlight-background": "背景ハイライト",
   "setting.lore-highlight-both": "下線 + 背景",
   "setting.lore-type-colors": "設定分類ごとの色",
-  "setting.lore-type-colors-desc": "設定の種別またはファイル名ごとにカスタムの強調色を設定します。",
+  "setting.lore-type-colors-desc": "設定の分類またはファイル名ごとにカスタムの強調色を設定します。",
   "setting.lore-type-colors-placeholder": "分類またはファイル名（例: 人物）"
 }
