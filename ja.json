@@ -1,4 +1,13 @@
 {
+"setting.lore-highlight-text": "文字色のみ（下線なし）",
+"setting.lore-highlight-style": "設定語のハイライトスタイル",
+  "setting.lore-highlight-style-desc": "本文中の作品設定語をどのように強調表示するか選択します。",
+  "setting.lore-highlight-underline": "破線のみ（デフォルト）",
+  "setting.lore-highlight-background": "背景ハイライト",
+  "setting.lore-highlight-both": "背景ハイライト＋下線",
+  "setting.lore-type-colors": "分類ごとのハイライト色",
+  "setting.lore-type-colors-desc": "分類名（**分類**：〇〇）または設定ファイル名ごとに、カラーピッカーでハイライト色を設定します。",
+  "setting.lore-type-colors-placeholder": "分類名（例：人物）",
   "task.period-prefix": "第",
   "foreshadowing.recovered-at": "回収章",
   "foreshadowing.tags": "タグ",
@@ -1678,8 +1687,8 @@
   "lore.add-category": "カテゴリを追加",
   "command.toggle-timeline-view": "タイムラインパネルの開閉",
   "command.toggle-status-view": "執筆ステータスパネルの開閉",
-  "command.toggle-foreshadowing-view": "伏線管理パネルの開閉",
-  "command.go-to-previous-chapter": "前の章へ移動",
+  "command.toggle-foreshadowing-view": "伏線管理パネルの開閉"
+ "command.go-to-previous-chapter": "前の章へ移動",
   "common.recovery-mode-desc": "進捗の更新には、最初に関連付けられた章のみが使用されます。",
   "homepage.no-series": "未分類",
   "immersive.manuscript-toggle-label": "原稿モード",
@@ -1698,5 +1707,14 @@
   "timeline.pending-empty-error": "イベント内容を入力してください",
   "timeline.pending-events": "未定イベント",
   "timeline.pending-quick-add-placeholder": "内容を入力、または空のカードを追加",
-  "timeline.time-pending": "日時未定"
+  "timeline.time-pending": "日時未定",
+  "setting.lore-highlight-style": "設定ハイライトのスタイル",
+  "setting.lore-highlight-style-desc": "エディタ内で作品設定（Lore）の用語を強調表示する方法を選択します。",
+  "setting.lore-highlight-underline": "下線",
+  "setting.lore-highlight-text": "文字色",
+  "setting.lore-highlight-background": "背景ハイライト",
+  "setting.lore-highlight-both": "下線 + 背景",
+  "setting.lore-type-colors": "設定分類ごとの色",
+  "setting.lore-type-colors-desc": "設定の種別またはファイル名ごとにカスタムの強調色を設定します。",
+  "setting.lore-type-colors-placeholder": "分類またはファイル名（例: 人物）"
 }
