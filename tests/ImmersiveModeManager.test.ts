@@ -263,6 +263,7 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
 			createSpan: ReturnType<typeof vi.fn>;
 			createEl: ReturnType<typeof vi.fn>;
 			innerText: string;
+			textContent: string;
 			readonly textAssignCount: number;
 		};
 		const createMockDOMElement = (cls = ''): MockDomElement => {
@@ -294,6 +295,13 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
 				createEl: vi.fn((_tag: string, opts?: { cls?: string }) => createMockDOMElement(opts?.cls || ''))
 			} as unknown as MockDomElement;
             Object.defineProperty(element, 'innerText', {
+                get: () => text,
+                set: (val: string) => {
+                    text = val;
+                    textAssignCount++;
+                }
+            });
+            Object.defineProperty(element, 'textContent', {
                 get: () => text,
                 set: (val: string) => {
                     text = val;
@@ -2266,7 +2274,7 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
 
             await manager['renderTopBarContent']();
             expect(currentTimeEl.isShown()).toBe(true);
-			expect(currentTimeEl.innerText).toBe('14:30:15');
+            expect(currentTimeEl.textContent).toBe('14:30:15');
             expect(currentTimeEl.textAssignCount).toBe(1);
 
 			// Subsequent call in the same second with same text: DOM text must NOT be reassigned
@@ -2276,8 +2284,45 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
 			// Next second: DOM text updates
 			vi.spyOn(manager as unknown as { formatCurrentTime: (date?: Date) => string }, 'formatCurrentTime').mockReturnValue('14:30:16');
             await manager['renderTopBarContent']();
-			expect(currentTimeEl.innerText).toBe('14:30:16');
+            expect(currentTimeEl.textContent).toBe('14:30:16');
             expect(currentTimeEl.textAssignCount).toBe(2);
+
+            manager.cleanup();
+        });
+
+        it('throttles task progress disk reads within 5 seconds and avoids calling isShown during renderTopBarContent', async () => {
+            mockPlugin.settings.immersive.immersiveShowTaskProgress = true;
+            mockPlugin.lastTaskFolder = 'BookA';
+            const loadEntries = vi.fn().mockResolvedValue([{ id: 't1', wordTarget: 5000 }]);
+            const getActiveTask = vi.fn().mockReturnValue({ id: 't1', wordTarget: 5000 });
+            const calcProgress = vi.fn().mockReturnValue(1234);
+            mockPlugin.taskManager = {
+                getTaskFile: vi.fn(),
+                loadEntries,
+                parseEntries: vi.fn(),
+                getActiveTask,
+                calcProgress
+            };
+
+            const nowSpy = vi.spyOn(Date, 'now');
+            nowSpy.mockReturnValue(100_000);
+            manager['createTopBar']();
+            const taskEl = manager['topBarStatsEls'].taskProgress as HTMLElement & { isShown: ReturnType<typeof vi.fn> };
+            taskEl.isShown.mockClear();
+
+            await manager['renderTopBarContent']();
+            expect(taskEl.isShown).not.toHaveBeenCalled();
+            expect(taskEl.textContent).toContain('1234/5000');
+
+            // Within 5s: reuses cached task entries without re-reading disk
+            nowSpy.mockReturnValue(104_000);
+            await manager['renderTopBarContent']();
+            expect(loadEntries).toHaveBeenCalledTimes(1);
+
+            // After 5s: re-reads task entries
+            nowSpy.mockReturnValue(106_000);
+            await manager['renderTopBarContent']();
+            expect(loadEntries).toHaveBeenCalledTimes(2);
 
             manager.cleanup();
         });
@@ -3103,6 +3148,68 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
             expect(toggle.getValue()).toBe(false);
             expect(toggle._disabled).toBe(false);
             expect(mockPlugin.saveSettings).toHaveBeenCalled();
+        });
+
+        it('controls desktop manuscript gear visibility and quick modal lifecycle like typewriter controls', async () => {
+            const immersive = mockPlugin.settings.immersive;
+            immersive.manuscriptModeEnabled = false;
+            manager['createTopBar']();
+
+            const gearBtn = manager['manuscriptGearBtn'] as unknown as GearElement;
+            expect(gearBtn).toBeDefined();
+            expect(gearBtn.type).toBe('button');
+            expect(gearBtn.classList.contains('is-hidden')).toBe(true);
+            expect(gearBtn.getAttribute('aria-label')).toBe(t('immersive.manuscript-settings-tooltip'));
+            expect(gearBtn.getAttribute('title')).toBeUndefined();
+
+            // Clicking while disabled does not open modal
+            gearBtn.trigger('click');
+            expect(manager['activeManuscriptQuickModal']).toBeNull();
+
+            // Enabling manuscript mode reveals gear button and opens single quick modal instance
+            immersive.manuscriptModeEnabled = true;
+            await manager['renderTopBarContent']();
+            expect(gearBtn.classList.contains('is-hidden')).toBe(false);
+
+            gearBtn.trigger('click');
+            const modal = manager['activeManuscriptQuickModal'];
+            expect(modal).not.toBeNull();
+
+            // Second click does not create duplicate modal
+            gearBtn.trigger('click');
+            expect(manager['activeManuscriptQuickModal']).toBe(modal);
+
+            // Turning off manuscript mode closes modal and hides gear button
+            immersive.manuscriptModeEnabled = false;
+            await manager['renderTopBarContent']();
+            expect(gearBtn.classList.contains('is-hidden')).toBe(true);
+            expect(manager['activeManuscriptQuickModal']).toBeNull();
+        });
+
+        it('hydrates deferred chapter list leaf and refreshes it immediately when manuscript visible statuses change', async () => {
+            mockPlugin.settings.immersive.manuscriptModeEnabled = true;
+            manager['isImmersiveActive'] = true;
+            manager['manuscriptManager'] = {} as never;
+
+            const refreshSpy = vi.fn();
+            const deferredLeaf = {
+                view: { getViewType: () => 'deferred' },
+                getViewState: () => ({ type: 'immersive-chapter-list-view' }),
+                loadIfDeferred: vi.fn(async () => {
+                    deferredLeaf.view = {
+                        getViewType: () => 'immersive-chapter-list-view',
+                        refresh: refreshSpy
+                    } as unknown as { getViewType: () => string };
+                })
+            };
+            manager['createdImmersiveLeaves'].add(deferredLeaf as unknown as WorkspaceLeaf);
+            (mockPlugin.app.workspace.getLeavesOfType as ReturnType<typeof vi.fn>).mockReturnValue([deferredLeaf]);
+
+            manager.handleManuscriptVisibleStatusesChanged();
+            await vi.waitFor(() => {
+                expect(deferredLeaf.loadIfDeferred).toHaveBeenCalledTimes(1);
+                expect(refreshSpy).toHaveBeenCalledTimes(1);
+            });
         });
 
         it('creates typewriter toggle and settings gear button with is-hidden when initially disabled', () => {

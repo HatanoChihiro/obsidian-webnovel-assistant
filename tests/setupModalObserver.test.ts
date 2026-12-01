@@ -4,12 +4,14 @@ import { observeModalState } from '../src/utils/modalObserver';
 function setup() {
 	const callbacks: MutationCallback[] = [];
 	const disconnects: ReturnType<typeof vi.fn>[] = [];
+	const observes: ReturnType<typeof vi.fn>[] = [];
 	vi.stubGlobal('MutationObserver', class {
 		disconnect = vi.fn();
 		observe = vi.fn();
 		constructor(cb: MutationCallback) {
 			callbacks.push(cb);
 			disconnects.push(this.disconnect);
+			observes.push(this.observe);
 		}
 	});
 	let frame: FrameRequestCallback | null = null;
@@ -30,7 +32,7 @@ function setup() {
 	const mutate = (added: Node[] = [], removed: Node[] = []) => callbacks[0]([
 		{ addedNodes: added, removedNodes: removed } as unknown as MutationRecord
 	], {} as MutationObserver);
-	return { query, contains, toggle, cleanup, disconnects, cancel, element, mutate,
+	return { query, contains, toggle, cleanup, disconnects, observes, cancel, element, mutate,
 		flush: () => { const cb = frame; frame = null; cb?.(0); },
 		bodyChanged: () => callbacks[1]([], {} as MutationObserver) };
 }
@@ -38,8 +40,9 @@ function setup() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('modal observer', () => {
-	it('skips ordinary editor mutations and batches nested modal additions and removal', () => {
+	it('observes direct body children without subtree and batches nested modal additions and removal', () => {
 		const state = setup();
+		expect(state.observes[0]).toHaveBeenCalledWith(expect.anything(), { childList: true });
 		expect(state.query).toHaveBeenCalledTimes(1);
 		state.query.mockClear();
 		state.mutate([state.element(false)]);

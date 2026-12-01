@@ -41,6 +41,7 @@ import { ImmersiveReferenceManager } from '../services/ImmersiveReferenceManager
 import { ImmersiveManuscriptManager } from '../services/ImmersiveManuscriptManager';
 import { Logger } from '../utils/Logger';
 import { LoreCardRenderer } from '../ui/components/LoreCardRenderer';
+import { LoreCardPreview } from '../ui/components/LoreCardPreview';
 import { LoreHoverPopover } from '../ui/LoreHoverPopover';
 import { NativeSnapshotService } from '../services/NativeSnapshotService';
 import { ChapterSnapshotManager } from '../services/ChapterSnapshotManager';
@@ -55,6 +56,7 @@ export type BootstrapperHost = Omit<Plugin, 'settings'> & WebNovelAssistantPlugi
 	setupModalObserver(): void;
 	setupHomepage(): void;
 	loadFloatingNotes(): Promise<void>;
+	mountFloatingNotes?(): void;
 	registerCommonRibbonIcons(): void;
 	registerSettingsTab(): void;
 	registerWordCountGutter(): void;
@@ -272,12 +274,16 @@ export class PluginBootstrapper {
 						console.error('[Plugin] 定期保存设置失败:', err);
 					});
 				}
-				this.plugin.cacheManager.saveCache().catch(err => {
-					console.error('[Plugin] 定期保存缓存失败:', err);
-				});
-				this.plugin.historyManager.saveHistory().catch(err => {
-					console.error('[Plugin] 定期保存历史数据失败:', err);
-				});
+				if (this.plugin.cacheManager.isDirty()) {
+					this.plugin.cacheManager.saveCache().catch(err => {
+						console.error('[Plugin] 定期保存缓存失败:', err);
+					});
+				}
+				if (this.plugin.historyManager.isDirty()) {
+					this.plugin.historyManager.saveHistory().catch(err => {
+						console.error('[Plugin] 定期保存历史数据失败:', err);
+					});
+				}
 			}, 60 * 1000));
 
 			const syncSetupDuration = performance.now() - tSyncSetupStart;
@@ -290,6 +296,7 @@ export class PluginBootstrapper {
 				Logger.info(`[PluginBootstrapper] Startup timings: layoutReadyDelay=${layoutReadyDelay.toFixed(1)}ms`);
 
 				this.plugin.isLayoutReady = true;
+				this.plugin.mountFloatingNotes?.();
 
 				const restoreLayout = async () => {
 					if (this.plugin.settings._savedImmersiveLayout) {
@@ -420,15 +427,6 @@ export class PluginBootstrapper {
 				this.plugin.register(() => window.clearTimeout(timer));
 			});
 		}
-
-		// 监听布局变化，确保文件浏览器就绪后刷新字数
-		this.plugin.registerEvent(this.plugin.app.workspace.on('layout-change', () => {
-			if (this.plugin.settings.showExplorerCounts) {
-				this.plugin.adaptiveDebounceManager.debounceFixed('mobile-folder-refresh', () => {
-					this.plugin.refreshFolderCounts();
-				}, 300);
-			}
-		}));
 	}
 
 	/**
@@ -459,14 +457,6 @@ export class PluginBootstrapper {
 				}, PLATFORM_DELAYS.TABLET_EXPLORER_DELAY);
 				this.plugin.register(() => window.clearTimeout(timer));
 			});
-			// 监听布局变化，确保文件浏览器就绪后刷新字数
-			this.plugin.registerEvent(this.plugin.app.workspace.on('layout-change', () => {
-				if (this.plugin.settings.showExplorerCounts) {
-					this.plugin.adaptiveDebounceManager.debounceFixed('tablet-folder-refresh', () => {
-						this.plugin.refreshFolderCounts();
-					}, 300);
-				}
-			}));
 		}
 	}
 
@@ -541,6 +531,7 @@ export class PluginBootstrapper {
 		this.services.getOptional('ImmersiveModeManager')?.prepareShutdownCleanup?.();
 		this.services.getOptional('TypographyManager')?.destroy();
 		LoreHoverPopover.closeAll();
+		LoreCardPreview.closeAll();
 		LoreCardRenderer.clearLoreBodyCache();
 
 		// 1.1 立即移除全局样式类

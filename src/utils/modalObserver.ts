@@ -27,8 +27,8 @@ export function observeModalState(doc: Document): () => void {
 		if (records.some(record => Array.from(record.addedNodes).some(containsModal)
 			|| Array.from(record.removedNodes).some(containsModal))) schedule();
 	});
-	// Nested settings dialogs may be mounted beneath an existing workspace container.
-	observer.observe(doc.body, { childList: true, subtree: true });
+	// Modal containers are mounted directly under doc.body; containsModal checks nested elements within added/removed roots.
+	observer.observe(doc.body, { childList: true });
 	const bodyObserver = new MutationObserver(() => {
 		const nextPopout = doc.body.classList.contains('is-popout-modal');
 		if (nextPopout === popout) return;

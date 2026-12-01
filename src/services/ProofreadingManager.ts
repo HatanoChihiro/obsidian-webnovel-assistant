@@ -1389,13 +1389,46 @@ export class ProofreadingManager {
 		let nextLkgSynonyms = this.lkgData.synonyms;
 		let nextLkgSensitiveWords = this.lkgData.sensitiveWords;
 
-		// 1. 加载基础错词（优先本地 dict/ 缓存，无缓存时状态为 not_downloaded，0 条，绝不自动联网）
+		// 并行加载 5 项独立词典（基础错词、DeDiDe 词典、用户错词、近义词、敏感词）
+		const wrongFile = dictPath && dictFilePaths && settings?.enableUserDict !== false
+			? this.app.vault.getAbstractFileByPath(dictFilePaths.wrongFilePath)
+			: null;
+		const synFile = dictPath && dictFilePaths && settings?.enableSynonyms !== false
+			? this.app.vault.getAbstractFileByPath(dictFilePaths.synonymFilePath)
+			: null;
+		const senFile = dictPath && dictFilePaths && settings?.enableSensitive !== false
+			? this.app.vault.getAbstractFileByPath(dictFilePaths.sensitiveFilePath)
+			: null;
+
+		const [cachedBasic, cachedDeDiDe, wrongContent, synContent, senContent] = await Promise.all([
+			settings?.enableBuiltin !== false ? this.loadBasicWrongWordsCache() : Promise.resolve(null),
+			this.loadDeDiDeLexiconCache(),
+			wrongFile instanceof TFile
+				? this.app.vault.read(wrongFile).catch((e: unknown) => {
+					Logger.error('[ProofreadingManager] 读取错词文件失败，沿用 Last-Known-Good 缓存:', e);
+					return null;
+				})
+				: Promise.resolve(undefined),
+			synFile instanceof TFile
+				? this.app.vault.read(synFile).catch((e: unknown) => {
+					Logger.error('[ProofreadingManager] 读取近义词文件失败，沿用 Last-Known-Good 缓存:', e);
+					return null;
+				})
+				: Promise.resolve(undefined),
+			senFile instanceof TFile
+				? this.app.vault.read(senFile).catch((e: unknown) => {
+					Logger.error('[ProofreadingManager] 读取敏感词文件失败，沿用 Last-Known-Good 缓存:', e);
+					return null;
+				})
+				: Promise.resolve(undefined)
+		]);
+		if (this.isDisposed || currentGen !== this.reloadGeneration) return;
+
+		// 1. 基础错词
 		if (settings?.enableBuiltin !== false) {
-			const cached = await this.loadBasicWrongWordsCache();
-			if (this.isDisposed || currentGen !== this.reloadGeneration) return;
-			if (cached) {
-				nextBuiltinWords = cached.entries;
-				nextBasicDictInfo = cached.info;
+			if (cachedBasic) {
+				nextBuiltinWords = cachedBasic.entries;
+				nextBasicDictInfo = cachedBasic.info;
 			} else {
 				nextBuiltinWords = new Map();
 				nextBasicDictInfo = {
@@ -1409,9 +1442,7 @@ export class ProofreadingManager {
 			nextBuiltinWords = new Map();
 		}
 
-		// 1.5. 加载 DeDiDe 词典（优先本地 dict/ 缓存，无词典时不可启用且 scanner 为 null，绝不自动联网）
-		const cachedDeDiDe = await this.loadDeDiDeLexiconCache();
-		if (this.isDisposed || currentGen !== this.reloadGeneration) return;
+		// 1.5. DeDiDe 词典
 		let nextDedideDictInfo: BasicDictInfo;
 		let nextDedideScanner: DeDiDeScanner | null;
 		if (cachedDeDiDe) {
@@ -1427,18 +1458,16 @@ export class ProofreadingManager {
 			nextDedideScanner = null;
 		}
 
-		// 2. 加载用户错词
+		// 2. 用户错词
 		if (dictPath && dictFilePaths && settings?.enableUserDict !== false) {
-			const wrongFile = this.app.vault.getAbstractFileByPath(dictFilePaths.wrongFilePath);
 			if (!wrongFile) {
-				// 文件确实缺失：视为空
 				nextUserWrongWords = new Map();
 				nextLkgUserWrongWords = new Map();
 			} else if (wrongFile instanceof TFile) {
-				try {
-					const content = await this.app.vault.read(wrongFile);
-					if (this.isDisposed || currentGen !== this.reloadGeneration) return;
-					const parseRes = parseWrongWordsTable(content);
+				if (wrongContent === null) {
+					nextUserWrongWords = new Map(nextLkgUserWrongWords);
+				} else if (typeof wrongContent === 'string') {
+					const parseRes = parseWrongWordsTable(wrongContent);
 					if (parseRes.success) {
 						nextUserWrongWords = parseRes.data;
 						nextLkgUserWrongWords = new Map(parseRes.data);
@@ -1446,26 +1475,22 @@ export class ProofreadingManager {
 						Logger.warn('[ProofreadingManager] 错词词典解析失败，沿用 Last-Known-Good 缓存:', parseRes.reason);
 						nextUserWrongWords = new Map(nextLkgUserWrongWords);
 					}
-				} catch (e) {
-					Logger.error('[ProofreadingManager] 读取错词文件失败，沿用 Last-Known-Good 缓存:', e);
-					nextUserWrongWords = new Map(nextLkgUserWrongWords);
 				}
 			}
 		} else {
 			nextUserWrongWords = new Map();
 		}
 
-		// 3. 加载近义词组
+		// 3. 近义词组
 		if (dictPath && dictFilePaths && settings?.enableSynonyms !== false) {
-			const synFile = this.app.vault.getAbstractFileByPath(dictFilePaths.synonymFilePath);
 			if (!synFile) {
 				nextSynonyms = new Map();
 				nextLkgSynonyms = new Map();
 			} else if (synFile instanceof TFile) {
-				try {
-					const content = await this.app.vault.read(synFile);
-					if (this.isDisposed || currentGen !== this.reloadGeneration) return;
-					const parseRes = parseSynonymsTable(content);
+				if (synContent === null) {
+					nextSynonyms = new Map(nextLkgSynonyms);
+				} else if (typeof synContent === 'string') {
+					const parseRes = parseSynonymsTable(synContent);
 					if (parseRes.success) {
 						nextSynonyms = parseRes.data;
 						nextLkgSynonyms = new Map(parseRes.data);
@@ -1473,26 +1498,22 @@ export class ProofreadingManager {
 						Logger.warn('[ProofreadingManager] 近义词词典解析失败，沿用 Last-Known-Good 缓存:', parseRes.reason);
 						nextSynonyms = new Map(nextLkgSynonyms);
 					}
-				} catch (e) {
-					Logger.error('[ProofreadingManager] 读取近义词文件失败，沿用 Last-Known-Good 缓存:', e);
-					nextSynonyms = new Map(nextLkgSynonyms);
 				}
 			}
 		} else {
 			nextSynonyms = new Map();
 		}
 
-		// 4. 加载敏感词
+		// 4. 敏感词
 		if (dictPath && dictFilePaths && settings?.enableSensitive !== false) {
-			const senFile = this.app.vault.getAbstractFileByPath(dictFilePaths.sensitiveFilePath);
 			if (!senFile) {
 				nextSensitiveWords = new Map();
 				nextLkgSensitiveWords = new Map();
 			} else if (senFile instanceof TFile) {
-				try {
-					const content = await this.app.vault.read(senFile);
-					if (this.isDisposed || currentGen !== this.reloadGeneration) return;
-					const parseRes = parseSensitiveWordsTable(content);
+				if (senContent === null) {
+					nextSensitiveWords = new Map(nextLkgSensitiveWords);
+				} else if (typeof senContent === 'string') {
+					const parseRes = parseSensitiveWordsTable(senContent);
 					if (parseRes.success) {
 						nextSensitiveWords = parseRes.data;
 						nextLkgSensitiveWords = new Map(parseRes.data);
@@ -1500,9 +1521,6 @@ export class ProofreadingManager {
 						Logger.warn('[ProofreadingManager] 敏感词词典解析失败，沿用 Last-Known-Good 缓存:', parseRes.reason);
 						nextSensitiveWords = new Map(nextLkgSensitiveWords);
 					}
-				} catch (e) {
-					Logger.error('[ProofreadingManager] 读取敏感词文件失败，沿用 Last-Known-Good 缓存:', e);
-					nextSensitiveWords = new Map(nextLkgSensitiveWords);
 				}
 			}
 		} else {

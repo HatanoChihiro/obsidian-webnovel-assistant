@@ -149,13 +149,26 @@ export class FileEventManager {
 	}
 
 	private registerCreateHandler(): void {
-		this.plugin.writingJourneyService.initializeStartupBaseline();
-		if (this.plugin.writingJourneyService.checkInitialMetadataReadiness()) {
-			this.plugin.writingJourneyService.markReady();
+		const startupMarkdownFiles = typeof this.plugin.getVaultMarkdownFiles === 'function'
+			? this.plugin.getVaultMarkdownFiles()
+			: undefined;
+		const hasPreloadedBaseline = Boolean(startupMarkdownFiles);
+		if (startupMarkdownFiles) {
+			this.plugin.writingJourneyService.initializeStartupBaseline(
+				startupMarkdownFiles.map(file => file.path)
+			);
+			if (this.plugin.writingJourneyService.checkInitialMetadataReadiness(startupMarkdownFiles)) {
+				this.plugin.writingJourneyService.markReady(true);
+			}
+		} else {
+			this.plugin.writingJourneyService.initializeStartupBaseline();
+			if (this.plugin.writingJourneyService.checkInitialMetadataReadiness()) {
+				this.plugin.writingJourneyService.markReady();
+			}
 		}
 		if (this.plugin.app.metadataCache?.on) {
 			this.plugin.registerEvent(this.plugin.app.metadataCache.on('resolved', () => {
-				this.plugin.writingJourneyService.markReady();
+				this.plugin.writingJourneyService.markReady(hasPreloadedBaseline);
 			}));
 		}
 		this.plugin.registerEvent(this.plugin.app.vault.on('create', async (file) => {
@@ -209,16 +222,6 @@ export class FileEventManager {
 				try {
 					const content = await this.plugin.app.vault.read(file);
 					const newWordCount = this.plugin.calculateAccurateWords(content);
-					const oldWordCount = this.plugin.cacheManager.getFileCache(file.path);
-
-					if (oldWordCount === null) {
-						this.plugin.cacheManager.updateFileCache(file, newWordCount, this.plugin.app.vault);
-						this.plugin.adaptiveDebounceManager.debounceFixed('folder-refresh', () => {
-							this.plugin.refreshFolderCounts();
-						}, 500);
-						return;
-					}
-
 					this.plugin.cacheManager.updateFileCache(file, newWordCount, this.plugin.app.vault);
 				} catch (error) {
 					Logger.error('[Plugin] 更新文件字数缓存失败:', error);

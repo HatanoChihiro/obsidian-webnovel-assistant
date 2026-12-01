@@ -46,6 +46,12 @@ const FORESHADOWING_LABELS = {
 		status: 'Status',
 		recoveredAt: 'Resolved in',
 	},
+	'ja': {
+		description: '説明',
+		tags: 'タグ',
+		status: 'ステータス',
+		recoveredAt: '回収章',
+	},
 } as const;
 
 // ==========================================
@@ -69,6 +75,12 @@ const FORESHADOWING_STATUS = {
 		partially_recovered: 'Resolution in Progress',
 		recovered: 'Resolved',
 		deprecated: 'Abandoned',
+	},
+	'ja': {
+		pending: '未回収',
+		partially_recovered: '段階的回収中',
+		recovered: '回収済み',
+		deprecated: '破棄済み',
 	},
 } as const;
 
@@ -103,6 +115,11 @@ export const FORESHADOWING_STATUS_MAP: Record<string, string> = {
 	// 繁體中文值
 	'階段回收中': 'partially_recovered',
 	'已廢棄': 'deprecated',
+	// 日本語値
+	'未回収': 'pending',
+	'段階的回収中': 'partially_recovered',
+	'回収済み': 'recovered',
+	'破棄済み': 'deprecated',
 };
 
 // ==========================================
@@ -123,6 +140,11 @@ const TIMELINE_LABELS = {
 		type: 'Type',
 		timePending: 'Time TBD',
 		pendingSection: 'Pending Events',
+	},
+	'ja': {
+		type: '分類',
+		timePending: '日時未定',
+		pendingSection: '未定イベント',
 	},
 } as const;
 
@@ -170,6 +192,19 @@ const TASK_LABELS = {
 		periodPrefix: 'Period ',
 		periodSuffix: '',
 	},
+	'ja': {
+		platform: '名前',
+		position: '詳細',
+		taskType: 'タスク分類',
+		wordTarget: '目標文字数',
+		startDate: '開始日時',
+		endDate: '終了日時',
+		startSnapshot: '開始時文字数',
+		completedWords: '達成文字数',
+		status: 'ステータス',
+		periodPrefix: '第',
+		periodSuffix: '期',
+	},
 } as const;
 
 // ==========================================
@@ -188,6 +223,10 @@ const TASK_TYPE = {
 		wordCount: 'Word Count Task',
 		event: 'Event Task',
 	},
+	'ja': {
+		wordCount: '文字数タスク',
+		event: 'イベントタスク',
+	},
 } as const;
 
 /** 限时任务类型双向解析映射 */
@@ -202,6 +241,8 @@ export const TASK_TYPE_MAP: Record<string, string> = {
 	'事件任务': 'event',
 	'字數任務': 'wordCount',
 	'事件任務': 'event',
+	'文字数タスク': 'wordCount',
+	'イベントタスク': 'event',
 };
 
 // ==========================================
@@ -230,6 +271,13 @@ const TASK_STATUS = {
 		notStarted: 'Not Started',
 		abandoned: 'Abandoned',
 	},
+	'ja': {
+		active: '進行中',
+		completed: '完了',
+		incomplete: '未完了',
+		notStarted: '未開始',
+		abandoned: '中止',
+	},
 } as const;
 
 /** 限时任务状态双向解析映射 */
@@ -252,6 +300,9 @@ export const TASK_STATUS_MAP: Record<string, string> = {
 	'進行中': 'active',
 	'未開始': 'notStarted',
 	'已放棄': 'abandoned',
+	'完了': 'completed',
+	'未完了': 'incomplete',
+	'中止': 'abandoned',
 };
 
 // ==========================================
@@ -294,6 +345,17 @@ export const TASK_LABEL_MAP: Record<string, string> = {
 	'起始字數': 'startSnapshot',
 	'完成字數': 'completedWords',
 	'狀態': 'status',
+	// 日本語
+	'名前': 'platform',
+	'詳細': 'position',
+	'タスク分類': 'taskType',
+	'分類': 'taskType',
+	'目標文字数': 'wordTarget',
+	'開始日時': 'startDate',
+	'終了日時': 'endDate',
+	'開始時文字数': 'startSnapshot',
+	'達成文字数': 'completedWords',
+	'ステータス': 'status',
 };
 
 // ==========================================
@@ -330,6 +392,16 @@ const NOVEL_INFO_LABELS = {
 		startDate: 'Start Date',
 		endDate: 'End Date',
 	},
+	'ja': {
+		series: 'シリーズ',
+		status: 'ステータス',
+		synopsis: 'あらすじ',
+		protagonist: '主人公',
+		genre: 'ジャンル',
+		wordGoal: '目標文字数',
+		startDate: '開始日',
+		endDate: '完結日',
+	},
 } as const;
 
 /** 作品信息字段标签双向解析映射 */
@@ -357,6 +429,14 @@ export const NOVEL_INFO_LABEL_MAP: Record<string, string> = {
 	'目標字數': 'wordGoal',
 	'開始日期': 'startDate',
 	'完結日期': 'endDate',
+	'シリーズ': 'series',
+	'ステータス': 'status',
+	'あらすじ': 'synopsis',
+	'主人公': 'protagonist',
+	'ジャンル': 'genre',
+	'目標文字数': 'wordGoal',
+	'開始日': 'startDate',
+	'完結日': 'endDate',
 };
 
 // ==========================================
@@ -381,6 +461,12 @@ const NOVEL_STATUS = {
 		paused: 'Paused',
 		completed: 'Completed',
 	},
+	'ja': {
+		ongoing: '連載中',
+		stockpiling: 'ストック中',
+		paused: '休止中',
+		completed: '完結済み',
+	},
 } as const;
 
 /** 作品状态双向解析映射 */
@@ -400,6 +486,9 @@ export const NOVEL_STATUS_MAP: Record<string, string> = {
 	'連載中': 'ongoing',
 	'已暫停': 'paused',
 	'已完結': 'completed',
+	'ストック中': 'stockpiling',
+	'休止中': 'paused',
+	'完結済み': 'completed',
 };
 
 // ==========================================
@@ -427,6 +516,13 @@ const CORKBOARD_STATUS = {
 		revising: 'Revising',
 		final: 'Final',
 	},
+	'ja': {
+		unwritten: '未執筆',
+		outline: 'プロット',
+		draft: '下書き',
+		revising: '改稿中',
+		final: '完稿済み',
+	},
 } as const;
 
 /** 章节卡片状态双向解析映射 */
@@ -448,6 +544,11 @@ export const CORKBOARD_STATUS_MAP: Record<string, string> = {
 	'已完稿': 'final',
 	'待寫': 'unwritten',
 	'大綱': 'outline',
+	'未執筆': 'unwritten',
+	'プロット': 'outline',
+	'下書き': 'draft',
+	'改稿中': 'revising',
+	'完稿済み': 'final',
 };
 
 // ==========================================
@@ -473,6 +574,11 @@ const LORE_LABELS = {
 		alias: 'Alias',
 		type: 'Type',
 		relation: 'Relation',
+	},
+	'ja': {
+		alias: '別名',
+		type: '分類',
+		relation: '関係性',
 	},
 } as const;
 
@@ -568,18 +674,29 @@ const DEFAULT_NAMES = {
 		seriesLoreFolderName: 'Series',
 		homepageWelcome: 'Welcome back to your creative space',
 	},
+	'ja': {
+		foreshadowingFileName: '伏線',
+		timelineFileName: 'タイムライン',
+		taskFileName: '執筆タスク',
+		novelInfoFileName: '作品情報',
+		loreFolderName: '設定',
+		seriesLoreFolderName: 'シリーズ',
+		homepageWelcome: '執筆ダッシュボードへようこそ',
+	},
 } as const;
 
 const DEFAULT_TAGS = {
 	'zh-CN': ['人物', '情节', '世界观', '道具', '线索'],
 	'zh-TW': ['人物', '情節', '世界觀', '道具', '線索'],
 	'en': ['Character', 'Plot', 'Worldbuilding', 'Artifact', 'Clue'],
+	'ja': ['人物', 'プロット', '世界観', 'アイテム', '手がかり'],
 } as const;
 
 const DEFAULT_TYPES = {
 	'zh-CN': ['主线', '支线', '回忆', '伏笔线', '暗线'],
 	'zh-TW': ['主線', '支線', '回憶', '伏筆線', '暗線'],
 	'en': ['Main', 'Subplot', 'Flashback', 'Foreshadowing', 'Hidden'],
+	'ja': ['メイン', 'サブ', '回想', '伏線', '暗線'],
 } as const;
 
 /** 默认文件名键类型 */
@@ -590,26 +707,43 @@ export function getDefaultFileName(field: DefaultFileNameKey): string {
 	return DEFAULT_NAMES[getLocale()][field];
 }
 
+const LEGACY_DEFAULT_FILE_NAMES: Partial<Record<DefaultFileNameKey, readonly string[]>> = {
+	taskFileName: ['榜单记录', 'Task'],
+	foreshadowingFileName: ['伏笔'],
+	timelineFileName: ['时间线'],
+	novelInfoFileName: ['作品信息'],
+	loreFolderName: ['设定'],
+	seriesLoreFolderName: ['系列', 'Series'],
+};
+
+const DEFAULT_FILE_NAME_CANDIDATES_CACHE: Partial<Record<DefaultFileNameKey, string[]>> = {};
+
 /** 获取所有语言的默认文件名候选列表（用于文件查找的 fallback） */
 export function getDefaultFileNameCandidates(field: DefaultFileNameKey): string[] {
-		const candidates: string[] = Object.values(DEFAULT_NAMES).map(names => names[field]);
-		// 旧版本遗留的文件名，用于向后兼容查找
-		const legacyNames: Record<string, string[]> = {
-			taskFileName: ['榜单记录', 'Task'],
-			foreshadowingFileName: ['伏笔'],
-			timelineFileName: ['时间线'],
-			novelInfoFileName: ['作品信息'],
-			loreFolderName: ['设定'],
-			seriesLoreFolderName: ['系列', 'Series'],
-			homepageFileName: ['创作主页'],
-		};
-		if (legacyNames[field]) {
-			for (const name of legacyNames[field]) {
-				if (!candidates.includes(name)) candidates.push(name);
+	const cached = DEFAULT_FILE_NAME_CANDIDATES_CACHE[field];
+	if (cached) return cached;
+
+	const seen = new Set<string>();
+	const candidates: string[] = [];
+	for (const names of Object.values(DEFAULT_NAMES)) {
+		const value = names[field];
+		if (!seen.has(value)) {
+			seen.add(value);
+			candidates.push(value);
+		}
+	}
+	const legacy = LEGACY_DEFAULT_FILE_NAMES[field];
+	if (legacy) {
+		for (const name of legacy) {
+			if (!seen.has(name)) {
+				seen.add(name);
+				candidates.push(name);
 			}
 		}
-		return candidates;
 	}
+	DEFAULT_FILE_NAME_CANDIDATES_CACHE[field] = candidates;
+	return candidates;
+}
 
 /**
  * 根据当前语言覆盖默认设置中的中文值

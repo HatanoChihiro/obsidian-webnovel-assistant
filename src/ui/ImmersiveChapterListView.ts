@@ -1,13 +1,14 @@
 import type { WorkspaceLeaf, TAbstractFile, MarkdownView } from 'obsidian';
-import { ItemView, TFile, TFolder, Vault } from 'obsidian';
+import { ItemView, TFile, TFolder, Vault, setIcon, setTooltip } from 'obsidian';
 import { VIEW_TYPES } from '../constants';
 import type { ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { ChapterSorter } from '../services/ChapterSorter';
+import { showPluginNotice } from '../services/PluginNoticeService';
 import { findBookRoot, type FindBookRootPlugin } from '../utils/path';
 import { renderForeshadowingBadges, renderLoreBadges, type LoreBadgePlugin } from '../utils/badge';
 import { t } from '../i18n';
 import { isMobile } from '../utils/platform';
-import type { AccurateCountSettings } from '../types/settings';
+import type { AccurateCountSettings, ManuscriptChapterOverride } from '../types/settings';
 import type { CacheManager } from '../services/CacheManager';
 import type { ForeshadowingManager } from '../services/ForeshadowingManager';
 import type { ImmersiveManuscriptManager } from '../services/ImmersiveManuscriptManager';
@@ -45,10 +46,19 @@ export interface ImmersiveChapterListViewPlugin
 	settings: ImmersiveChapterListSettings;
 	cacheManager: ImmersiveChapterListCacheManager;
 	foreshadowingManager?: ImmersiveChapterListForeshadowingManager;
-	immersiveManuscriptManager?: Pick<ImmersiveManuscriptManager, 'isEligibleManuscriptChapter'>;
+	immersiveManuscriptManager?: Pick<ImmersiveManuscriptManager, 'isEligibleManuscriptChapter'> & {
+		isChapterVisibleInManuscript?: (file: TFile | null, activeFilePath?: string | null) => boolean;
+		getChapterManuscriptOverride?: (file: TFile | string | null) => ManuscriptChapterOverride | undefined;
+		toggleChapterManuscriptOverride?: (file: TFile) => Promise<{
+			action: 'included' | 'excluded' | 'cleared';
+			override: ManuscriptChapterOverride | undefined;
+			visible: boolean;
+		}>;
+	};
 	immersiveModeManager?: Pick<ImmersiveModeManager, 'openReferenceFile' | 'registerImmersiveLeaf'> & {
 		isManuscriptModeActive?: () => boolean;
 		navigateManuscriptChapter?: (file: TFile) => Promise<void>;
+		handleManuscriptVisibleStatusesChanged?: () => void;
 		isMobileImmersiveSessionActive?: () => boolean;
 		getActiveSessionMainLeaf?: () => WorkspaceLeaf | null;
 		onMobileDirectoryChapterSelected?: () => void;
@@ -66,7 +76,14 @@ export class ImmersiveChapterListView extends ItemView {
 	private retryWindow: Window | null = null;
 	private scrollRafId: number | null = null;
 	private scrollRafWindow: Window | null = null;
+	private pendingClickTimer: number | null = null;
+	private pendingClickWindow: Window | null = null;
+	private longPressTimer: number | null = null;
+	private longPressWindow: Window | null = null;
+	private debouncedRefreshTimer: number | null = null;
+	private debouncedRefreshWindow: Window | null = null;
 	private renderedCountEls: Map<string, HTMLElement> = new Map();
+	private renderedChapterMeta: Map<string, { isFilteredOut: boolean; loreKey: string }> = new Map();
 
 	constructor(leaf: WorkspaceLeaf, plugin: ImmersiveChapterListViewPlugin) {
 		super(leaf);
@@ -106,12 +123,32 @@ export class ImmersiveChapterListView extends ItemView {
 		this.registerEvent(this.app.workspace.on('active-leaf-change', () => { this.updateActiveHighlight(); }));
 		this.registerEvent(this.app.workspace.on('file-open', () => { this.updateActiveHighlight(); }));
 		this.registerEvent(this.app.workspace.on('webnovel:immersive-reference-ready', () => { this.updateActiveHighlight(); }));
+		this.registerEvent(this.app.workspace.on('webnovel:manuscript-filter-changed', () => {
+			if (!this.isClosed) {
+				void this.refresh();
+			}
+		}));
 		this.registerEvent(this.app.workspace.on('webnovel:file-word-count-updated', (file: TFile, count: number) => {
 			this.updateFileWordCount(file, count);
 		}));
-		this.registerEvent(this.app.vault.on('create', () => { void this.refresh(); }));
-		this.registerEvent(this.app.vault.on('delete', () => { void this.refresh(); }));
-		this.registerEvent(this.app.vault.on('rename', () => { void this.refresh(); }));
+		this.registerEvent(this.app.vault.on('create', () => { this.scheduleDebouncedRefresh(); }));
+		this.registerEvent(this.app.vault.on('delete', () => { this.scheduleDebouncedRefresh(); }));
+		this.registerEvent(this.app.vault.on('rename', () => { this.scheduleDebouncedRefresh(); }));
+		if (this.app.metadataCache && typeof this.app.metadataCache.on === 'function') {
+			this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+				if (this.isClosed || !this.isManuscriptMode()) return;
+				if (!(file instanceof TFile)) return;
+				if (!this.plugin.immersiveManuscriptManager?.isEligibleManuscriptChapter(file)) return;
+				const prev = this.renderedChapterMeta.get(file.path);
+				if (!prev) return;
+				const activeFilePath = this.getMarkdownFile(this.getMainEditorLeaf())?.path ?? null;
+				const nextFilteredOut = !this.isVisibleManuscriptChapter(file, activeFilePath);
+				const nextLoreKey = this.serializeLoreKey(this.app.metadataCache.getFileCache(file)?.frontmatter?.lore);
+				if (prev.isFilteredOut !== nextFilteredOut || prev.loreKey !== nextLoreKey) {
+					this.scheduleDebouncedRefresh();
+				}
+			}));
+		}
 	}
 
 	private isMobileDirectoryMode(): boolean {
@@ -202,12 +239,15 @@ export class ImmersiveChapterListView extends ItemView {
 
 	public async refresh() {
 		this.cancelRetryTimer();
+		this.cancelDebouncedRefreshTimer();
 		this.cancelScrollRaf();
+		this.cancelInteractionTimers();
 
 		const currentGen = ++this.refreshGeneration;
 		if (this.isClosed) return;
 
 		this.renderedCountEls.clear();
+		this.renderedChapterMeta.clear();
 
 		const { containerEl } = this;
 		
@@ -285,12 +325,15 @@ export class ImmersiveChapterListView extends ItemView {
 		state: { activeItemEl: HTMLElement | null },
 		bookPath: string
 	) {
+		const activeFilePath = mainFile?.path ?? null;
+		const isManuscript = this.isManuscriptMode();
+		const isMobileDir = this.isMobileDirectoryMode();
 		const children = folder.children.filter(f => {
 			if (f instanceof TFolder) {
-				return !this.isManuscriptMode() || this.folderHasEligibleChapters(f);
+				return !isManuscript || this.folderHasEligibleChapters(f);
 			}
 			if (f instanceof TFile && f.extension === 'md') {
-				return !this.isManuscriptMode() || Boolean(this.plugin.immersiveManuscriptManager?.isEligibleManuscriptChapter(f));
+				return !isManuscript || Boolean(this.plugin.immersiveManuscriptManager?.isEligibleManuscriptChapter(f));
 			}
 			return false;
 		});
@@ -321,6 +364,11 @@ export class ImmersiveChapterListView extends ItemView {
 				this.renderFolderRecursively(item, childrenContainer, foreshadowingMap, mainFile, referenceFile, state, bookPath);
 			} else if (item instanceof TFile) {
 				const file = item;
+				const isFilteredOut = isManuscript && !this.isVisibleManuscriptChapter(file, activeFilePath);
+				const chapterOverride = isManuscript
+					? this.plugin.immersiveManuscriptManager?.getChapterManuscriptOverride?.(file)
+					: undefined;
+
 				const itemEl = container.createDiv({ cls: 'wn-immersive-chapter-item' });
 				itemEl.dataset.path = file.path;
 				if (mainFile && file.path === mainFile.path) {
@@ -330,8 +378,37 @@ export class ImmersiveChapterListView extends ItemView {
 				if (referenceFile && file.path === referenceFile.path) {
 					itemEl.addClass('is-reference-open');
 				}
+				if (isFilteredOut) {
+					itemEl.addClass('is-manuscript-filtered');
+					itemEl.setAttribute?.('aria-disabled', 'true');
+				}
+				if (chapterOverride === 'include') {
+					itemEl.addClass('is-manuscript-pinned');
+					setTooltip(
+						itemEl,
+						t(isMobileDir ? 'immersive.manuscript-override-included-tooltip-mobile' : 'immersive.manuscript-override-included-tooltip')
+					);
+				} else if (chapterOverride === 'exclude') {
+					itemEl.addClass('is-manuscript-excluded');
+					setTooltip(
+						itemEl,
+						t(isMobileDir ? 'immersive.manuscript-override-excluded-tooltip-mobile' : 'immersive.manuscript-override-excluded-tooltip')
+					);
+				} else if (isFilteredOut) {
+					setTooltip(
+						itemEl,
+						t(isMobileDir ? 'immersive.manuscript-filtered-chapter-tooltip-mobile' : 'immersive.manuscript-filtered-chapter-tooltip')
+					);
+				}
 				
 				const leftContainer = itemEl.createDiv({ cls: 'wn-immersive-chapter-left' });
+				if (chapterOverride === 'include' || chapterOverride === 'exclude') {
+					const overrideIconEl = leftContainer.createSpan({
+						cls: `wn-immersive-chapter-override-icon is-${chapterOverride}`
+					});
+					overrideIconEl.setAttribute?.('aria-hidden', 'true');
+					setIcon(overrideIconEl, chapterOverride === 'include' ? 'pin' : 'eye-off');
+				}
 				leftContainer.createSpan({ text: file.basename, cls: 'wn-immersive-chapter-title' });
 				
 				const badgesContainer = leftContainer.createSpan({ cls: 'wn-immersive-chapter-badges' });
@@ -342,6 +419,10 @@ export class ImmersiveChapterListView extends ItemView {
 				const cache = this.app.metadataCache.getFileCache(file);
 				const frontmatter = cache?.frontmatter;
 				const loreArray = frontmatter?.lore as unknown;
+				this.renderedChapterMeta.set(file.path, {
+					isFilteredOut,
+					loreKey: this.serializeLoreKey(loreArray)
+				});
 				renderLoreBadges(badgesContainer, loreArray, bookPath, this.plugin, false, 3);
 				
 				const wordCount = this.plugin.cacheManager.getFileCache(file.path) || 0;
@@ -355,8 +436,8 @@ export class ImmersiveChapterListView extends ItemView {
 					this.renderedCountEls.set(file.path, countEl);
 				}
 
-				itemEl.addEventListener('click', (e) => {
-					e.preventDefault();
+				const canToggleOverride = isManuscript && typeof this.plugin.immersiveManuscriptManager?.toggleChapterManuscriptOverride === 'function';
+				const navigateToChapter = () => {
 					if (this.isManuscriptMode() && typeof this.plugin.immersiveModeManager?.navigateManuscriptChapter === 'function') {
 						void this.plugin.immersiveModeManager.navigateManuscriptChapter(file);
 						this.plugin.immersiveModeManager.onMobileDirectoryChapterSelected?.();
@@ -367,7 +448,85 @@ export class ImmersiveChapterListView extends ItemView {
 						void targetLeaf.openFile(file, { active: true });
 						this.plugin.immersiveModeManager?.onMobileDirectoryChapterSelected?.();
 					}
+				};
+
+				let longPressTriggered = false;
+
+				itemEl.addEventListener('click', (e) => {
+					e.preventDefault();
+					if (longPressTriggered) {
+						longPressTriggered = false;
+						return;
+					}
+					if (isFilteredOut) {
+						return;
+					}
+					if (canToggleOverride && !isMobileDir) {
+						const detail = (e as MouseEvent).detail;
+						if (typeof detail === 'number' && detail >= 2) {
+							this.cancelPendingClickTimer();
+							return;
+						}
+						const win = this.containerEl?.ownerDocument?.defaultView;
+						if (win && typeof win.setTimeout === 'function') {
+							this.cancelPendingClickTimer();
+							this.pendingClickWindow = win;
+							this.pendingClickTimer = win.setTimeout(() => {
+								this.pendingClickTimer = null;
+								this.pendingClickWindow = null;
+								if (!this.isClosed) {
+									navigateToChapter();
+								}
+							}, 220);
+							return;
+						}
+					}
+					navigateToChapter();
 				});
+
+				if (canToggleOverride && !isMobileDir) {
+					itemEl.addEventListener('dblclick', (e) => {
+						e.preventDefault();
+						e.stopPropagation();
+						this.cancelPendingClickTimer();
+						void this.handleToggleChapterOverride(file);
+					});
+				}
+
+				if (canToggleOverride && isMobileDir) {
+					let startX = 0;
+					let startY = 0;
+					const cancelLongPress = () => {
+						this.cancelLongPressTimer();
+					};
+					itemEl.addEventListener('pointerdown', (e) => {
+						if (typeof e.button === 'number' && e.button !== 0) return;
+						longPressTriggered = false;
+						startX = e.clientX ?? 0;
+						startY = e.clientY ?? 0;
+						this.cancelLongPressTimer();
+						const win = this.containerEl?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
+						if (!win || typeof win.setTimeout !== 'function') return;
+						this.longPressWindow = win;
+						this.longPressTimer = win.setTimeout(() => {
+							this.longPressTimer = null;
+							this.longPressWindow = null;
+							if (this.isClosed) return;
+							longPressTriggered = true;
+							void this.handleToggleChapterOverride(file);
+						}, 500);
+					});
+					itemEl.addEventListener('pointermove', (e) => {
+						if (this.longPressTimer === null) return;
+						const dx = (e.clientX ?? startX) - startX;
+						const dy = (e.clientY ?? startY) - startY;
+						if (dx * dx + dy * dy > 100) {
+							cancelLongPress();
+						}
+					});
+					itemEl.addEventListener('pointerup', cancelLongPress);
+					itemEl.addEventListener('pointercancel', cancelLongPress);
+				}
 
 				itemEl.addEventListener('contextmenu', (e) => {
 					e.preventDefault();
@@ -461,8 +620,97 @@ export class ImmersiveChapterListView extends ItemView {
 		this.isClosed = true;
 		this.refreshGeneration++;
 		this.cancelRetryTimer();
+		this.cancelDebouncedRefreshTimer();
 		this.cancelScrollRaf();
+		this.cancelInteractionTimers();
 		this.renderedCountEls.clear();
+		this.renderedChapterMeta.clear();
+	}
+
+	private scheduleDebouncedRefresh(delayMs = 180): void {
+		if (this.isClosed) return;
+		this.cancelDebouncedRefreshTimer();
+		const win = this.containerEl?.ownerDocument?.defaultView;
+		if (win && typeof win.setTimeout === 'function') {
+			this.debouncedRefreshWindow = win;
+			this.debouncedRefreshTimer = win.setTimeout(() => {
+				this.debouncedRefreshTimer = null;
+				this.debouncedRefreshWindow = null;
+				if (!this.isClosed) {
+					void this.refresh();
+				}
+			}, delayMs);
+			return;
+		}
+		void this.refresh();
+	}
+
+	private cancelDebouncedRefreshTimer(): void {
+		if (this.debouncedRefreshTimer !== null) {
+			const win = this.debouncedRefreshWindow ?? this.containerEl?.ownerDocument?.defaultView;
+			win?.clearTimeout?.(this.debouncedRefreshTimer);
+			this.debouncedRefreshTimer = null;
+			this.debouncedRefreshWindow = null;
+		}
+	}
+
+	private serializeLoreKey(lore: unknown): string {
+		if (Array.isArray(lore)) {
+			return lore
+				.map(item => (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') ? String(item) : '')
+				.join('\0');
+		}
+		if (typeof lore === 'string' || typeof lore === 'number' || typeof lore === 'boolean') {
+			return String(lore);
+		}
+		return '';
+	}
+
+	private cancelPendingClickTimer(): void {
+		if (this.pendingClickTimer !== null) {
+			const win = this.pendingClickWindow ?? this.containerEl?.ownerDocument?.defaultView;
+			win?.clearTimeout?.(this.pendingClickTimer);
+			this.pendingClickTimer = null;
+			this.pendingClickWindow = null;
+		}
+	}
+
+	private cancelLongPressTimer(): void {
+		if (this.longPressTimer !== null) {
+			const win = this.longPressWindow ?? this.containerEl?.ownerDocument?.defaultView;
+			win?.clearTimeout?.(this.longPressTimer);
+			this.longPressTimer = null;
+			this.longPressWindow = null;
+		}
+	}
+
+	private cancelInteractionTimers(): void {
+		this.cancelPendingClickTimer();
+		this.cancelLongPressTimer();
+	}
+
+	private async handleToggleChapterOverride(file: TFile): Promise<void> {
+		if (this.isClosed || !this.isManuscriptMode()) return;
+		const manager = this.plugin.immersiveManuscriptManager;
+		if (!manager?.toggleChapterManuscriptOverride) return;
+
+		const result = await manager.toggleChapterManuscriptOverride(file);
+		if (this.isClosed) return;
+
+		if (result.action === 'included') {
+			showPluginNotice(t('immersive.manuscript-override-included', { title: file.basename }));
+		} else if (result.action === 'excluded') {
+			showPluginNotice(t('immersive.manuscript-override-excluded', { title: file.basename }));
+		} else {
+			showPluginNotice(t('immersive.manuscript-override-cleared', { title: file.basename }));
+		}
+
+		this.plugin.immersiveModeManager?.handleManuscriptVisibleStatusesChanged?.();
+
+		if (result.action === 'included' && typeof this.plugin.immersiveModeManager?.navigateManuscriptChapter === 'function') {
+			await this.plugin.immersiveModeManager.navigateManuscriptChapter(file);
+			this.plugin.immersiveModeManager.onMobileDirectoryChapterSelected?.();
+		}
 	}
 
 	private isManuscriptMode(): boolean {
@@ -472,6 +720,15 @@ export class ImmersiveChapterListView extends ItemView {
 			return this.plugin.immersiveModeManager.isManuscriptModeActive();
 		}
 		return true;
+	}
+
+	private isVisibleManuscriptChapter(file: TFile, activeFilePath: string | null): boolean {
+		const manager = this.plugin.immersiveManuscriptManager;
+		if (!manager) return false;
+		if (typeof manager.isChapterVisibleInManuscript === 'function') {
+			return manager.isChapterVisibleInManuscript(file, activeFilePath);
+		}
+		return manager.isEligibleManuscriptChapter(file);
 	}
 
 	private folderHasEligibleChapters(folder: TFolder): boolean {

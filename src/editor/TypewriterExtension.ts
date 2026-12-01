@@ -70,6 +70,8 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		private frozenScrollTop: number | null = null;
 		private pendingPositioningRefresh = false;
 		private positioningKey = '';
+		private wasActive = false;
+		private lastHasFocus = false;
 		private view: EditorView;
 		private ownerDocument: Document;
 		private ownerWindow: Window;
@@ -82,6 +84,8 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			this.ownerDocument = view.scrollDOM.ownerDocument;
 			this.ownerWindow = this.ownerDocument.defaultView ?? window;
 			this.syncDomState();
+			this.wasActive = this.isTypewriterActive();
+			this.lastHasFocus = Boolean(view.hasFocus);
 			this.decorations = this.buildDecorations(view);
 
 			this.syncScrollListeners();
@@ -729,16 +733,36 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				this.cancelPendingCenter();
 				this.releaseViewportFreeze();
 			}
-			const { spacerChanged, positioningChanged } = this.syncDomState();
-			this.decorations = this.buildDecorations(update.view);
-			// 仅在当前模式下打字机功能开启时生效
+			// 仅在当前模式下打字机功能开启时生效；已清理完毕的关闭态直接早退
 			if (!this.isTypewriterActive()) {
+				if (!this.wasActive && this.decorations === Decoration.none) {
+					return;
+				}
+				const { positioningChanged } = this.syncDomState();
+				this.wasActive = false;
+				this.decorations = Decoration.none;
 				if (positioningChanged && !hasPreserveEffect) this.preserveViewportUntilInput = false;
 				this.hasInitialCentered = false;
 				this.pendingPositioningRefresh = false;
 				this.cancelPendingCenter();
 				this.releaseViewportFreeze();
 				return;
+			}
+			const wasPreviouslyActive = this.wasActive;
+			const { spacerChanged, positioningChanged } = this.syncDomState();
+			this.wasActive = true;
+			const hasFocus = Boolean(update.view.hasFocus);
+			const focusChanged = Boolean(update.focusChanged) || hasFocus !== this.lastHasFocus;
+			this.lastHasFocus = hasFocus;
+			if (
+				!wasPreviouslyActive ||
+				positioningChanged ||
+				update.docChanged ||
+				update.viewportChanged ||
+				update.selectionSet ||
+				focusChanged
+			) {
+				this.decorations = this.buildDecorations(update.view);
 			}
 			if (this.preserveViewportUntilInput) {
 				this.pendingPositioningRefresh = false;

@@ -23,16 +23,14 @@ class WordCountMarker extends GutterMarker {
 		this.count = count;
 	}
 
-	toDOM() {
-		const wrapper = createDiv();
-		wrapper.className = 'webnovel-word-count-marker-wrapper';
-		wrapper.appendChild(activeDocument.createTextNode('​'));
-
-		const span = createSpan();
-		span.className = 'webnovel-word-count-marker';
-		span.textContent = this.count + t('gutter.word-count');
-
-		wrapper.appendChild(span);
+	toDOM(view: EditorView) {
+		const doc = view?.dom?.ownerDocument ?? activeDocument;
+		const wrapper = doc.createDiv({ cls: 'webnovel-word-count-marker-wrapper' });
+		wrapper.appendChild(doc.createTextNode('\u200B'));
+		wrapper.createSpan({
+			cls: 'webnovel-word-count-marker',
+			text: this.count + t('gutter.word-count'),
+		});
 		return wrapper;
 	}
 
@@ -110,32 +108,48 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 
 	const wordCountWorkspacePlugin = ViewPlugin.fromClass(class {
 		private debounceTimer: number | null = null;
+		private ownerWindow: Window | null;
+		private lastFilePath: string | null = null;
 
 		constructor(view: EditorView) {
+			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
+			this.lastFilePath = getFileFromView(view)?.path ?? null;
 			this.updateClass(view);
 		}
 
+		private clearDebounce(): void {
+			if (this.debounceTimer !== null) {
+				this.ownerWindow?.clearTimeout(this.debounceTimer);
+				this.debounceTimer = null;
+			}
+		}
+
 		update(update: ViewUpdate) {
-			this.updateClass(update.view);
+			const hasForceEffect = update.transactions.some(tr =>
+				tr.effects.some(e => e.is(forceWordCountGutterUpdate))
+			);
+			const currentFilePath = getFileFromView(update.view)?.path ?? null;
+			const fileChanged = currentFilePath !== this.lastFilePath;
+			if (update.docChanged || update.viewportChanged || update.focusChanged || fileChanged || hasForceEffect) {
+				this.lastFilePath = currentFilePath;
+				this.updateClass(update.view);
+			}
 
 			if (update.docChanged) {
-				if (this.debounceTimer !== null) {
-					window.clearTimeout(this.debounceTimer);
+				this.clearDebounce();
+				if (this.ownerWindow) {
+					this.debounceTimer = this.ownerWindow.setTimeout(() => {
+						this.debounceTimer = null;
+						update.view.dispatch({
+							effects: forceWordCountGutterUpdate.of(null)
+						});
+					}, 150);
 				}
-				this.debounceTimer = window.setTimeout(() => {
-					this.debounceTimer = null;
-					update.view.dispatch({
-						effects: forceWordCountGutterUpdate.of(null)
-					});
-				}, 150);
 			}
 		}
 
 		destroy() {
-			if (this.debounceTimer !== null) {
-				window.clearTimeout(this.debounceTimer);
-				this.debounceTimer = null;
-			}
+			this.clearDebounce();
 		}
 
 		updateClass(view: EditorView) {

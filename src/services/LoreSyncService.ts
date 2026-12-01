@@ -235,21 +235,29 @@ export class LoreSyncService {
 		await this.updateFrontmatterLore(file, newLoreList);
 	}
 
+	private isSameLoreList(existingLore: unknown, newLore: string[]): boolean {
+		if (Array.isArray(existingLore) && existingLore.length === newLore.length) {
+			const existingSet = new Set(existingLore);
+			return newLore.every(item => existingSet.has(item));
+		}
+		return !existingLore && newLore.length === 0;
+	}
+
 	private async updateFrontmatterLore(file: TFile, newLore: string[]): Promise<void> {
 		if (this._destroyed) return;
+
+		const fileCache = this.plugin.app.metadataCache?.getFileCache?.(file);
+		if (fileCache !== undefined && fileCache !== null) {
+			if (this.isSameLoreList(fileCache.frontmatter?.lore, newLore)) {
+				return;
+			}
+		}
+
 		try {
-			let isSame = false;
 			await this.plugin.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
 				const existingLore = fm['lore'];
-				
-				if (Array.isArray(existingLore) && existingLore.length === newLore.length) {
-					const existingSet = new Set(existingLore);
-					isSame = newLore.every(item => existingSet.has(item));
-				} else if (!existingLore && newLore.length === 0) {
-					isSame = true;
-				}
+				if (this.isSameLoreList(existingLore, newLore)) return;
 
-				if (isSame) return;
 				if (newLore.length === 0) {
 					delete fm['lore'];
 				} else {

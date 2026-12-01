@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TFile, TFolder, type App } from 'obsidian';
 import {
 	ImmersiveManuscriptManager,
+	sanitizeManuscriptChapterOverrides,
 	sanitizeManuscriptPosition,
+	sanitizeManuscriptVisibleStatuses,
 	sanitizeWorkManuscriptPositions,
+	toggleManuscriptVisibleStatus,
 	type ImmersiveManuscriptManagerPlugin
 } from '../src/services/ImmersiveManuscriptManager';
 import { DEFAULT_SETTINGS } from '../src/constants';
@@ -358,5 +361,158 @@ describe('ImmersiveManuscriptManager', () => {
 		await manager.destroy();
 		expect(saveSettingsSpy).toHaveBeenCalled();
 		expect(mockPlugin.settings.immersive.lastManuscriptPosition?.filePath).toBe(betaC1.path);
+	});
+
+	it('sanitizes and toggles manuscript visible chapter statuses with at-least-one guard', () => {
+		expect(sanitizeManuscriptVisibleStatuses(undefined)).toEqual([
+			'unwritten',
+			'outline',
+			'draft',
+			'revising',
+			'final'
+		]);
+		expect(sanitizeManuscriptVisibleStatuses([])).toEqual([
+			'unwritten',
+			'outline',
+			'draft',
+			'revising',
+			'final'
+		]);
+		expect(sanitizeManuscriptVisibleStatuses(['已完稿', 'draft', 'draft', 'unknown'])).toEqual([
+			'draft',
+			'final'
+		]);
+
+		const unchecked = toggleManuscriptVisibleStatus(['draft', 'final'], 'final', false);
+		expect(unchecked).toEqual({
+			next: ['draft'],
+			changed: true,
+			blockedByMinOne: false
+		});
+
+		const blocked = toggleManuscriptVisibleStatus(['draft'], 'draft', false);
+		expect(blocked).toEqual({
+			next: ['draft'],
+			changed: false,
+			blockedByMinOne: true
+		});
+
+		const rechecked = toggleManuscriptVisibleStatus(['draft'], 'outline', true);
+		expect(rechecked).toEqual({
+			next: ['outline', 'draft'],
+			changed: true,
+			blockedByMinOne: false
+		});
+	});
+
+	it('filters visible manuscript chapters by frontmatter status while preserving active chapter and custom statuses', () => {
+		const statusByPath = new Map<string, string | undefined>();
+		Object.assign(mockApp, {
+			metadataCache: {
+				getFileCache: vi.fn((file: TFile) => {
+					const status = statusByPath.get(file.path);
+					return status === undefined ? null : { frontmatter: { status } };
+				})
+			}
+		});
+
+		const ch1 = createFile('Novels/BookAlpha/第1章.md');
+		const ch2 = createFile('Novels/BookAlpha/第2章.md');
+		const ch3 = createFile('Novels/BookAlpha/第3章.md');
+		const ch4 = createFile('Novels/BookAlpha/第4章.md');
+		createFile('Novels/BookAlpha/作品信息.md');
+
+		// ch1: missing status -> treated as unwritten
+		statusByPath.set(ch2.path, '草稿');
+		statusByPath.set(ch3.path, '已完稿');
+		statusByPath.set(ch4.path, 'custom-tag');
+
+		mockPlugin.settings.immersive.manuscriptVisibleStatuses = ['draft', 'revising'];
+		const manager = new ImmersiveManuscriptManager(mockApp, mockPlugin);
+
+		// Without active chapter override, only draft + custom-tag are visible
+		expect(manager.getVisibleBookChaptersForFile(ch2).map(f => f.path)).toEqual([
+			ch2.path,
+			ch4.path
+		]);
+
+		// Active chapter with hidden status (final) is preserved while active
+		expect(manager.getVisibleBookChaptersForFile(ch3, ch3.path).map(f => f.path)).toEqual([
+			ch2.path,
+			ch3.path,
+			ch4.path
+		]);
+
+		// Full canonical list remains unfiltered for non-manuscript callers
+		expect(manager.getBookChaptersForFile(ch2).map(f => f.path)).toEqual([
+			ch1.path,
+			ch2.path,
+			ch3.path,
+			ch4.path
+		]);
+
+		// Cold fallback prefers first visible chapter (ch2) over hidden ch1
+		const outline = createFile('Novels/BookAlpha/大纲.md');
+		expect(manager.resolveEntryTarget(outline)?.file.path).toBe(ch2.path);
+
+		manager.destroy();
+	});
+
+	it('persists per-chapter overrides with higher priority than status filter and syncs them on rename and delete', async () => {
+		const statusByPath = new Map<string, string | undefined>();
+		Object.assign(mockApp, {
+			metadataCache: {
+				getFileCache: vi.fn((file: TFile) => {
+					const status = statusByPath.get(file.path);
+					return status === undefined ? null : { frontmatter: { status } };
+				})
+			}
+		});
+
+		const chDraft = createFile('Novels/BookAlpha/第1章.md');
+		const chFinal = createFile('Novels/BookAlpha/第2章.md');
+		statusByPath.set(chDraft.path, 'draft');
+		statusByPath.set(chFinal.path, 'final');
+
+		mockPlugin.settings.immersive.manuscriptVisibleStatuses = ['draft'];
+		expect(sanitizeManuscriptChapterOverrides({
+			'Novels/BookAlpha/第2章.md': 'include',
+			'../escape.md': 'include',
+			'Novels/BookAlpha/第1章.md': 'invalid'
+		})).toEqual({ 'Novels/BookAlpha/第2章.md': 'include' });
+
+		const manager = new ImmersiveManuscriptManager(mockApp, mockPlugin);
+
+		// Hidden-by-status chapter -> toggle -> persistently included
+		const includeRes = await manager.toggleChapterManuscriptOverride(chFinal);
+		expect(includeRes).toEqual({ action: 'included', override: 'include', visible: true });
+		expect(manager.isChapterVisibleInManuscript(chFinal)).toBe(true);
+
+		// Visible-by-status chapter -> toggle -> persistently excluded
+		const excludeRes = await manager.toggleChapterManuscriptOverride(chDraft);
+		expect(excludeRes).toEqual({ action: 'excluded', override: 'exclude', visible: false });
+		expect(manager.isChapterVisibleInManuscript(chDraft)).toBe(false);
+		expect(manager.getVisibleBookChaptersForFile(chFinal).map(f => f.path)).toEqual([chFinal.path]);
+
+		// Rename folder remaps override keys; delete removes them
+		await manager.handleRename({ path: 'Novels/BookAlphaRenamed', name: 'BookAlphaRenamed' } as unknown as TFolder, 'Novels/BookAlpha');
+		expect(mockPlugin.settings.immersive.manuscriptChapterOverrides).toEqual({
+			'Novels/BookAlphaRenamed/第2章.md': 'include',
+			'Novels/BookAlphaRenamed/第1章.md': 'exclude'
+		});
+
+		await manager.handleDelete({ path: 'Novels/BookAlphaRenamed/第1章.md', name: '第1章.md' } as unknown as TFile);
+		expect(mockPlugin.settings.immersive.manuscriptChapterOverrides).toEqual({
+			'Novels/BookAlphaRenamed/第2章.md': 'include'
+		});
+
+		// Toggling an already-overridden chapter clears its override back to status-based filtering
+		const renamedFinal = createFile('Novels/BookAlphaRenamed/第2章.md');
+		statusByPath.set(renamedFinal.path, 'final');
+		const clearRes = await manager.toggleChapterManuscriptOverride(renamedFinal);
+		expect(clearRes).toEqual({ action: 'cleared', override: undefined, visible: false });
+		expect(mockPlugin.settings.immersive.manuscriptChapterOverrides).toEqual({});
+
+		await manager.destroy();
 	});
 });

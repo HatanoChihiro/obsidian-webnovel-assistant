@@ -386,4 +386,27 @@ describe('StatisticsManager', () => {
             expect(refViewSamePath.getViewData).not.toHaveBeenCalled();
         });
     });
+
+    describe('withKnownChapterWords synchronous reuse', () => {
+        it('reuses known chapter words inside scope without calling getViewData or calculateAccurateWords, and resets immediately after', () => {
+            const chapterFile = new TFile('Chapter1.md', 'Novel/Chapter1.md');
+            chapterFile.basename = 'Chapter1';
+            const getViewData = vi.fn().mockReturnValue('1234567890');
+            const activeView = { file: chapterFile, getViewData };
+            mockPlugin.app.workspace.getActiveViewOfType.mockReturnValue(activeView);
+            mockPlugin.calculateAccurateWords = vi.fn((text: string) => text.length);
+
+            const manager = new StatisticsManager(mockPlugin);
+            const insideStats = manager.withKnownChapterWords(chapterFile.path, 42, () => manager.getCoreStats());
+            expect(insideStats.todayWords).toBe(42);
+            expect(getViewData).not.toHaveBeenCalled();
+            expect(mockPlugin.calculateAccurateWords).not.toHaveBeenCalled();
+
+            // After scope exits, external calls compute fresh live count
+            const outsideStats = manager.getCoreStats();
+            expect(outsideStats.todayWords).toBe(10);
+            expect(getViewData).toHaveBeenCalledTimes(1);
+            expect(mockPlugin.calculateAccurateWords).toHaveBeenCalledTimes(1);
+        });
+    });
 });

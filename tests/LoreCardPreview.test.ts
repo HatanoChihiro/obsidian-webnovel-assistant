@@ -1305,7 +1305,10 @@ describe('LoreCardPreview', () => {
 				'正文/第一章.md': ['女主角×2', '宗门×1'],
 				'正文/第二章.md': ['男主角×3', '宗门×2']
 			};
-			const chapterFiles = Object.keys(chapterLore).map(path => ({ path, basename: path.replace(/^.*\//, '').replace(/\.md$/, '') }));
+			const chapterFiles = Object.keys(chapterLore).map(path => {
+				const name = path.replace(/^.*\//, '');
+				return { path, name, basename: name.replace(/\.md$/, '') };
+			});
 			for (const chapter of chapterFiles) {
 				cacheByPath.set(chapter.path, { frontmatter: { lore: chapterLore[chapter.path] } });
 			}
@@ -1431,6 +1434,236 @@ describe('LoreCardPreview', () => {
 			const rows = fixture.container.querySelectorAll('.wn-lore-board-group');
 			expect(rows).toHaveLength(3);
 			expect(rows.every(row => row.hidden === false)).toBe(true);
+		});
+	});
+
+	describe('LoreBoardRenderer 表格模式章节顺序', () => {
+		it('按实际章节顺序而非单章出现次数排列章节卡片，并保持分卷顺序', async () => {
+			const dom = createMockDom();
+			setupMockOwnerWindow(dom);
+			const container = dom.body.createDiv('board-container');
+
+			const loreFile = { path: '小说/设定/人物.md', basename: '人物', parent: null };
+			const cacheByPath = new Map<string, unknown>([
+				[loreFile.path, { headings: [{ level: 2, heading: '主角' }, { level: 2, heading: '配角' }] }]
+			]);
+
+			const chapterSpecs = [
+				{ path: '小说/第二卷/第1章 远行.md', basename: '第1章 远行', lore: ['主角×9'] },
+				{ path: '小说/第一卷/第10章 终局.md', basename: '第10章 终局', lore: ['主角×7', '配角×1'] },
+				{ path: '小说/第一卷/第2章 交锋.md', basename: '第2章 交锋', lore: ['主角×1', '配角×4'] },
+				{ path: '小说/序章.md', basename: '序章', lore: ['主角×2'] },
+				{ path: '小说/第一卷/第1章 启程.md', basename: '第1章 启程', lore: ['主角×3', '配角×2'] }
+			];
+			const chapterFiles = chapterSpecs.map(spec => {
+				cacheByPath.set(spec.path, { frontmatter: { lore: spec.lore } });
+				return { path: spec.path, name: `${spec.basename}.md`, basename: spec.basename };
+			});
+
+			const entryByName = new Map([
+				['主角', { heading: '主角', file: loreFile }],
+				['配角', { heading: '配角', file: loreFile }]
+			]);
+			const plugin = {
+				characterManager: {
+					ensureInitialized: vi.fn(async () => undefined),
+					getCharactersForBook: vi.fn(() => ['主角', '配角']),
+					getCharacterFile: vi.fn((_book: string, name: string) => entryByName.get(name) ?? null),
+					findLoreFolder: vi.fn(() => null),
+					getBookPathForFile: vi.fn(() => '小说'),
+					getEffectiveLoreFiles: vi.fn(() => [loreFile]),
+					getLoreEntriesInFileOrder: vi.fn(() => Array.from(entryByName.values())),
+					moveLoreItem: vi.fn(),
+					rebuildCache: vi.fn(),
+					getLoreContent: vi.fn(),
+					updateLoreContent: vi.fn()
+				},
+				relationGraphManager: { buildGraphData: vi.fn(async () => ({ edges: [] })) },
+				settings: {
+					loreBoardLayout: 'table' as const,
+					loreBoardActiveFile: '',
+					lorePopoverCollapse: false,
+					loreCardPreviewEnabled: false,
+					loreCardHoverPreview: false,
+					loreCardPreviewPersistent: false,
+					loreCardPreviewMaxCount: 3,
+					enableSmartChapterSort: true,
+					customSortOrder: {}
+				}
+			};
+			const app = {
+				metadataCache: {
+					getFileCache: vi.fn((file: { path: string }) => cacheByPath.get(file.path) ?? null)
+				}
+			};
+
+			const ownerComponent = new Component();
+			ownerComponent.load();
+			createdOwners.push(ownerComponent);
+
+			await LoreBoardRenderer.render({
+				ownerComponent: ownerComponent as unknown as import('obsidian').Component,
+				app: app as unknown as import('obsidian').App,
+				plugin: plugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+				container: container as unknown as HTMLElement,
+				files: chapterFiles as unknown as import('obsidian').TFile[],
+				currentBookPath: '小说'
+			});
+
+			const rows = container.querySelectorAll('.wn-lore-board-group');
+			expect(rows).toHaveLength(2);
+
+			// 设定行本身仍按全书总出现次数降序：主角(22) > 配角(7)
+			expect(rows.map(row => row.querySelector('.wn-lore-board-group-title')?.textContent)).toEqual(['主角', '配角']);
+
+			const mainCards = rows[0].querySelectorAll('.wn-lore-board-mini-card');
+			expect(mainCards.map(card => card.querySelector('.wn-lore-board-mini-card-title')?.textContent)).toEqual([
+				'序章',
+				'第1章 启程',
+				'第2章 交锋',
+				'第10章 终局',
+				'第1章 远行'
+			]);
+			expect(mainCards.map(card => card.querySelector('.wn-lore-board-mini-card-count')?.textContent)).toEqual([
+				'×2',
+				'×3',
+				'×1',
+				'×7',
+				'×9'
+			]);
+
+			const sideCards = rows[1].querySelectorAll('.wn-lore-board-mini-card');
+			expect(sideCards.map(card => card.querySelector('.wn-lore-board-mini-card-title')?.textContent)).toEqual([
+				'第1章 启程',
+				'第2章 交锋',
+				'第10章 终局'
+			]);
+			expect(sideCards.map(card => card.querySelector('.wn-lore-board-mini-card-count')?.textContent)).toEqual([
+				'×2',
+				'×4',
+				'×1'
+			]);
+
+			// 高亮状态：初登场与最高频章节
+			expect(mainCards.map(card => card.hasClass('is-first-appearance'))).toEqual([true, false, false, false, false]);
+			expect(mainCards.map(card => card.hasClass('is-peak-appearance'))).toEqual([false, false, false, false, true]);
+			expect(mainCards[0].querySelectorAll('.wn-lore-board-mini-card-marker').some(el => el.hasClass('is-first'))).toBe(true);
+			expect(mainCards[4].querySelectorAll('.wn-lore-board-mini-card-marker').some(el => el.hasClass('is-peak'))).toBe(true);
+			expect(sideCards.map(card => card.hasClass('is-first-appearance'))).toEqual([true, false, false]);
+			expect(sideCards.map(card => card.hasClass('is-peak-appearance'))).toEqual([false, true, false]);
+		});
+
+		it('初登场与最高频高亮正确处理单章、次数全相等与并列最高频，且不叠加 HTML title', async () => {
+			const { setTooltip } = await import('obsidian');
+			vi.mocked(setTooltip).mockClear();
+
+			const dom = createMockDom();
+			setupMockOwnerWindow(dom);
+			const container = dom.body.createDiv('board-container');
+
+			const loreFile = { path: '小说/设定/人物.md', basename: '人物', parent: null };
+			const cacheByPath = new Map<string, unknown>([
+				[loreFile.path, { headings: [
+					{ level: 2, heading: '并列最高' },
+					{ level: 2, heading: '次数相同' },
+					{ level: 2, heading: '单章人物' }
+				] }]
+			]);
+
+			const chapterSpecs = [
+				{ path: '小说/第1章.md', basename: '第1章', lore: ['并列最高×5', '次数相同×1', '单章人物×2'] },
+				{ path: '小说/第2章.md', basename: '第2章', lore: ['并列最高×2', '次数相同×1'] },
+				{ path: '小说/第3章.md', basename: '第3章', lore: ['并列最高×5', '次数相同×1'] }
+			];
+			const chapterFiles = chapterSpecs.map(spec => {
+				cacheByPath.set(spec.path, { frontmatter: { lore: spec.lore } });
+				return { path: spec.path, name: `${spec.basename}.md`, basename: spec.basename };
+			});
+
+			const entryByName = new Map([
+				['并列最高', { heading: '并列最高', file: loreFile }],
+				['次数相同', { heading: '次数相同', file: loreFile }],
+				['单章人物', { heading: '单章人物', file: loreFile }]
+			]);
+			const plugin = {
+				characterManager: {
+					ensureInitialized: vi.fn(async () => undefined),
+					getCharactersForBook: vi.fn(() => ['并列最高', '次数相同', '单章人物']),
+					getCharacterFile: vi.fn((_book: string, name: string) => entryByName.get(name) ?? null),
+					findLoreFolder: vi.fn(() => null),
+					getBookPathForFile: vi.fn(() => '小说'),
+					getEffectiveLoreFiles: vi.fn(() => [loreFile]),
+					getLoreEntriesInFileOrder: vi.fn(() => Array.from(entryByName.values())),
+					moveLoreItem: vi.fn(),
+					rebuildCache: vi.fn(),
+					getLoreContent: vi.fn(),
+					updateLoreContent: vi.fn()
+				},
+				relationGraphManager: { buildGraphData: vi.fn(async () => ({ edges: [] })) },
+				settings: {
+					loreBoardLayout: 'table' as const,
+					loreBoardActiveFile: '',
+					lorePopoverCollapse: false,
+					loreCardPreviewEnabled: false,
+					loreCardHoverPreview: false,
+					loreCardPreviewPersistent: false,
+					loreCardPreviewMaxCount: 3,
+					enableSmartChapterSort: true,
+					customSortOrder: {}
+				}
+			};
+			const app = {
+				metadataCache: {
+					getFileCache: vi.fn((file: { path: string }) => cacheByPath.get(file.path) ?? null)
+				}
+			};
+
+			const ownerComponent = new Component();
+			ownerComponent.load();
+			createdOwners.push(ownerComponent);
+
+			await LoreBoardRenderer.render({
+				ownerComponent: ownerComponent as unknown as import('obsidian').Component,
+				app: app as unknown as import('obsidian').App,
+				plugin: plugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+				container: container as unknown as HTMLElement,
+				files: chapterFiles as unknown as import('obsidian').TFile[],
+				currentBookPath: '小说'
+			});
+
+			const rows = container.querySelectorAll('.wn-lore-board-group');
+			expect(rows.map(row => row.querySelector('.wn-lore-board-group-title')?.textContent)).toEqual([
+				'并列最高',
+				'次数相同',
+				'单章人物'
+			]);
+
+			// 并列最高：第1章同时命中初登场与最高频，第3章命中最高频
+			const tieCards = rows[0].querySelectorAll('.wn-lore-board-mini-card');
+			expect(tieCards.map(c => c.hasClass('is-first-appearance'))).toEqual([true, false, false]);
+			expect(tieCards.map(c => c.hasClass('is-peak-appearance'))).toEqual([true, false, true]);
+			const tieFirstMarkers = tieCards[0].querySelectorAll('.wn-lore-board-mini-card-marker');
+			expect(tieFirstMarkers.some(el => el.hasClass('is-first'))).toBe(true);
+			expect(tieFirstMarkers.some(el => el.hasClass('is-peak'))).toBe(true);
+
+			// 次数全相同：仅标初登场，不标最高频
+			const equalCards = rows[1].querySelectorAll('.wn-lore-board-mini-card');
+			expect(equalCards.map(c => c.hasClass('is-first-appearance'))).toEqual([true, false, false]);
+			expect(equalCards.map(c => c.hasClass('is-peak-appearance'))).toEqual([false, false, false]);
+
+			// 单章人物：仅标初登场，不标最高频
+			const singleCards = rows[2].querySelectorAll('.wn-lore-board-mini-card');
+			expect(singleCards.map(c => c.hasClass('is-first-appearance'))).toEqual([true]);
+			expect(singleCards.map(c => c.hasClass('is-peak-appearance'))).toEqual([false]);
+
+			// 仅使用原生 setTooltip，不叠加 HTML title
+			for (const card of container.querySelectorAll('.wn-lore-board-mini-card')) {
+				expect(card.getAttribute('title')).toBeFalsy();
+			}
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(tieCards[0], 'corkboard.lore-first-and-peak-appearance');
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(tieCards[2], 'corkboard.lore-peak-appearance');
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(equalCards[0], 'corkboard.lore-first-appearance');
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(singleCards[0], 'corkboard.lore-first-appearance');
 		});
 	});
 });

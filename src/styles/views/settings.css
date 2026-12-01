@@ -351,3 +351,37 @@
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 }
+
+.setting-item.wn-manuscript-status-subsetting {
+	padding-left: 16px;
+	border-left: 2px solid var(--background-modifier-border);
+	margin-left: 4px;
+}
+
+.setting-item.wn-manuscript-status-subsetting.is-hidden {
+	display: none;
+}
+
+.wn-manuscript-status-checkboxes {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px 12px;
+	font-family: var(--font-interface);
+}
+
+.wn-manuscript-status-option {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+}
+
+.wn-manuscript-status-checkbox {
+	margin: 0;
+	cursor: pointer;
+}

@@ -140,6 +140,7 @@ export class HomepageManager {
 					Logger.error('[HomepageManager] 刷新系列从属失败:', e);
 				});
 			} else if (file instanceof TFolder) {
+				if (!this.isFolderInWorkspaceScope(file.path)) return;
 				this.invalidateMetadataCache();
 				this.refreshSeriesMembership().catch((e) => {
 					Logger.error('[HomepageManager] 刷新系列从属失败:', e);
@@ -163,12 +164,28 @@ export class HomepageManager {
 					});
 				}
 			} else if (file instanceof TFolder) {
+				if (!this.isFolderInWorkspaceScope(file.path) && !this.isFolderInWorkspaceScope(oldPath)) return;
 				this.invalidateMetadataCache();
 				this.refreshSeriesMembership().catch((e) => {
 					Logger.error('[HomepageManager] 刷新系列从属失败:', e);
 				});
 			}
 		}));
+	}
+
+	private isFolderInWorkspaceScope(folderPath: string): boolean {
+		const workspaceFolders = this.plugin.settings?.workspaceFolders;
+		if (!workspaceFolders || workspaceFolders.length === 0) {
+			return true;
+		}
+		const normalized = folderPath.replace(/^\/+|\/+$/g, '');
+		return workspaceFolders.some(ws => {
+			const normWs = ws.replace(/^\/+|\/+$/g, '');
+			if (!normWs) return true;
+			return normalized === normWs
+				|| normalized.startsWith(`${normWs}/`)
+				|| normWs.startsWith(`${normalized}/`);
+		});
 	}
 
 	private isNovelInfoPath(path: string): boolean {
@@ -240,13 +257,23 @@ export class HomepageManager {
 		return this.plugin.settings.novelInfo?.fileName || getDefaultFileName('novelInfoFileName');
 	}
 
+	private async syncHomepageFileContent(file: TFile): Promise<void> {
+		const newContent = this.generateHomepageContent();
+		if (typeof this.app.vault.cachedRead === 'function') {
+			const currentContent = await this.app.vault.cachedRead(file);
+			if (currentContent === newContent) {
+				return;
+			}
+		}
+		await this.app.vault.process(file, (oldContent) => {
+			return oldContent !== newContent ? newContent : oldContent;
+		});
+	}
+
 	async ensureHomepageExists(): Promise<TFile> {
 		const existing = this.getHomepageFile();
 		if (existing) {
-			const newContent = this.generateHomepageContent();
-			await this.app.vault.process(existing, (oldContent) => {
-				return oldContent !== newContent ? newContent : oldContent;
-			});
+			await this.syncHomepageFileContent(existing);
 			return existing;
 		}
 
@@ -262,12 +289,9 @@ export class HomepageManager {
 		} catch (e) {
 			const existing = this.getHomepageFile();
 			if (existing) {
-			const newContent = this.generateHomepageContent();
-			await this.app.vault.process(existing, (oldContent) => {
-				return oldContent !== newContent ? newContent : oldContent;
-			});
-			return existing;
-		}
+				await this.syncHomepageFileContent(existing);
+				return existing;
+			}
 			throw e;
 		}
 	}
@@ -275,7 +299,7 @@ export class HomepageManager {
 	async refreshHomepage(): Promise<void> {
 		const file = this.getHomepageFile();
 		if (!file) return;
-		await this.app.vault.process(file, () => this.generateHomepageContent());
+		await this.syncHomepageFileContent(file);
 	}
 
 	generateHomepageContent(): string {

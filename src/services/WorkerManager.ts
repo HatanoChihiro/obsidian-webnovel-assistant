@@ -43,7 +43,7 @@ export class WorkerManager {
 	}
 
 	/**
-	 * 初始化并启动 Worker
+	 * 初始化监听与作用域状态（Web Worker 延迟到首次计时启动时按需创建）
 	 */
 	public setup(): void {
 		if (this.restartAttempts >= this.MAX_RESTARTS) {
@@ -66,6 +66,20 @@ export class WorkerManager {
 			this.isCurrentDocumentInWorkspace = this.plugin.cacheManager.isFileInWorkspace(this.currentScopeFile);
 		} else {
 			this.isCurrentDocumentInWorkspace = false;
+		}
+	}
+
+	/**
+	 * 按需创建 Web Worker（仅在真正启动计时时拉起独立线程）
+	 */
+	private ensureWorker(): Worker | null {
+		if (this.worker) {
+			return this.worker;
+		}
+		if (this.restartAttempts >= this.MAX_RESTARTS) {
+			showPluginNotice(t('notice.worker-max-restarts'), 8000);
+			Logger.error('[WorkerManager] Worker 达到最大重启次数，已停止尝试');
+			return null;
 		}
 
 		const workerCode = `
@@ -106,6 +120,8 @@ export class WorkerManager {
 				this.restartResetTimer = null;
 			}, 60000);
 		}
+
+		return this.worker;
 	}
 
 	/**
@@ -116,6 +132,8 @@ export class WorkerManager {
 			this.backgroundStartTime = null;
 			this.lastTickDate = window.moment().format('YYYY-MM-DD');
 			this.reevaluateScope();
+			this.ensureWorker()?.postMessage(msg);
+			return;
 		}
 		this.worker?.postMessage(msg);
 	}
@@ -298,9 +316,12 @@ export class WorkerManager {
 		this.restartTimer = window.setTimeout(() => {
 			this.setup();
 
-			if (wasTracking && this.worker) {
-				this.worker.postMessage('start');
-				this.plugin.lastTickTime = Date.now();
+			if (wasTracking) {
+				const restartedWorker = this.ensureWorker();
+				if (restartedWorker) {
+					restartedWorker.postMessage('start');
+					this.plugin.lastTickTime = Date.now();
+				}
 			}
 			
 			if (this.restartAttempts < this.MAX_RESTARTS) {
@@ -353,13 +374,6 @@ export class WorkerManager {
 
 		const now = Date.now();
 		this.accumulateElapsedTime(now);
-		
-		// 调度保存
-		this.plugin.adaptiveDebounceManager.debounceFixed('save-history-worker', () => {
-			this.plugin.historyManager.saveHistory().catch(err => {
-				Logger.error('[WorkerManager] 保存历史数据失败:', err);
-			});
-		}, 60000);
 		
 		this.plugin.mobileFloatingStats?.updateTimerUI();
 		this.plugin.immersiveModeManager?.refreshMobileTopBarTimer?.();

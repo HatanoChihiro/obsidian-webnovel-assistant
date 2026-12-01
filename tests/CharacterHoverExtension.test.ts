@@ -572,4 +572,88 @@ describe('character highlight cache', () => {
 		instanceA.destroy();
 		instanceB.destroy();
 	});
+
+	it('early-exits CharacterHoverExtension.update without reading editorInfoField when lore popover is disabled', () => {
+		const fieldSpy = vi.fn(() => ({ file: { path: 'Book/chapter.md' } as TFile }));
+		const plugin = {
+			app: {} as App,
+			characterManager: {
+				cacheVersion: 1,
+				getBookPathForFile: vi.fn(() => 'Book'),
+				getCharactersForBook: vi.fn(() => ['Alice']),
+				getCharacterFile: vi.fn()
+			},
+			settings: {
+				enableLorePopover: false,
+				enableMobileLorePopover: false,
+				lorePopoverCollapse: false
+			}
+		} as unknown as CharacterHoverPlugin;
+		const extension = buildCharacterHoverExtension({ workspace: {} } as App, plugin) as unknown as {
+			create(view: EditorView): { decorations: DecorationSet; update(update: ViewUpdate): void };
+		};
+		const view = {
+			state: { doc: EditorState.create({ doc: 'Alice walked' }).doc, field: fieldSpy },
+			visibleRanges: [{ from: 0, to: 12 }]
+		} as unknown as EditorView;
+		const instance = extension.create(view);
+		fieldSpy.mockClear();
+
+		instance.update({ view, docChanged: true, viewportChanged: false } as unknown as ViewUpdate);
+		expect(fieldSpy).not.toHaveBeenCalled();
+		expect(instance.decorations.size).toBe(0);
+	});
+
+	it('debounces ProofreadingExtension docChanged scans and ignores late onRefresh after destroy', () => {
+		vi.useFakeTimers();
+		try {
+			const file = { path: 'Book/chapter.md' } as TFile;
+			const listeners: Array<() => void> = [];
+			const scan = vi.fn(() => []);
+			const plugin = {
+				settings: { proofreading: { enabled: true, enableGlobal: true } },
+				proofreadingManager: {
+					onRefresh: vi.fn((cb: () => void) => {
+						listeners.push(cb);
+						return () => {};
+					}),
+					isFileInsideDictionary: () => false,
+					getMaxPatternLength: () => 4,
+					scan,
+					isIgnored: () => false
+				}
+			} as unknown as WebNovelAssistantPlugin;
+
+			const extension = buildProofreadingExtension({ workspace: { iterateAllLeaves: vi.fn() } } as unknown as App, plugin) as unknown as {
+				create(view: EditorView): { update(update: ViewUpdate): void; destroy(): void };
+			};
+			const doc = EditorState.create({ doc: 'hello world' }).doc;
+			const dispatch = vi.fn();
+			const view = {
+				dom: { ownerDocument: { defaultView: { setTimeout, clearTimeout } } },
+				state: { doc, field: () => ({ file }) },
+				visibleRanges: [{ from: 0, to: 11 }],
+				dispatch
+			} as unknown as EditorView;
+
+			const instance = extension.create(view);
+			expect(scan).toHaveBeenCalledTimes(1);
+
+			// docChanged should debounce instead of scanning immediately
+			instance.update({ view, transactions: [], docChanged: true, viewportChanged: false } as unknown as ViewUpdate);
+			expect(scan).toHaveBeenCalledTimes(1);
+			expect(dispatch).not.toHaveBeenCalled();
+
+			vi.advanceTimersByTime(200);
+			expect(dispatch).toHaveBeenCalledTimes(1);
+
+			// After destroy, late onRefresh must not dispatch
+			instance.destroy();
+			dispatch.mockClear();
+			for (const listener of listeners) listener();
+			expect(dispatch).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

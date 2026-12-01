@@ -11,12 +11,6 @@
 }
 
 
-.wn-task-card-cycle-below {
-	text-align: right;
-	margin-top: 4px;
-}
-
-
 /* ==========================================================================
    Task Board Card Styles (wn-task-card)
    ========================================================================== */
@@ -191,7 +185,7 @@
 }
 
 
-.wn-task-remaining.wn-task-reached {
+.wn-task-reached {
 	color: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-success, var(--interactive-accent)) 70%);
 	font-weight: 600;
 }
@@ -256,7 +250,6 @@
 .wn-task-complete-btn {
 	background: color-mix(in srgb, var(--wn-status-done) 18%, var(--background-primary));
 	border-color: color-mix(in srgb, var(--wn-status-done) 65%, var(--background-modifier-border));
-	margin-right: 0;
 }
 
 
@@ -305,14 +298,4 @@
 .wn-task-card .wn-task-card-footer-event {
 	margin-top: auto;
 	display: flex;
-	justify-content: flex-end;
-}
-
-.wn-task-reached {
-	color: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-success, var(--interactive-accent)) 70%);
-	font-weight: 600;
-}
-
-.wn-task-days-left {
-	color: var(--text-muted);
 }

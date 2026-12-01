@@ -336,4 +336,18 @@ lore: ["张三×10"]
         await syncPromise;
         expect(readCount).toBe(2);
     });
+
+    it('should short-circuit and skip processFrontMatter when metadataCache lore matches', async () => {
+        const file = createTestFile('Cached.md', 'Book1/Cached.md');
+        mockApp.vault.cachedRead.mockResolvedValue('张三出现了一次。');
+        mockApp.metadataCache = {
+            getFileCache: vi.fn().mockReturnValue({
+                frontmatter: { lore: ['张三×1'] }
+            })
+        };
+
+        await service.syncLoreForFile(file);
+
+        expect(mockApp.fileManager.processFrontMatter).not.toHaveBeenCalled();
+    });
 });

@@ -7,6 +7,7 @@
 
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { isLorePopoverEnabled } from './platform';
+import { getTimelineLoreColor } from './timelineColors';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../ui/LoreHoverPopover';
 import type { CharacterManager } from '../services/CharacterManager';
 import { t } from '../i18n';
@@ -107,6 +108,17 @@ function isRecoveredIn(f: ParsedForeshadowingEntry, currentFileOrPath: string): 
 	return false;
 }
 
+export interface LoreBadgeRenderOptions {
+	colorizeByName?: boolean;
+}
+
+export function applyLoreBadgeColor(badgeEl: HTMLElement, loreName: string): void {
+	const loreColor = getTimelineLoreColor(loreName);
+	if (!loreColor) return;
+	badgeEl.addClass('has-lore-color');
+	badgeEl.style?.setProperty?.('--wn-lore-color', loreColor);
+}
+
 /**
  * 渲染设定关联 Badge
  *
@@ -116,6 +128,7 @@ function isRecoveredIn(f: ParsedForeshadowingEntry, currentFileOrPath: string): 
  * @param plugin               插件实例，用于访问 characterManager 和 workspace
  * @param enableHover          是否启用 Hover 预览
  * @param maxLinesOrDisplay    最大显示行数 (如 1 表示单行，2 表示双行) 或 最大显示个数
+ * @param options              额外渲染选项（如按设定名称分配主题色）
  */
 export function renderLoreBadges(
 	container: HTMLElement,
@@ -123,7 +136,8 @@ export function renderLoreBadges(
 	bookPath: string,
 	plugin: LoreBadgePlugin,
 	enableHover: boolean,
-	maxLinesOrDisplay?: number
+	maxLinesOrDisplay?: number,
+	options?: LoreBadgeRenderOptions
 ): void {
 	if (!Array.isArray(loreArray) || loreArray.length === 0) return;
 
@@ -132,16 +146,35 @@ export function renderLoreBadges(
 	);
 	if (validLores.length === 0) return;
 
+	const colorizeByName = options?.colorizeByName === true;
+
+	const clearUnresolvedState = (badgeEl: HTMLElement, realLoreName: string) => {
+		if (badgeEl.hasClass('is-unresolved')) {
+			badgeEl.removeClass('is-unresolved');
+			badgeEl.title = '';
+			badgeEl.removeAttribute('title');
+			if (colorizeByName) {
+				applyLoreBadgeColor(badgeEl, realLoreName);
+			}
+		}
+	};
+
 	const bindHover = (badgeEl: HTMLElement, realLoreName: string) => {
 		if (!enableHover) return;
 		let hoverTimeout: number | null = null;
 		const ownerWindow = badgeEl.ownerDocument?.defaultView ?? window;
 		badgeEl.addEventListener('mouseenter', () => {
+			if (plugin.characterManager?.getCharacterFile(bookPath, realLoreName)) {
+				clearUnresolvedState(badgeEl, realLoreName);
+			}
 			if (!isLorePopoverEnabled(plugin.settings)) return;
 			hoverTimeout = ownerWindow.setTimeout(() => {
 				if (!badgeEl.isConnected || !badgeEl.matches(':hover')) return;
 				const entry = plugin.characterManager.getCharacterFile(bookPath, realLoreName);
-				if (entry) new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath);
+				if (entry) {
+					clearUnresolvedState(badgeEl, realLoreName);
+					new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath);
+				}
 			}, 500);
 		});
 		badgeEl.addEventListener('mouseleave', () => {
@@ -151,7 +184,10 @@ export function renderLoreBadges(
 			if (!isLorePopoverEnabled(plugin.settings)) return;
 			e.stopPropagation();
 			const entry = plugin.characterManager.getCharacterFile(bookPath, realLoreName);
-			if (entry) new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath);
+			if (entry) {
+				clearUnresolvedState(badgeEl, realLoreName);
+				new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath);
+			}
 		});
 	};
 
@@ -166,6 +202,8 @@ export function renderLoreBadges(
 		const badgeEl = parent.createSpan({ cls, text: loreName });
 		if (isUnresolved) {
 			badgeEl.title = t('timeline.unresolved-lore');
+		} else if (colorizeByName) {
+			applyLoreBadgeColor(badgeEl, realLoreName);
 		}
 		bindHover(badgeEl, realLoreName);
 		return badgeEl;

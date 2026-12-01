@@ -191,6 +191,7 @@ export const SETTINGS_SEARCH_CATALOGUE: readonly SettingCatalogueEntry[] = [
 		{ titleKey: 'setting.immersive-mobile-cutout-offset', descKeys: ['setting.immersive-mobile-cutout-offset-desc'], platform: 'mobile' },
 		{ titleKey: 'setting.immersive-hide-properties', descKeys: ['setting.immersive-hide-properties-desc'], platform: 'all' },
 		{ titleKey: 'setting.immersive-manuscript-mode', descKeys: ['setting.immersive-manuscript-mode-desc'], platform: 'all' },
+		{ titleKey: 'setting.immersive-manuscript-visible-statuses', descKeys: ['setting.immersive-manuscript-visible-statuses-desc'], platform: 'all' },
 		{ titleKey: 'setting.immersive-typewriter-title', isHeading: true, platform: 'all' },
 		{ titleKey: 'setting.immersive-typewriter-enable', descKeys: ['setting.immersive-typewriter-enable-desc'], sectionKey: 'setting.immersive-typewriter-title', platform: 'all' },
 		{ titleKey: 'setting.immersive-typewriter-offset', descKeys: ['setting.immersive-typewriter-offset-desc'], sectionKey: 'setting.immersive-typewriter-title', platform: 'all' },

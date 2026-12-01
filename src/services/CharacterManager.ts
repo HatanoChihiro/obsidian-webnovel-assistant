@@ -68,7 +68,7 @@ export async function collectExistingLoreTypes(vault: Pick<Vault, 'cachedRead'>,
 	for (const file of files) {
 		try {
 			const content = await vault.cachedRead(file);
-			for (const match of content.matchAll(/^(?:\*\*|__)?(?:类型|類型|Type)(?:\*\*|__)?[ \t]*[:：]([^\r\n]*)/gim)) {
+			for (const match of content.matchAll(/^(?:\*\*|__)?(?:类型|類型|Type|分類)(?:\*\*|__)?[ \t]*[:：]([^\r\n]*)/gim)) {
 				const type = match[1].trim();
 				if (type) types.add(type);
 			}
@@ -227,12 +227,13 @@ export class CharacterManager {
 			}
 		}
 
-		for (const bp of knownBooks) {
-			if (!this.bookToSeriesMap.has(bp)) {
-				const series = await this.getNovelSeries(bp);
-				if (this.plugin.isUnloading) return;
-				this.bookToSeriesMap.set(bp, series);
-			}
+		const booksToLoad = Array.from(knownBooks).filter(bp => !this.bookToSeriesMap.has(bp));
+		const seriesResults = await Promise.all(
+			booksToLoad.map(async (bp) => ({ bp, series: await this.getNovelSeries(bp) }))
+		);
+		if (this.plugin.isUnloading) return;
+		for (const { bp, series } of seriesResults) {
+			this.bookToSeriesMap.set(bp, series);
 		}
 
 		if (this.unmigratedSeriesLoreCandidates.size > 0) {
@@ -347,10 +348,17 @@ export class CharacterManager {
 
 		let hasChanged = false;
 
-		for (const book of booksToCheck) {
+		const freshSeriesList = await Promise.all(
+			Array.from(booksToCheck).map(async (book) => ({
+				book,
+				freshSeries: await this.getNovelSeries(book)
+			}))
+		);
+		if (this.plugin.isUnloading) return false;
+
+		for (const { book, freshSeries } of freshSeriesList) {
 			const normLookup = book === '/' ? '' : book;
 			const oldSeries = this.bookToSeriesMap.get(book) ?? this.bookToSeriesMap.get(normLookup) ?? '';
-			const freshSeries = await this.getNovelSeries(book);
 
 			if (freshSeries !== oldSeries) {
 				hasChanged = true;
@@ -2277,7 +2285,7 @@ export class CharacterManager {
 					continue;
 				}
 
-				const relHeadingMatch = line.match(/^###\s+(?:关系|關係|Relations?)\s*$/i);
+				const relHeadingMatch = line.match(/^###\s+(?:关系|關係|関係性?|Relations?)\s*$/i);
 				if (relHeadingMatch) {
 					inRelationSection = true;
 					relationHeading = line.trim().replace(/^###\s+/, '');
@@ -2298,7 +2306,7 @@ export class CharacterManager {
 						continue;
 					}
 
-					const typeMatch = line.match(/^(?:\*\*|__)?(?:类型|類型|Type)(?:\*\*|__)?\s*[:：]\s*(.*)$/i);
+					const typeMatch = line.match(/^(?:\*\*|__)?(?:类型|類型|分類|Type)(?:\*\*|__)?\s*[:：]\s*(.*)$/i);
 					if (typeMatch && !type) {
 						type = typeMatch[1].trim();
 						continue;
@@ -2843,7 +2851,7 @@ export class CharacterManager {
 							continue;
 						}
 
-						if (/^###\s+(?:关系|關係|Relations?)\s*$/i.test(line)) {
+						if (/^###\s+(?:关系|關係|関係性?|Relations?)\s*$/i.test(line)) {
 							inRelationSection = true;
 							continue;
 						}

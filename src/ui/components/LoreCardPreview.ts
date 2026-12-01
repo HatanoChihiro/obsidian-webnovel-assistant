@@ -580,7 +580,6 @@ export class LoreCardPreview extends Component {
 		closeBtn.setAttr('role', 'button');
 		closeBtn.setAttr('tabindex', '0');
 		closeBtn.setAttr('aria-label', t('corkboard.lore-preview-close'));
-		closeBtn.title = t('corkboard.lore-preview-close');
 		setIcon(closeBtn, 'x');
 		closeBtn.onclick = (event) => {
 			event?.stopPropagation();

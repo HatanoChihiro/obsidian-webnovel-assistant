@@ -50,3 +50,44 @@
 	font-style: italic;
 	opacity: 0.85;
 }
+
+.wn-immersive-chapter-item.is-manuscript-filtered {
+	color: var(--text-faint);
+	opacity: 0.55;
+	cursor: default;
+}
+
+.wn-immersive-chapter-item.is-manuscript-filtered:hover {
+	background: transparent;
+}
+
+.wn-immersive-chapter-item.is-manuscript-filtered.is-reference-open {
+	opacity: 0.78;
+}
+
+.wn-immersive-chapter-item.is-manuscript-filtered .wn-immersive-chapter-count {
+	color: var(--text-faint);
+}
+
+.wn-immersive-chapter-override-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 12px;
+	height: 12px;
+	margin-right: 4px;
+	flex-shrink: 0;
+}
+
+.wn-immersive-chapter-override-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+.wn-immersive-chapter-override-icon.is-include {
+	color: var(--text-accent);
+}
+
+.wn-immersive-chapter-override-icon.is-exclude {
+	color: var(--text-faint);
+}

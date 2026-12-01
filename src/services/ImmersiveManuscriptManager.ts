@@ -1,9 +1,15 @@
 import type { App, EventRef, TAbstractFile, TFolder } from 'obsidian';
 import { TFile, TFolder as TFolderClass } from 'obsidian';
+import { DEFAULT_MANUSCRIPT_VISIBLE_STATUSES } from '../constants';
 import type { Destroyable } from '../core/ServiceRegistry';
 import type { SettingsManager } from '../core/SettingsManager';
-import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
-import type { AccurateCountSettings, PersistedManuscriptPosition } from '../types/settings';
+import { CORKBOARD_STATUS_MAP, getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
+import type {
+	AccurateCountSettings,
+	ManuscriptChapterOverride,
+	ManuscriptChapterStatusKey,
+	PersistedManuscriptPosition
+} from '../types/settings';
 import { getDeterministicChapterDisplayOrder } from '../utils/chapterDisplayOrder';
 import { Logger } from '../utils/Logger';
 import { findBookRoot, getCurrentBookContext, type CurrentBookContextPlugin } from '../utils/path';
@@ -81,6 +87,90 @@ function sanitizeNonNegativeFloat(value: unknown): number | undefined {
 function sanitizeFiniteFloat(value: unknown): number | undefined {
 	if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
 	return Math.round(value * 100) / 100;
+}
+
+const VALID_MANUSCRIPT_STATUS_SET = new Set<string>(DEFAULT_MANUSCRIPT_VISIBLE_STATUSES);
+
+/**
+ * 清洗并规范化沉浸原稿模式下勾选显示的章节状态列表（去重、按标准顺序排列，非法或全空时回退为全选）
+ */
+export function sanitizeManuscriptVisibleStatuses(raw: unknown): ManuscriptChapterStatusKey[] {
+	if (!Array.isArray(raw)) {
+		return [...DEFAULT_MANUSCRIPT_VISIBLE_STATUSES];
+	}
+	const picked = new Set<ManuscriptChapterStatusKey>();
+	for (const item of raw) {
+		if (typeof item !== 'string') continue;
+		const trimmed = item.trim();
+		if (!trimmed) continue;
+		const normalized = CORKBOARD_STATUS_MAP[trimmed] ?? trimmed;
+		if (VALID_MANUSCRIPT_STATUS_SET.has(normalized)) {
+			picked.add(normalized as ManuscriptChapterStatusKey);
+		}
+	}
+	if (picked.size === 0) {
+		return [...DEFAULT_MANUSCRIPT_VISIBLE_STATUSES];
+	}
+	return DEFAULT_MANUSCRIPT_VISIBLE_STATUSES.filter(status => picked.has(status));
+}
+
+/**
+ * 切换单个章节状态在原稿模式下的显示勾选状态（保证至少保留一项）
+ */
+export function toggleManuscriptVisibleStatus(
+	current: unknown,
+	status: ManuscriptChapterStatusKey,
+	enabled: boolean
+): { next: ManuscriptChapterStatusKey[]; changed: boolean; blockedByMinOne: boolean } {
+	const normalized = sanitizeManuscriptVisibleStatuses(current);
+	const hasStatus = normalized.includes(status);
+
+	if (enabled) {
+		if (hasStatus) {
+			return { next: normalized, changed: false, blockedByMinOne: false };
+		}
+		const picked = new Set<ManuscriptChapterStatusKey>(normalized);
+		picked.add(status);
+		return {
+			next: DEFAULT_MANUSCRIPT_VISIBLE_STATUSES.filter(item => picked.has(item)),
+			changed: true,
+			blockedByMinOne: false
+		};
+	}
+
+	if (!hasStatus) {
+		return { next: normalized, changed: false, blockedByMinOne: false };
+	}
+	if (normalized.length <= 1) {
+		return { next: normalized, changed: false, blockedByMinOne: true };
+	}
+	return {
+		next: normalized.filter(item => item !== status),
+		changed: true,
+		blockedByMinOne: false
+	};
+}
+
+/**
+ * 清洗并规范化沉浸原稿模式单章覆盖映射（章节路径 -> 'include' | 'exclude'）
+ */
+export function sanitizeManuscriptChapterOverrides(raw: unknown): Record<string, ManuscriptChapterOverride> {
+	const result = Object.create(null) as Record<string, ManuscriptChapterOverride>;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+		return result;
+	}
+	for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+		if (rawVal !== 'include' && rawVal !== 'exclude') continue;
+		const normKey = normalizeSafeFilePath(rawKey);
+		if (!normKey) continue;
+		Object.defineProperty(result, normKey, {
+			value: rawVal,
+			enumerable: true,
+			configurable: true,
+			writable: true
+		});
+	}
+	return result;
 }
 
 export function sanitizeManuscriptPosition(raw: unknown): PersistedManuscriptPosition | undefined {
@@ -360,6 +450,130 @@ export class ImmersiveManuscriptManager implements Destroyable {
 	}
 
 	/**
+	 * 获取当前原稿模式允许显示的章节状态列表（保证至少保留一项）
+	 */
+	public getVisibleManuscriptStatuses(): ManuscriptChapterStatusKey[] {
+		return sanitizeManuscriptVisibleStatuses(this.plugin.settings.immersive?.manuscriptVisibleStatuses);
+	}
+
+	/**
+	 * 解析章节的标准化状态键（与状态视图 / 章节卡片规则一致，缺失时视为 unwritten）
+	 */
+	public getChapterStatusKey(file: TFile): string {
+		const frontmatter: Record<string, unknown> | undefined = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
+		const rawStatus: unknown = frontmatter?.status ?? frontmatter?.Status ?? frontmatter?.['状态'];
+		if (typeof rawStatus !== 'string' || !rawStatus.trim()) {
+			return 'unwritten';
+		}
+		const trimmed = rawStatus.trim();
+		return CORKBOARD_STATUS_MAP[trimmed] ?? trimmed;
+	}
+
+	/**
+	 * 获取单章在原稿模式下的持久化覆盖规则（优先级高于章节状态勾选）
+	 */
+	public getChapterManuscriptOverride(file: TFile | string | null): ManuscriptChapterOverride | undefined {
+		if (!file) return undefined;
+		const rawPath = typeof file === 'string' ? file : file.path;
+		const normPath = normalizeSafeFilePath(rawPath);
+		if (!normPath) return undefined;
+		const map = this.plugin.settings.immersive?.manuscriptChapterOverrides;
+		if (!map || !Object.prototype.hasOwnProperty.call(map, normPath)) return undefined;
+		const val = map[normPath];
+		return val === 'include' || val === 'exclude' ? val : undefined;
+	}
+
+	/**
+	 * 仅按全局章节状态勾选判断章节是否允许在原稿模式显示（不含单章覆盖与活跃章保底）
+	 */
+	public isChapterAllowedByStatusFilter(file: TFile): boolean {
+		const status = this.getChapterStatusKey(file);
+		if (!VALID_MANUSCRIPT_STATUS_SET.has(status)) return true;
+		return this.getVisibleManuscriptStatuses().includes(status as ManuscriptChapterStatusKey);
+	}
+
+	/**
+	 * 判断章节在当前原稿筛选规则下是否应显示：
+	 * - 必须为合法原稿章节；
+	 * - 当前正在编辑的活跃章节始终保底显示；
+	 * - 单章持久化覆盖（include / exclude）优先于章节状态勾选；
+	 * - 非标准自定义状态默认保留显示，避免误隐藏。
+	 */
+	public isChapterVisibleInManuscript(file: TFile | null, activeFilePath?: string | null): boolean {
+		if (!file || !this.isEligibleManuscriptChapter(file)) return false;
+		if (activeFilePath && file.path === activeFilePath) return true;
+		const override = this.getChapterManuscriptOverride(file);
+		if (override === 'include') return true;
+		if (override === 'exclude') return false;
+		return this.isChapterAllowedByStatusFilter(file);
+	}
+
+	/**
+	 * 切换指定章节的单章原稿显示覆盖规则并持久化：
+	 * - 已有覆盖（include / exclude）→ 取消覆盖，恢复遵循全局章节状态勾选；
+	 * - 无覆盖且当前按状态可见 → 写入 exclude（从原稿瀑布流屏蔽）；
+	 * - 无覆盖且当前按状态隐藏 → 写入 include（强制纳入原稿瀑布流）。
+	 */
+	public async toggleChapterManuscriptOverride(
+		file: TFile
+	): Promise<{ action: 'included' | 'excluded' | 'cleared'; override: ManuscriptChapterOverride | undefined; visible: boolean }> {
+		const normPath = normalizeSafeFilePath(file.path);
+		if (!normPath || this.isDestroyed || this.isShuttingDown) {
+			return {
+				action: 'cleared',
+				override: this.getChapterManuscriptOverride(file),
+				visible: this.isChapterVisibleInManuscript(file)
+			};
+		}
+
+		const nextMap = sanitizeManuscriptChapterOverrides(this.plugin.settings.immersive?.manuscriptChapterOverrides);
+		const existing = Object.prototype.hasOwnProperty.call(nextMap, normPath) ? nextMap[normPath] : undefined;
+
+		let action: 'included' | 'excluded' | 'cleared';
+		let nextOverride: ManuscriptChapterOverride | undefined;
+		let visible: boolean;
+
+		if (existing === 'include' || existing === 'exclude') {
+			delete nextMap[normPath];
+			action = 'cleared';
+			nextOverride = undefined;
+			visible = this.isChapterAllowedByStatusFilter(file);
+		} else if (this.isChapterAllowedByStatusFilter(file)) {
+			Object.defineProperty(nextMap, normPath, {
+				value: 'exclude',
+				enumerable: true,
+				configurable: true,
+				writable: true
+			});
+			action = 'excluded';
+			nextOverride = 'exclude';
+			visible = false;
+		} else {
+			Object.defineProperty(nextMap, normPath, {
+				value: 'include',
+				enumerable: true,
+				configurable: true,
+				writable: true
+			});
+			action = 'included';
+			nextOverride = 'include';
+			visible = true;
+		}
+
+		this.plugin.settings.immersive.manuscriptChapterOverrides = nextMap;
+		await this.save();
+		return { action, override: nextOverride, visible };
+	}
+
+	/**
+	 * 按作品范围、既有确定性顺序及原稿状态筛选获取可见原稿章节列表
+	 */
+	public getVisibleBookChaptersForFile(file: TFile, activeFilePath?: string | null): TFile[] {
+		const chapters = this.getBookChaptersForFile(file);
+		return chapters.filter(chapter => this.isChapterVisibleInManuscript(chapter, activeFilePath));
+	}
+
+	/**
 	 * 按作品范围与既有确定性顺序获取全部有效原稿章节（不进行全库扫描）
 	 */
 	public getBookChaptersForFile(file: TFile): TFile[] {
@@ -564,7 +778,8 @@ export class ImmersiveManuscriptManager implements Destroyable {
 	private resolveFirstChapterInWork(workPath: string): ResolvedManuscriptTarget | null {
 		const chapters = this.getBookChaptersForWorkPath(workPath);
 		if (chapters.length === 0) return null;
-		return { file: chapters[0] };
+		const firstVisible = chapters.find(chapter => this.isChapterVisibleInManuscript(chapter));
+		return { file: firstVisible ?? chapters[0] };
 	}
 
 	/**
@@ -684,6 +899,43 @@ export class ImmersiveManuscriptManager implements Destroyable {
 			}
 		}
 
+		if (immersive.manuscriptChapterOverrides) {
+			const nextOverrides = Object.create(null) as Record<string, ManuscriptChapterOverride>;
+			let overridesChanged = false;
+			for (const [overridePath, mode] of Object.entries(immersive.manuscriptChapterOverrides)) {
+				if (mode !== 'include' && mode !== 'exclude') {
+					overridesChanged = true;
+					continue;
+				}
+				if (matchesPathPrefix(overridePath, oldPath)) {
+					const remappedPath = normalizeSafeFilePath(replacePathPrefix(overridePath, oldPath, abstractFile.path));
+					overridesChanged = true;
+					if (remappedPath) {
+						Object.defineProperty(nextOverrides, remappedPath, {
+							value: mode,
+							enumerable: true,
+							configurable: true,
+							writable: true
+						});
+					}
+					continue;
+				}
+				const safeExisting = normalizeSafeFilePath(overridePath);
+				if (safeExisting) {
+					Object.defineProperty(nextOverrides, safeExisting, {
+						value: mode,
+						enumerable: true,
+						configurable: true,
+						writable: true
+					});
+				}
+			}
+			if (overridesChanged) {
+				immersive.manuscriptChapterOverrides = nextOverrides;
+				hasChanges = true;
+			}
+		}
+
 		if (hasChanges) {
 			await this.save();
 		}
@@ -731,6 +983,34 @@ export class ImmersiveManuscriptManager implements Destroyable {
 				delete cleaned.viewportLine;
 				delete cleaned.viewportLineOffset;
 				immersive.lastManuscriptPosition = cleaned;
+				hasChanges = true;
+			}
+		}
+
+		if (immersive.manuscriptChapterOverrides) {
+			const nextOverrides = Object.create(null) as Record<string, ManuscriptChapterOverride>;
+			let overridesChanged = false;
+			for (const [overridePath, mode] of Object.entries(immersive.manuscriptChapterOverrides)) {
+				if (mode !== 'include' && mode !== 'exclude') {
+					overridesChanged = true;
+					continue;
+				}
+				if (matchesPathPrefix(overridePath, abstractFile.path)) {
+					overridesChanged = true;
+					continue;
+				}
+				const safeExisting = normalizeSafeFilePath(overridePath);
+				if (safeExisting) {
+					Object.defineProperty(nextOverrides, safeExisting, {
+						value: mode,
+						enumerable: true,
+						configurable: true,
+						writable: true
+					});
+				}
+			}
+			if (overridesChanged) {
+				immersive.manuscriptChapterOverrides = nextOverrides;
 				hasChanges = true;
 			}
 		}

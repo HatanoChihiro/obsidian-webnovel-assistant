@@ -26,9 +26,24 @@ export interface DailyStatsSummary {
  */
 export class StatisticsManager {
 	private plugin: WebNovelAssistantPlugin;
+	private knownChapterWordCount: { filePath: string; words: number } | null = null;
 
 	constructor(plugin: WebNovelAssistantPlugin) {
 		this.plugin = plugin;
+	}
+
+	/**
+	 * 在同步 UI 刷新链期间复用刚刚计算好的章节字数，避免重复序列化编辑器文本和重算字数。
+	 * 退出作用域后立即清除，确保外部/异步调用始终读取最新内容。
+	 */
+	withKnownChapterWords<T>(filePath: string, words: number, fn: () => T): T {
+		const previous = this.knownChapterWordCount;
+		this.knownChapterWordCount = { filePath, words };
+		try {
+			return fn();
+		} finally {
+			this.knownChapterWordCount = previous;
+		}
 	}
 
 	setup(): void {
@@ -82,15 +97,19 @@ export class StatisticsManager {
 			const fmGoal = parseGoal(cache?.frontmatter?.['word-goal']);
 			if (fmGoal > 0) fileGoal = fmGoal;
 			targetGoal = fileGoal;
-			// 当前活动的 Markdown 编辑视图优先使用实时内容；侧面板获得焦点后复用最后一次追踪结果。
-			const viewData = view?.file?.path === file.path ? view.getViewData() : null;
-			if (typeof viewData === 'string') {
-				chapterWords = this.plugin.calculateAccurateWords(viewData);
+			if (this.knownChapterWordCount && this.knownChapterWordCount.filePath === file.path) {
+				chapterWords = this.knownChapterWordCount.words;
 			} else {
-				const cachedWords = this.plugin.cacheManager.getFileCache(file.path);
-				chapterWords = this.plugin.lastFilePath === file.path
-					? this.plugin.lastFileWords
-					: (cachedWords !== null ? cachedWords : 0);
+				// 当前活动的 Markdown 编辑视图优先使用实时内容；侧面板获得焦点后复用最后一次追踪结果。
+				const viewData = view?.file?.path === file.path ? view.getViewData() : null;
+				if (typeof viewData === 'string') {
+					chapterWords = this.plugin.calculateAccurateWords(viewData);
+				} else {
+					const cachedWords = this.plugin.cacheManager.getFileCache(file.path);
+					chapterWords = this.plugin.lastFilePath === file.path
+						? this.plugin.lastFileWords
+						: (cachedWords !== null ? cachedWords : 0);
+				}
 			}
 		}
 

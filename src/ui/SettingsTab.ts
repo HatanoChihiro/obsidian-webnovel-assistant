@@ -14,6 +14,7 @@ import type { FloatingStickyNote } from './StickyNote';
 import type { MobileDashboardStatKey, ThemeScheme } from '../types/settings';
 import { WORKBENCH_BOARD_IDS, getWorkbenchBoardLabel } from './workbenchBoards';
 import { VALIDATION_RULES, DEFAULT_PROOFREADING_SETTINGS, VIEW_TYPES } from '../constants';
+import { renderManuscriptStatusCheckboxes } from './components/ManuscriptStatusCheckboxes';
 import { sanitizeMobileDashboardItems, toggleMobileDashboardItem } from '../services/MobileDashboardStats';
 import { sanitizeMobileAuxPanelState, sanitizeMobileCutoutOffset } from '../services/MobileImmersivePanelGeometry';
 import { MOBILE_AUX_VIEW_LABEL_KEYS } from './MobileImmersiveController';
@@ -492,6 +493,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 			.addDropdown(dropdown => {
 				dropdown.addOption('zh-CN', '中文 (Chinese)');
 				dropdown.addOption('zh-TW', '繁體中文 (Traditional Chinese)');
+				dropdown.addOption('ja', '日本語 (Japanese)');
 				dropdown.addOption('en', 'English');
 				dropdown.addOption('auto', t('setting.language-auto'));
 				dropdown.setValue(this.plugin.settings.language || 'auto');
@@ -2019,21 +2021,48 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 					}
 				}));
 
+		const initialManuscriptEnabled = Boolean(this.plugin.settings.immersive.manuscriptModeEnabled);
+		let manuscriptStatusSetting: Setting | null = null;
+		const syncManuscriptStatusSubsettingVisibility = (visible: boolean) => {
+			if (!manuscriptStatusSetting) return;
+			manuscriptStatusSetting.settingEl.hidden = !visible;
+			manuscriptStatusSetting.settingEl.classList.toggle('is-hidden', !visible);
+		};
+
 		new Setting(containerEl)
 			.setName(t('setting.immersive-manuscript-mode'))
 			.setDesc(t('setting.immersive-manuscript-mode-desc'))
 			.addToggle(toggle => toggle
-				.setValue(this.plugin.settings.immersive.manuscriptModeEnabled ?? false)
+				.setValue(initialManuscriptEnabled)
 				.onChange(async (value) => {
 					this.plugin.settings.immersive.manuscriptModeEnabled = value;
 					await this.plugin.saveSettings();
+					let effective = value;
 					if (this.plugin.immersiveModeManager) {
-						const effective = await this.plugin.immersiveModeManager.handleManuscriptModeSettingChanged(value);
+						effective = await this.plugin.immersiveModeManager.handleManuscriptModeSettingChanged(value);
 						if (effective !== value) {
 							toggle.setValue(effective);
 						}
 					}
+					syncManuscriptStatusSubsettingVisibility(effective);
 				}));
+
+		manuscriptStatusSetting = new Setting(containerEl)
+			.setName(t('setting.immersive-manuscript-visible-statuses'))
+			.setDesc(t('setting.immersive-manuscript-visible-statuses-desc'));
+		manuscriptStatusSetting.settingEl.addClass('wn-manuscript-status-subsetting');
+
+		renderManuscriptStatusCheckboxes({
+			containerEl: manuscriptStatusSetting.controlEl,
+			getVisibleStatuses: () => this.plugin.settings.immersive.manuscriptVisibleStatuses,
+			setVisibleStatuses: (next) => {
+				this.plugin.settings.immersive.manuscriptVisibleStatuses = next;
+			},
+			onChanged: () => this.plugin.immersiveModeManager?.handleManuscriptVisibleStatusesChanged(),
+			saveSettings: () => this.plugin.saveSettings(),
+			logPrefix: '[SettingsTab]'
+		});
+		syncManuscriptStatusSubsettingVisibility(initialManuscriptEnabled);
 
 		new Setting(containerEl).setName(t('setting.immersive-typewriter-title')).setHeading();
 

@@ -215,13 +215,15 @@ body.is-phone .webnovel-lore-popover .wn-lore-card-header {
 	outline-color: var(--wn-important-border-hover);
 }
 
-/* 时间线轮廓绘制在滚动容器外沿。 */
-.wn-timeline-item-desc:is(.is-important, .wn-card-is-important) {
+/* 时间线轮廓绘制在卡片容器外沿。 */
+.wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important),
+.wn-timeline-pending-card.is-important {
 	outline: 1px solid var(--wn-important-border);
 	outline-offset: 0;
 }
 
-.wn-timeline-item-desc:is(.is-important, .wn-card-is-important):hover {
+.wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important):hover,
+.wn-timeline-pending-card.is-important:hover {
 	outline-color: var(--wn-important-border-hover);
 }
 

@@ -118,15 +118,6 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heat-actions-wrapper {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	width: 100%;
-	flex: 1;
-}
-
-
 .is-phone .wn-history-stats-modal .wn-stats-heatmap-container {
 	margin-bottom: 2px;
 	overflow-x: visible;

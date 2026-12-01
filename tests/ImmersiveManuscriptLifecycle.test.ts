@@ -1380,6 +1380,35 @@ describe('ImmersiveManuscriptController & Lifecycle Integration', () => {
 		controller.unmountSync();
 	});
 
+	it('recovers from stale blurred CM composing flag while continuing to defer active compositionupdate input', async () => {
+		const ch1 = createFile('Books/StarSea/第1章.md', '第一章内容');
+		const ch2 = createFile('Books/StarSea/第2章.md', '第二章内容');
+		const host = createFakeMarkdownLeaf(ch1);
+
+		const controller = new ImmersiveManuscriptController({
+			app: mockApp,
+			manuscriptManager
+		});
+		controller.mount(host.leaf, ch1);
+
+		const cmWithFocus = host.cm as unknown as { composing: boolean; hasFocus?: boolean; contentDOM: typeof host.cm.contentDOM };
+		cmWithFocus.composing = true;
+		cmWithFocus.hasFocus = false;
+
+		const switchPromise = controller.requestChapterSwitch({ file: ch2, scrollMode: 'chapter-start' });
+		// Active compositionupdate keeps resetting the stale timer so real IME input is not interrupted
+		await new Promise(resolve => setTimeout(resolve, 90));
+		cmWithFocus.contentDOM.dispatchEvent('compositionupdate');
+		await new Promise(resolve => setTimeout(resolve, 90));
+		expect(host.view.file).toBe(ch1);
+
+		// Once no further composition activity arrives past the blurred grace period, switch proceeds
+		await switchPromise;
+		expect(host.view.file).toBe(ch2);
+
+		controller.unmountSync();
+	});
+
 	it('ImmersiveModeManager restores last valid manuscript chapter when entering from non-chapter, fails safely when none exist, blocks external non-chapter file-open while allowing references, and awaits pending teardown on destroy', async () => {
 		const ch1 = createFile('Books/StarSea/第1章.md', '第一章');
 		const ch2 = createFile('Books/StarSea/第2章.md', '第二章');

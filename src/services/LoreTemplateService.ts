@@ -22,7 +22,7 @@ export interface ParsedTemplate {
 	render: (values: Record<string, string>) => string;
 }
 
-/** Built-in reserved keywords (case-insensitive) across English, Simplified Chinese, and Traditional Chinese */
+/** Built-in reserved keywords (case-insensitive) across English, Simplified Chinese, Traditional Chinese, and Japanese */
 const BUILT_IN_KEYS = new Set([
 	'alias',
 	'aliases',
@@ -31,10 +31,13 @@ const BUILT_IN_KEYS = new Set([
 	'type',
 	'类型',
 	'類型',
+	'分類',
 	'relation',
 	'relations',
 	'关系',
 	'關係',
+	'関係',
+	'関係性',
 ]);
 
 const RELATION_KEYS = new Set([
@@ -42,6 +45,8 @@ const RELATION_KEYS = new Set([
 	'relations',
 	'关系',
 	'關係',
+	'関係',
+	'関係性',
 ]);
 
 /**

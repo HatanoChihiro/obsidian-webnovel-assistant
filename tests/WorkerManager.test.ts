@@ -129,9 +129,22 @@ describe('WorkerManager', () => {
         expect(mockPlugin.mobileFloatingStats.updateTimerUI).toHaveBeenCalled();
     });
 
+    it('defers Web Worker creation until tracking actually starts', () => {
+        const manager = new WorkerManager(mockPlugin);
+        manager.setup();
+        expect(vi.mocked(Worker)).not.toHaveBeenCalled();
+
+        manager.postMessage('stop');
+        expect(vi.mocked(Worker)).not.toHaveBeenCalled();
+
+        manager.postMessage('start');
+        expect(vi.mocked(Worker)).toHaveBeenCalledTimes(1);
+    });
+
     it('should avoid double-counting background time regardless of visibilitychange and worker tick execution order', () => {
         const manager = new WorkerManager(mockPlugin);
         manager.setup();
+        manager.postMessage('start');
 
         const visibilityListener = registeredListeners['visibilitychange'];
         expect(visibilityListener).toBeDefined();
@@ -243,9 +256,11 @@ describe('WorkerManager', () => {
             mockPlugin.app.workspace.getActiveFile.mockReturnValue(chapterFile);
             const manager = new WorkerManager(mockPlugin);
             manager.setup();
+            manager.postMessage('start');
             manager.terminate();
             mockPlugin.app.workspace.getActiveFile.mockReturnValue(null);
             manager.setup();
+            manager.postMessage('start');
             mockPlugin.lastTickTime = 10000;
             mockPlugin.lastEditTime = 10000;
             vi.spyOn(Date, 'now').mockReturnValue(11000);
@@ -279,6 +294,7 @@ describe('WorkerManager', () => {
             mockPlugin.app.workspace.getActiveFile.mockReturnValue(chapterFile);
             const manager = new WorkerManager(mockPlugin);
             manager.setup();
+            manager.postMessage('start');
             mockPlugin.lastTickTime = 10000;
             mockPlugin.lastEditTime = 10000;
             vi.spyOn(Date, 'now').mockReturnValue(10000);
@@ -595,6 +611,8 @@ describe('WorkerManager', () => {
 
             const manager = new WorkerManager(mockPlugin);
             manager.setup();
+            manager.postMessage('start');
+            manager.postMessage('stop');
 
             mockPlugin.lastTickTime = 10000;
             mockPlugin.lastEditTime = 10000;

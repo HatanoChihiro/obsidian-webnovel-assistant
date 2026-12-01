@@ -370,6 +370,38 @@ describe('LoreHoverPopover lifecycle', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('hides immediately on mouseleave before showTimeout fires without scheduling closeTimeout', () => {
+		const listeners = new Map<string, EventListener>();
+		vi.mocked(target.addEventListener).mockImplementation((type, cb) => {
+			listeners.set(type, cb as EventListener);
+		});
+		const popover = new LoreHoverPopover(target, { file: null } as never, { settings: { enableLorePopover: true } } as never, false);
+		const openInstances = (LoreHoverPopover as unknown as { openInstances: Set<LoreHoverPopover> }).openInstances;
+		expect(openInstances.has(popover)).toBe(true);
+		expect(vi.getTimerCount()).toBe(1);
+
+		listeners.get('mouseleave')?.(new Event('mouseleave'));
+
+		expect(openInstances.has(popover)).toBe(false);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(disconnect).toHaveBeenCalledOnce();
+	});
+
+	it('catches and logs buildCardDOM errors in show() without unhandled rejection', async () => {
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		buildCardDOM.mockRejectedValueOnce(new Error('Card render failed'));
+		try {
+			const mockEntry = { file: { path: 'Lore/Broken.md' }, heading: 'Broken' };
+			const popover = new LoreHoverPopover(target, mockEntry as never, { settings: { enableLorePopover: true } } as never, true);
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(errSpy).toHaveBeenCalledWith('[LoreHoverPopover] Failed to render lore popover:', expect.any(Error));
+			expect(popover.isActive()).toBe(false);
+		} finally {
+			errSpy.mockRestore();
+		}
+	});
+
 	it('prevents late DOM resurrection and preserves component unload ordering when closed during in-flight buildCardDOM', async () => {
 		let resolveBuild!: () => void;
 		let registeredCleanup!: ReturnType<typeof vi.fn<() => void>>;

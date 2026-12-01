@@ -287,7 +287,14 @@ export class ImmersiveManuscriptController {
 			this.cancelPendingViewportRestore();
 		}
 
-		if (workChanged || !this.cardsByPath.has(activeFile.path)) {
+		const prevEntry = prevPath ? this.cardsByPath.get(prevPath) : undefined;
+		const prevBecameHidden = Boolean(
+			prevEntry &&
+			chapterChanged &&
+			!this.host.manuscriptManager.isChapterVisibleInManuscript(prevEntry.file, activeFile.path)
+		);
+
+		if (workChanged || !this.cardsByPath.has(activeFile.path) || prevBecameHidden) {
 			this.rebuildCardsPreservingHost(activeFile);
 		} else if (chapterChanged) {
 			this.swapActiveCard(prevPath, activeFile.path);
@@ -354,7 +361,7 @@ export class ImmersiveManuscriptController {
 	/**
 	 * 刷新当前作品的章节列表（保持活动编辑器实例、焦点与视口，IME 组合期自动延后）
 	 */
-	public refreshChapterList(): void {
+	public refreshChapterList(ignoreStaleComposing = false): void {
 		if (this.isDisposed || !this.isMounted()) return;
 		const liveView = this.getMainMarkdownView();
 		const activeFile = liveView?.file
@@ -366,7 +373,7 @@ export class ImmersiveManuscriptController {
 		}
 
 		const cm = liveView?.editor?.cm;
-		if (cm?.composing) {
+		if (!ignoreStaleComposing && cm?.composing) {
 			this.deferStructuralRefreshAfterComposition(cm);
 			return;
 		}
@@ -518,7 +525,7 @@ export class ImmersiveManuscriptController {
 		this.cardsByPath.clear();
 		this.orderedCards = [];
 
-		const chapters = this.host.manuscriptManager.getBookChaptersForFile(activeFile);
+		const chapters = this.host.manuscriptManager.getVisibleBookChaptersForFile(activeFile, activeFile.path);
 		const list = chapters.some(f => f.path === activeFile.path)
 			? chapters
 			: [activeFile, ...chapters];
@@ -1124,9 +1131,11 @@ export class ImmersiveManuscriptController {
 
 		const excess = reclaimable.length - MAX_OFFSCREEN_RENDERED_PREVIEWS;
 		if (excess <= 0) return;
-		let evicted = 0;
+
+		// Phase 1: 批量读取待回收卡片高度，避免读写交错导致多次强制重排
+		const targetsToEvict: Array<{ entry: typeof reclaimable[number]; previewEl: HTMLElement; measuredHeight: number }> = [];
 		for (const entry of reclaimable) {
-			if (evicted >= excess) break;
+			if (targetsToEvict.length >= excess) break;
 			const previewEl = entry.previewEl;
 			if (!previewEl) continue;
 			const measuredHeight =
@@ -1137,6 +1146,11 @@ export class ImmersiveManuscriptController {
 				// 隐藏或尚未布局完成时无法测得真实高度，延迟回收以避免估算高度破坏滚动几何
 				continue;
 			}
+			targetsToEvict.push({ entry, previewEl, measuredHeight });
+		}
+
+		// Phase 2: 批量清空 DOM 并回写占位高度
+		for (const { entry, previewEl, measuredHeight } of targetsToEvict) {
 			previewEl.empty?.();
 			previewEl.classList?.add('wn-manuscript-lazy-shell');
 			previewEl.style?.setProperty?.('--wn-manuscript-estimated-height', `${measuredHeight}px`);
@@ -1145,7 +1159,6 @@ export class ImmersiveManuscriptController {
 			entry.isLoading = false;
 			entry.needsReload = false;
 			this.renderedPreviewPaths.delete(entry.file.path);
-			evicted++;
 		}
 	}
 
@@ -1169,11 +1182,14 @@ export class ImmersiveManuscriptController {
 			const activeView = this.getMainMarkdownView();
 			const activeCm = activeView?.editor?.cm;
 			if (activeCm?.composing) {
-				const composed = await this.waitForCompositionEnd(activeCm, generation);
-				if (!composed || this.isDisposed || generation !== this.sessionGeneration) {
+				const composeResult = await this.waitForCompositionEnd(activeCm, generation);
+				if (composeResult === 'aborted' || this.isDisposed || generation !== this.sessionGeneration) {
 					break;
 				}
-				continue;
+				if (composeResult === 'ended') {
+					continue;
+				}
+				// composeResult === 'stale': 宿主残留的僵尸 composing 标志，不再重入等待，直接放行本次切章
 			}
 
 			const request = this.pendingSwitchRequest;
@@ -1243,7 +1259,13 @@ export class ImmersiveManuscriptController {
 
 			const nextWork = this.host.manuscriptManager.getWorkPath(request.file);
 			const workChanged = nextWork !== this.activeWorkPath;
-			if (workChanged || !this.cardsByPath.has(request.file.path)) {
+			const prevEntry = this.activeFilePath ? this.cardsByPath.get(this.activeFilePath) : undefined;
+			const prevBecameHidden = Boolean(
+				prevEntry &&
+				this.activeFilePath !== request.file.path &&
+				!this.host.manuscriptManager.isChapterVisibleInManuscript(prevEntry.file, request.file.path)
+			);
+			if (workChanged || !this.cardsByPath.has(request.file.path) || prevBecameHidden) {
 				this.rebuildCardsPreservingHost(request.file);
 			} else {
 				this.swapActiveCard(this.activeFilePath, request.file.path);
@@ -1263,47 +1285,64 @@ export class ImmersiveManuscriptController {
 		}
 	}
 
-	private waitForCompositionEnd(cm: EditorView, generation: number): Promise<boolean> {
-		if (!cm.composing) return Promise.resolve(true);
+	private waitForCompositionEnd(cm: EditorView, generation: number): Promise<'ended' | 'stale' | 'aborted'> {
+		if (!cm.composing) return Promise.resolve('ended');
 		const contentDom = cm.contentDOM;
 		const win = contentDom?.ownerDocument?.defaultView ?? this.ownerWindowRef ?? window;
+		const staleBlurredMs = 150;
+		const staleFocusedMs = 1000;
 
-		return new Promise<boolean>((resolve) => {
+		return new Promise<'ended' | 'stale' | 'aborted'>((resolve) => {
 			let settled = false;
 			let fallbackTimer: number | null = null;
-			const finish = (ok: boolean) => {
+			let lastActivityAt = Date.now();
+			const finish = (result: 'ended' | 'stale' | 'aborted') => {
 				if (settled) return;
 				settled = true;
 				contentDom?.removeEventListener?.('compositionend', onCompositionEnd);
+				contentDom?.removeEventListener?.('compositionupdate', onCompositionActivity);
+				contentDom?.removeEventListener?.('input', onCompositionActivity);
 				if (fallbackTimer !== null) win.clearTimeout(fallbackTimer);
 				if (this.compositionAbort === abort) {
 					this.compositionAbort = null;
 				}
-				resolve(ok);
+				resolve(result);
+			};
+
+			const onCompositionActivity = () => {
+				lastActivityAt = Date.now();
 			};
 
 			const onCompositionEnd = () => {
 				win.setTimeout(() => {
 					if (this.isDisposed || generation !== this.sessionGeneration) {
-						finish(false);
+						finish('aborted');
 						return;
 					}
-					finish(true);
+					finish('ended');
 				}, 0);
 			};
 
-			const abort = () => finish(false);
+			const abort = () => finish('aborted');
 			this.compositionAbort = abort;
 			contentDom?.addEventListener?.('compositionend', onCompositionEnd);
-			// 保护：若宿主异常未触发 compositionend，轮询退避等待组合状态结束
+			contentDom?.addEventListener?.('compositionupdate', onCompositionActivity);
+			contentDom?.addEventListener?.('input', onCompositionActivity);
+			// 保护：若宿主异常未触发 compositionend，轮询退避等待组合状态结束；若持续无组合活动则按残留标志放行
 			const poll = () => {
 				if (settled) return;
 				if (this.isDisposed || generation !== this.sessionGeneration) {
-					finish(false);
+					finish('aborted');
 					return;
 				}
 				if (!cm.composing) {
-					finish(true);
+					finish('ended');
+					return;
+				}
+				const staleLimitMs = cm.hasFocus === false ? staleBlurredMs : staleFocusedMs;
+				if (Date.now() - lastActivityAt >= staleLimitMs) {
+					Logger.warn('[ImmersiveManuscriptController] 检测到残留的 CM composing 状态，已结束等待并放行切章。');
+					finish('stale');
 					return;
 				}
 				fallbackTimer = win.setTimeout(poll, 50);
@@ -1973,40 +2012,67 @@ export class ImmersiveManuscriptController {
 		const contentDom = cm.contentDOM;
 		const win = contentDom?.ownerDocument?.defaultView ?? this.ownerWindowRef ?? window;
 		const generation = this.sessionGeneration;
+		const staleBlurredMs = 150;
+		const staleFocusedMs = 1000;
+		let lastActivityAt = Date.now();
+		let pollTimer: number | null = null;
 
-		const finish = () => {
+		const finish = (ignoreStaleComposing = false) => {
 			if (!this.refreshAfterComposeCleanup) return;
 			const cleanup = this.refreshAfterComposeCleanup;
 			this.refreshAfterComposeCleanup = null;
 			cleanup();
 			if (!this.isDisposed && generation === this.sessionGeneration) {
-				this.refreshChapterList();
+				this.refreshChapterList(ignoreStaleComposing);
 			}
+		};
+
+		const onCompositionActivity = () => {
+			lastActivityAt = Date.now();
 		};
 
 		const onCompositionEnd = () => {
 			win.setTimeout(() => {
 				if (cm.composing) return;
-				finish();
+				finish(false);
 			}, 0);
 		};
-		const pollTimer = win.setTimeout(() => {
-			if (!cm.composing) {
-				finish();
-			} else {
-				const retry = this.refreshAfterComposeCleanup;
-				this.refreshAfterComposeCleanup = null;
-				retry?.();
-				if (!this.isDisposed && generation === this.sessionGeneration) {
-					this.deferStructuralRefreshAfterComposition(cm);
-				}
-			}
-		}, 120);
 
+		const schedulePoll = () => {
+			pollTimer = win.setTimeout(() => {
+				pollTimer = null;
+				if (this.isDisposed || generation !== this.sessionGeneration) {
+					const cleanup = this.refreshAfterComposeCleanup;
+					this.refreshAfterComposeCleanup = null;
+					cleanup?.();
+					return;
+				}
+				if (!cm.composing) {
+					finish(false);
+					return;
+				}
+				const staleLimitMs = cm.hasFocus === false ? staleBlurredMs : staleFocusedMs;
+				if (Date.now() - lastActivityAt >= staleLimitMs) {
+					Logger.warn('[ImmersiveManuscriptController] 检测到残留的 CM composing 状态，已放行结构刷新。');
+					finish(true);
+					return;
+				}
+				schedulePoll();
+			}, 120);
+		};
+
+		schedulePoll();
 		contentDom?.addEventListener?.('compositionend', onCompositionEnd);
+		contentDom?.addEventListener?.('compositionupdate', onCompositionActivity);
+		contentDom?.addEventListener?.('input', onCompositionActivity);
 		this.refreshAfterComposeCleanup = () => {
 			contentDom?.removeEventListener?.('compositionend', onCompositionEnd);
-			win.clearTimeout(pollTimer);
+			contentDom?.removeEventListener?.('compositionupdate', onCompositionActivity);
+			contentDom?.removeEventListener?.('input', onCompositionActivity);
+			if (pollTimer !== null) {
+				win.clearTimeout(pollTimer);
+				pollTimer = null;
+			}
 		};
 	}
 
@@ -2018,7 +2084,7 @@ export class ImmersiveManuscriptController {
 		};
 		const onSelectionOrKey = () => {
 			if (this.isDisposed) return;
-			this.captureCurrentPosition(false);
+			this.scheduleScrollPositionCapture();
 		};
 		const onScrollbarPointerDown = (evt?: Event) => {
 			if (this.isDisposed) return;
@@ -2094,7 +2160,7 @@ export class ImmersiveManuscriptController {
 				ws.on('editor-change', (_editor, info) => {
 					if (this.isDisposed) return;
 					if (info?.file && info.file.path === this.activeFilePath) {
-						this.captureCurrentPosition(false);
+						this.scheduleScrollPositionCapture();
 						this.scheduleDebouncedPersist();
 					}
 				})
@@ -2215,6 +2281,22 @@ export class ImmersiveManuscriptController {
 				vault.on('delete', onDelete),
 				vault.on('modify', onModify)
 			);
+
+			const metadataCache = this.host.app.metadataCache;
+			if (metadataCache && typeof metadataCache.on === 'function') {
+				const onMetadataChanged = (changedFile: unknown) => {
+					if (this.isDisposed || !this.isMounted()) return;
+					if (!(changedFile instanceof TFile)) return;
+					if (!this.isFileInCurrentScope(changedFile)) return;
+					if (!this.host.manuscriptManager.isEligibleManuscriptChapter(changedFile)) return;
+					const shouldShow = this.host.manuscriptManager.isChapterVisibleInManuscript(changedFile, this.activeFilePath);
+					const currentlyShown = this.cardsByPath.has(changedFile.path);
+					if (shouldShow !== currentlyShown) {
+						scheduleRefresh();
+					}
+				};
+				this.eventRefs.push(metadataCache.on('changed', onMetadataChanged));
+			}
 		}
 	}
 
@@ -2268,6 +2350,7 @@ export class ImmersiveManuscriptController {
 		for (const ref of this.eventRefs) {
 			this.host.app.workspace?.offref?.(ref);
 			this.host.app.vault?.offref?.(ref);
+			this.host.app.metadataCache?.offref?.(ref);
 		}
 		this.eventRefs = [];
 	}

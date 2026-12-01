@@ -1,13 +1,11 @@
-import type { App, WorkspaceLeaf, TFile } from 'obsidian';
-import { MarkdownView } from 'obsidian';
+import type { App, TFile } from 'obsidian';
+import { editorInfoField } from 'obsidian';
 import { Prec, type Extension } from '@codemirror/state';
 import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { AccurateCountSettings } from '../types/settings';
 import type { CharacterManager } from '../services/CharacterManager';
 import { isLorePopoverEnabled } from '../utils/platform';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../ui/LoreHoverPopover';
-
-import { editorInfoField } from 'obsidian';
 
 export interface CharacterHoverPlugin extends LoreHoverPopoverPlugin {
 	characterManager: Pick<CharacterManager, 'cacheVersion' | 'getBookPathForFile' | 'getCharactersForBook' | 'getCharacterFile'>;
@@ -20,7 +18,7 @@ const touchStateMap = new WeakMap<EditorView, {startX: number, startY: number}>(
 /**
  * 构造角色名悬停的 CodeMirror 扩展
  */
-export function buildCharacterHoverExtension(app: App, plugin: CharacterHoverPlugin): Extension {
+export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPlugin): Extension {
 	
 	// 构建 ViewPlugin
 	const hoverPlugin = ViewPlugin.fromClass(class {
@@ -37,6 +35,12 @@ export function buildCharacterHoverExtension(app: App, plugin: CharacterHoverPlu
 		}
 
 		update(update: ViewUpdate) {
+			if (!isLorePopoverEnabled(plugin.settings)) {
+				if (this.decorations !== Decoration.none) {
+					this.decorations = Decoration.none;
+				}
+				return;
+			}
 			const currentVersion = plugin.characterManager?.cacheVersion || 0;
 			const file = this.getFile(update.view);
 			if (update.docChanged || update.viewportChanged || this.lastCacheVersion !== currentVersion || this.lastSourcePath !== file?.path) {
@@ -46,27 +50,13 @@ export function buildCharacterHoverExtension(app: App, plugin: CharacterHoverPlu
 		}
 
 		private getFile(view: EditorView): TFile | null {
-			try {
-				const file = view.state.field(editorInfoField).file;
-				if (file) return file;
-			} catch {
-				// Fallback 策略：在特殊视图模式下尝试从 workspace 检索
-			}
-
-			let foundFile: TFile | null = null;
-			app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-				const v = leaf.view;
-				if (v instanceof MarkdownView && v.editor) {
-					const cmEditor = v.editor as unknown as { cm: EditorView };
-					if (cmEditor.cm === view) {
-						foundFile = v.file;
-					}
-				}
-			});
-			return foundFile;
+			return view.state.field(editorInfoField, false)?.file ?? null;
 		}
 
 		buildDecorations(view: EditorView, activeFile = this.getFile(view)): DecorationSet {
+			if (!isLorePopoverEnabled(plugin.settings)) {
+				return Decoration.none;
+			}
 			const builder = [];
 			this.lastSourcePath = activeFile?.path;
 

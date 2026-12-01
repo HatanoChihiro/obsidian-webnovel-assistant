@@ -179,8 +179,9 @@
 
 	body.is-phone .wn-timeline-type-badge {
 		font-size: var(--wn-phone-font-meta);
-		padding: 1px 4px;
-		margin-right: 4px;
+		padding: 1px 6px;
+		margin-right: 0;
+		flex-shrink: 0;
 	}
 
 	body.is-phone .wn-timeline-content,
@@ -373,7 +374,6 @@
 	}
 
 	body.is-phone .wn-foreshadowing-entry-tag,
-	body.is-phone .wn-foreshadowing-status-pill,
 	body.is-phone .wn-badge-foreshadowing {
 		font-size: var(--wn-phone-font-meta);
 		padding: 2px 6px;

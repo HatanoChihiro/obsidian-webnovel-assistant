@@ -4,6 +4,7 @@ export type GraphMarkerStyle = 'ring' | 'dot' | 'arrow' | 'none';
 
 
 export interface ThemeColors {
+	isDark: boolean;
 	accent: string;
 	textNormal: string;
 	textMuted: string;
@@ -113,7 +114,6 @@ export interface GraphRenderState {
 	panY: number;
 	selectedNode: GraphNode | null;
 	hoveredNode: GraphNode | null;
-	isLocalMode: boolean;
 	localFocusNode: GraphNode | null;
 	edgeDrawModeMap: Map<GraphEdge, 'hide' | 'bidirectional'>;
 	edgeOffsetMap: Map<GraphEdge, number>;
@@ -440,6 +440,7 @@ export class GraphRenderer {
 		const rawPulseColor = rootStyle?.getPropertyValue('--wna-rg-pulse-color').trim();
 
 		const colors: ThemeColors = {
+			isDark,
 			accent: getColor('--interactive-accent', fallbackAccent),
 			textNormal: getColor('--text-normal', fallbackTextNormal),
 			textMuted: getColor('--text-muted', fallbackTextMuted),
@@ -1089,8 +1090,7 @@ export class GraphRenderer {
 		const trailRatio = colors.pulseTrailRatio ?? GRAPH_STYLE_DEFAULTS.PULSE_TRAIL_RATIO;
 		const t = (animTime % period) / period;
 
-		const doc = (typeof activeDocument !== 'undefined' ? activeDocument : null);
-		const isDark = doc?.body ? doc.body.classList.contains('theme-dark') : true;
+		const isDark = colors.isDark ?? true;
 
 		// 深色模式下混合白色产生柔和发光，浅色模式下保持饱和鲜明色与高透明度以确保白底清晰可见，且严格联动外部 alpha 与自定义变量
 		const pulseBaseColor = colors.pulseColor || baseColor;
@@ -1181,8 +1181,7 @@ export class GraphRenderer {
 		const trailRatio = colors.pulseTrailRatio ?? GRAPH_STYLE_DEFAULTS.PULSE_TRAIL_RATIO;
 		const t = (animTime % period) / period;
 
-		const doc = (typeof activeDocument !== 'undefined' ? activeDocument : null);
-		const isDark = doc?.body ? doc.body.classList.contains('theme-dark') : true;
+		const isDark = colors.isDark ?? true;
 
 		// 深色模式下混合白色产生柔和发光，浅色模式下保持饱和鲜明色与高透明度以确保白底清晰可见，且严格联动外部 alpha 与自定义变量
 		const pulseBaseColor = colors.pulseColor || baseColor;

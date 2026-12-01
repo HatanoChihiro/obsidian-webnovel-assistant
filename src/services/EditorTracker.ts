@@ -94,9 +94,16 @@ export class EditorTracker {
 		}
 
 		this.displayWordCount(view, content, currentCount);
-		this.plugin.refreshStatusViews();
-		this.plugin.mobileFloatingStats?.update();
-		this.plugin.immersiveModeManager?.refreshMobileTopBar?.();
+		const refreshUi = () => {
+			this.plugin.refreshStatusViews();
+			this.plugin.mobileFloatingStats?.update();
+			this.plugin.immersiveModeManager?.refreshMobileTopBar?.();
+		};
+		if (typeof this.plugin.statisticsManager?.withKnownChapterWords === 'function') {
+			this.plugin.statisticsManager.withKnownChapterWords(view.file.path, currentCount, refreshUi);
+		} else {
+			refreshUi();
+		}
 	}
 
 	/**
@@ -128,8 +135,15 @@ export class EditorTracker {
 		}
 		if (isActive) {
 			this.displayWordCount(view, content, count);
-			this.plugin.refreshStatusViews();
-			this.plugin.mobileFloatingStats?.update();
+			const refreshUi = () => {
+				this.plugin.refreshStatusViews();
+				this.plugin.mobileFloatingStats?.update();
+			};
+			if (isEligible && typeof this.plugin.statisticsManager?.withKnownChapterWords === 'function') {
+				this.plugin.statisticsManager.withKnownChapterWords(file.path, count, refreshUi);
+			} else {
+				refreshUi();
+			}
 		}
 	}
 

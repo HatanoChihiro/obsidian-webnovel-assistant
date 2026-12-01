@@ -381,13 +381,6 @@
 	color: var(--text-muted);
 }
 
-.wn-mini-chart-empty {
-	color: var(--text-muted);
-	font-size: 0.75em;
-	padding: 10px 0;
-	text-align: center;
-}
-
 /* -- StatusView -- */
 
 .webnovel-work-goal {

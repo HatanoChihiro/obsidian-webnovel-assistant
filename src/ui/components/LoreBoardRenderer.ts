@@ -1,5 +1,5 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
-import { TFile, setIcon, Component, type App } from 'obsidian';
+import { TFile, setIcon, setTooltip, type Component, type App } from 'obsidian';
 import { t, getLocale } from '../../i18n';
 import { reconcileGraphData, type GraphEdge, type RelationGraphManager } from '../../services/RelationGraphManager';
 import { ForceLayoutEngine } from '../../services/ForceLayoutEngine';
@@ -14,6 +14,7 @@ import { LoreCardPreview } from './LoreCardPreview';
 import { LoreEditModal, type LoreEditPlugin } from '../LoreEditModal';
 import { DraggableListHelper } from '../../utils/DraggableListHelper';
 import { openFileAndFocus, smartLocateAndHighlight, getLeafForFileNavigation } from '../../utils/leaf';
+import { getDeterministicChapterDisplayOrder } from '../../utils/chapterDisplayOrder';
 
 export type LoreBoardCardsCharacterManager = Pick<
     CharacterManager,
@@ -46,7 +47,7 @@ export type LoreBoardRelationGraphManager = Pick<
 
 export type LoreBoardSettings = LoreBoardCardsSettings &
     Pick<AccurateCountSettings, 'loreBoardLayout'> &
-    Partial<Pick<AccurateCountSettings, 'enableLorePopover' | 'enableMobileLorePopover'>>;
+    Partial<Pick<AccurateCountSettings, 'enableLorePopover' | 'enableMobileLorePopover' | 'enableSmartChapterSort' | 'customSortOrder'>>;
 
 export interface LoreBoardPlugin extends LoreBoardCardsPlugin {
     characterManager: LoreBoardCharacterManager;
@@ -106,9 +107,9 @@ export class LoreBoardRenderer {
         plugin: LoreBoardCardsPlugin,
         currentBookPath: string,
         allCharacters: string[],
-        matchedLoreHeadings?: ReadonlySet<string>,
-        reloadBoard?: () => void,
-        ownerComponent?: Component,
+        matchedLoreHeadings: ReadonlySet<string> | undefined,
+        reloadBoard: (() => void) | undefined,
+        ownerComponent: Component,
         options?: {
             hideTabs?: boolean;
         }
@@ -185,9 +186,6 @@ export class LoreBoardRenderer {
             // Unique mime type to restrict cross-file dragging
             const mimeType = `application/wn-lore-${path.replace(/[^a-z0-9]/gi, '').toLowerCase()}`;
 
-            const boardComponent = ownerComponent ?? new Component();
-            if (!ownerComponent) boardComponent.load();
-
             const isPreviewEnabled = Boolean(plugin.settings?.loreCardPreviewEnabled);
 
             const bodyReads: LoreBodyReadCache = new Map();
@@ -201,10 +199,10 @@ export class LoreBoardRenderer {
                             settings: plugin.settings,
                             characterManager: plugin.characterManager
                         });
-                        boardComponent.addChild(preview);
+                        ownerComponent.addChild(preview);
                     }
 
-                    await LoreCardRenderer.buildCardDOM(cardContainer, entry, { app, settings: plugin.settings, characterManager: plugin.characterManager }, boardComponent, {
+                    await LoreCardRenderer.buildCardDOM(cardContainer, entry, { app, settings: plugin.settings, characterManager: plugin.characterManager }, ownerComponent, {
                         draggable: !group.isBorrowed,
                         dragDataMimeType: mimeType,
                         hideEditButton: group.isBorrowed,
@@ -261,11 +259,7 @@ export class LoreBoardRenderer {
                 }
                 return;
             }
-            for (const tab of tabEls) {
-                const selected = tab.path === activePath;
-                tab.el.toggleClass('is-active', selected);
-                tab.el.setAttr('aria-pressed', selected ? 'true' : 'false');
-            }
+            this.syncFileTabSelection(tabEls, activePath);
             for (const p of panels) {
                 const visible = activePath === '' || p.path === activePath;
                 p.panel.hidden = !visible;
@@ -279,18 +273,7 @@ export class LoreBoardRenderer {
         };
 
         if (!options?.hideTabs) {
-            // tab 点击切换（激活项持久化到插件设置）
-            for (const tab of tabEls) {
-                tab.el.onclick = () => {
-                    if (tab.path === activePath) return;
-                    activePath = tab.path;
-                    plugin.settings.loreBoardActiveFile = tab.path || undefined;
-                    if (plugin.saveSettings) {
-                        void plugin.saveSettings();
-                    }
-                    applyView();
-                };
-            }
+            this.bindFileTabSwitching(tabEls, () => activePath, (nextPath) => { activePath = nextPath; }, plugin, applyView);
         }
 
         applyView();
@@ -435,7 +418,14 @@ export class LoreBoardRenderer {
             }
         }
 
-        for (const file of files) {
+        const orderedFiles = getDeterministicChapterDisplayOrder(files, {
+            currentBookPath: bookPath,
+            isDescending: false,
+            enableSmartChapterSort: plugin.settings.enableSmartChapterSort ?? true,
+            customSortOrder: plugin.settings.customSortOrder
+        });
+
+        for (const file of orderedFiles) {
             const cache = app.metadataCache.getFileCache(file);
             const loreArray = cache?.frontmatter?.lore as unknown;
             if (Array.isArray(loreArray)) {
@@ -459,20 +449,27 @@ export class LoreBoardRenderer {
             return;
         }
 
-        let explicitEdges: GraphEdge[] = [];
+        const explicitEdgesBySource = new Map<string, GraphEdge[]>();
         try {
             const effectiveFiles = plugin.characterManager.getEffectiveLoreFiles(bookPath);
             if (effectiveFiles.length > 0) {
                 const graphManager = plugin.relationGraphManager;
-                const data = await graphManager.buildGraphData(effectiveFiles[0], { files: effectiveFiles, enableGlobal: false, autoLinkMentions: true });
-                explicitEdges = data.edges.filter(e => e.type === 'explicit');
+                const data = await graphManager.buildGraphData(effectiveFiles[0], { files: effectiveFiles, enableGlobal: false, autoLinkMentions: false });
+                for (const edge of data.edges) {
+                    if (edge.type !== 'explicit') continue;
+                    const list = explicitEdgesBySource.get(edge.source);
+                    if (list) list.push(edge);
+                    else explicitEdgesBySource.set(edge.source, [edge]);
+                }
             }
         } catch (e) { console.error(e); }
 
+        const loreTotals = new Map<string, number>();
+        for (const [loreName, chapters] of loreToChapters.entries()) {
+            loreTotals.set(loreName, chapters.reduce((acc, curr) => acc + curr.count, 0));
+        }
         const sortedLores = Array.from(loreToChapters.entries()).sort((a, b) => {
-            const sumA = a[1].reduce((acc, curr) => acc + curr.count, 0);
-            const sumB = b[1].reduce((acc, curr) => acc + curr.count, 0);
-            return sumB - sumA;
+            return (loreTotals.get(b[0]) ?? 0) - (loreTotals.get(a[0]) ?? 0);
         });
 
         // --- 文件选项卡（与卡片模式同源：按词条所属设定文件分组，仅当存在 2 个及以上设定文件时渲染） ---
@@ -526,7 +523,7 @@ export class LoreBoardRenderer {
             };
 
             const relationsSpan = leftContainer.createSpan('wn-lore-board-group-relations');
-            const sourceEdges = explicitEdges.filter(e => e.source === loreName);
+            const sourceEdges = explicitEdgesBySource.get(loreName) ?? [];
             if (sourceEdges.length > 0) {
                 const groupedByLabel = new Map<string, string[]>();
                 for (const edge of sourceEdges) {
@@ -544,19 +541,44 @@ export class LoreBoardRenderer {
             countSpan.setText(t('corkboard.lore-total-count', { count: totalCount.toString() }) || `共出现 ${totalCount} 次`);
 
             const cardsContainer = groupDiv.createDiv('wn-lore-board-cards');
-            chapterList.sort((a, b) => b.count - a.count);
+            const maxChapterCount = chapterList.reduce((max, curr) => Math.max(max, curr.count), 0);
+            const minChapterCount = chapterList.reduce((min, curr) => Math.min(min, curr.count), Number.POSITIVE_INFINITY);
+            const hasPeakChapter = chapterList.length > 1 && maxChapterCount > minChapterCount;
 
-            for (const item of chapterList) {
+            chapterList.forEach((item, index) => {
+                const isFirstAppearance = index === 0;
+                const isPeakAppearance = hasPeakChapter && item.count === maxChapterCount;
                 const miniCard = cardsContainer.createDiv('wn-lore-board-mini-card');
+                if (isFirstAppearance) miniCard.addClass('is-first-appearance');
+                if (isPeakAppearance) miniCard.addClass('is-peak-appearance');
+                if (isFirstAppearance && isPeakAppearance) {
+                    setTooltip(miniCard, t('corkboard.lore-first-and-peak-appearance'));
+                } else if (isFirstAppearance) {
+                    setTooltip(miniCard, t('corkboard.lore-first-appearance'));
+                } else if (isPeakAppearance) {
+                    setTooltip(miniCard, t('corkboard.lore-peak-appearance'));
+                }
+
                 miniCard.onclick = () => {
                     void (async () => {
                         const targetLeaf = getLeafForFileNavigation(app, item.chapter);
                         await openFileAndFocus(app, targetLeaf, item.chapter);
                     })();
                 };
+
+                if (isFirstAppearance) {
+                    const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-first' });
+                    marker.setAttr('aria-hidden', 'true');
+                    setIcon(marker, 'flag');
+                }
                 miniCard.createDiv({ text: item.chapter.basename, cls: 'wn-lore-board-mini-card-title' });
                 miniCard.createDiv({ text: `×${item.count}`, cls: 'wn-lore-board-mini-card-count' });
-            }
+                if (isPeakAppearance) {
+                    const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-peak' });
+                    marker.setAttr('aria-hidden', 'true');
+                    setIcon(marker, 'flame');
+                }
+            });
         }
 
         // 文件选项卡过滤：与卡片模式一致，DOM 常驻、仅切换显隐，激活项持久化到插件设置
@@ -565,29 +587,53 @@ export class LoreBoardRenderer {
                 for (const row of groupRows) row.el.hidden = false;
                 return;
             }
-            for (const tab of tabEls) {
-                const selected = tab.path === activePath;
-                tab.el.toggleClass('is-active', selected);
-                tab.el.setAttr('aria-pressed', selected ? 'true' : 'false');
-            }
+            this.syncFileTabSelection(tabEls, activePath);
             for (const row of groupRows) {
                 row.el.hidden = activePath !== '' && row.groupKey !== activePath;
             }
         };
 
+        this.bindFileTabSwitching(tabEls, () => activePath, (nextPath) => { activePath = nextPath; }, plugin, applyView);
+
+        applyView();
+    }
+
+    private static syncFileTabSelection(
+        tabEls: Array<{ path: string; el: HTMLButtonElement }>,
+        activePath: string
+    ): void {
+        for (const tab of tabEls) {
+            const selected = tab.path === activePath;
+            tab.el.toggleClass('is-active', selected);
+            tab.el.setAttr('aria-pressed', selected ? 'true' : 'false');
+        }
+    }
+
+    private static bindFileTabSwitching(
+        tabEls: Array<{ path: string; el: HTMLButtonElement }>,
+        getActivePath: () => string,
+        setActivePath: (nextPath: string) => void,
+        plugin: Pick<LoreBoardPlugin, 'settings' | 'saveSettings'>,
+        onChanged: () => void
+    ): void {
         for (const tab of tabEls) {
             tab.el.onclick = () => {
-                if (tab.path === activePath) return;
-                activePath = tab.path;
+                if (tab.path === getActivePath()) return;
+                setActivePath(tab.path);
                 plugin.settings.loreBoardActiveFile = tab.path || undefined;
                 if (plugin.saveSettings) {
                     void plugin.saveSettings();
                 }
-                applyView();
+                onChanged();
             };
         }
+    }
 
-        applyView();
+    private static getInitialGraphScale(nodeCount: number): number {
+        if (nodeCount <= 6) return 2.2;
+        if (nodeCount <= 12) return 1.6;
+        if (nodeCount <= 25) return 1.2;
+        return 1.0;
     }
 
     private static async renderGraph(
@@ -649,15 +695,8 @@ export class LoreBoardRenderer {
 
         const engine = new ForceLayoutEngine(data.nodes, data.edges, initialWidth, initialHeight);
 
-        let initialScale = 1.0;
         const nodeCount = data.nodes.length;
-        if (nodeCount <= 6) {
-            initialScale = 2.2;
-        } else if (nodeCount <= 12) {
-            initialScale = 1.6;
-        } else if (nodeCount <= 25) {
-            initialScale = 1.2;
-        }
+        const initialScale = this.getInitialGraphScale(nodeCount);
 
         const state: GraphRenderState = {
             graphData: data,
@@ -666,7 +705,6 @@ export class LoreBoardRenderer {
             panY: 0,
             selectedNode: null,
             hoveredNode: null,
-            isLocalMode: false,
             localFocusNode: null,
             edgeDrawModeMap: new Map(),
             edgeOffsetMap: new Map(),
@@ -680,6 +718,7 @@ export class LoreBoardRenderer {
         let cachedThemeMode: boolean | null = null;
         let currentColors: ThemeColors | null = null;
 
+        const HOVER_PULSE_FRAME_INTERVAL_MS = 45;
         let animationFrameId = 0;
         let currentAnimationToken = 0;
         let needsRender = true;
@@ -687,7 +726,7 @@ export class LoreBoardRenderer {
         const isHidden = () => {
             if (isDisposed || !canvas.isConnected) return true;
             const doc = canvas.ownerDocument;
-            if (doc && doc.visibilityState === 'hidden') return true;
+            if (doc && (doc.hidden || doc.visibilityState === 'hidden')) return true;
             const rect = graphWrapper.getBoundingClientRect();
             return rect.width === 0 || rect.height === 0;
         };
@@ -714,16 +753,10 @@ export class LoreBoardRenderer {
             if (isFirstLoad) {
                 state.panX = 0;
                 state.panY = 0;
-                if (nodeCount <= 6) {
-                    state.scale = 2.2;
-                } else if (nodeCount <= 12) {
-                    state.scale = 1.6;
-                } else if (nodeCount <= 25) {
-                    state.scale = 1.2;
-                } else {
-                    state.scale = 1.0;
-                }
+                state.scale = this.getInitialGraphScale(nodeCount);
             }
+
+            let lastPulseRenderTime = 0;
 
             const loop = () => {
                 if (currentAnimationToken !== token) return;
@@ -739,8 +772,10 @@ export class LoreBoardRenderer {
                     if (running) physicsRunning = true;
                 }
 
-                const hasActiveFocus = Boolean(state.hoveredNode || state.selectedNode);
-                if (physicsRunning || needsRender || hasActiveFocus) {
+                const hasHoverPulse = Boolean(state.hoveredNode);
+                const now = performance.now();
+                const shouldRenderHoverPulse = hasHoverPulse && (now - lastPulseRenderTime >= HOVER_PULSE_FRAME_INTERVAL_MS);
+                if (physicsRunning || needsRender || shouldRenderHoverPulse) {
                     const isDark = canvas.ownerDocument.body.classList.contains('theme-dark');
                     if (!currentColors || cachedThemeMode !== isDark) {
                         cachedThemeMode = isDark;
@@ -749,12 +784,15 @@ export class LoreBoardRenderer {
                     }
                     const w = canvas.width / GraphRenderer.DPR;
                     const h = canvas.height / GraphRenderer.DPR;
-                    state.animTime = performance.now();
+                    state.animTime = now;
                     GraphRenderer.render(ctx, w, h, data, state, currentColors);
                     needsRender = false;
+                    if (hasHoverPulse) {
+                        lastPulseRenderTime = now;
+                    }
                 }
 
-                if (physicsRunning || hasActiveFocus) {
+                if (physicsRunning || hasHoverPulse) {
                     animationFrameId = ownerWin.requestAnimationFrame(loop);
                 } else {
                     animationFrameId = 0;
@@ -911,7 +949,6 @@ export class LoreBoardRenderer {
             },
             onBackgroundDoubleClick: () => {
                 hoverAdapter.cancel();
-                state.isLocalMode = false;
                 state.localFocusNode = null;
                 state.selectedNode = null;
                 requestRender();

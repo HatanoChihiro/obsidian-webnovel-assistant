@@ -1,3 +1,69 @@
+## 🛠 v4.2.2
+
+### 新增功能
+
+#### 沉浸原稿模式章节筛选与单章覆盖
+
+- **按章节状态筛选**：开启原稿模式后，可在插件设置或沉浸模式快捷设置（桌面端顶栏原稿设置按钮／移动端快捷设置）中按章节状态勾选原稿瀑布流显示的章节；至少保留一项，当前正在编辑的章节始终显示。
+- **列表置灰与参考查看**：未勾选或已屏蔽的非活跃章节在沉浸章节列表中置灰显示且不可单击跳转，桌面端仍可右键设为参考文档。
+- **单章持久化覆盖**：桌面端双击（移动端长按）列表中的章节，可常态化单独显示或屏蔽该章节（再次操作取消），优先级高于状态筛选。
+
+#### 时间轴多类型事件与事件级设定关联
+
+- **单节点多类型分组**：同一时间节点内可按类型分组记录多条不同类型的事件，无需为同一时间点重复创建节点。
+- **事件级设定关联**：支持为单条事件独立关联设定，并在事件卡片底部常显设定编辑入口；旧版节点级设定继续兼容。
+- **待排事件一站式配置**：待排区添加或编辑事件时，可在同一弹窗中完成类型选择（支持新增类型）与可搜索的多选设定关联。
+- **横向轨迹双视图与快捷编辑**：顶部统一精简为单行「时间」轴，右上角支持在「设定轨迹」与新增的「类型轨迹」间一键切换，并与「显示章节摘要」开关并排展示；设定轨迹卡片附带可点击的类型徽章支持快捷改型并实时刷新样式，类型轨迹按事件类型（含独立的「未定义类型」泳道）纵向分道并在卡片上展示设定徽章与快捷编辑入口。
+
+#### 日语界面本地化
+
+- 新增日语（`日本語`）界面语言支持，支持在插件设置中手动切换或随 Obsidian 语言自动匹配，并同步适配日语默认章节命名规则与伏笔、时间轴、设定、任务等文档字段解析（感谢 @kuuhakuhahsi 在 PR #62 中的日语翻译贡献）。
+
+### 功能优化
+
+- 设定看板表格模式中，各设定条目下的出现章节改为按实际章节顺序排列，并对初登场章节与当前出场频次最高的章节提供主题色边框高亮与标识。
+- 统一瀑布流、待排事件区、横向轨迹与侧边栏时间轴的类型主题色板，并为时间轴看板与时间线侧面板中的关联设定徽章按设定名称分配稳定的 16 色主题区分色；不同类型事件卡片以主题色条与类型标签区分，点击标签即可快速切换类型，同时优化手机端事件卡片宽度、横向轨迹全屏操作栏与弹窗顶部布局。
+- 优化插件启动与运行性能：专注计时器改为按需启动后台线程、减少启动期重复文件扫描与无变更缓存写盘、跳过设定看板表格模式下多余的正文提及扫描，并优化沉浸原稿输入时的排版计算。
+
+### Bug 修复
+
+- 修复手机端时间轴「未关联章节」列表折叠分卷无效的问题。
+- 修复沉浸原稿模式下输入法状态异常残留导致无法切换章节的问题。
+- 修复合并章节预览中选中文本修订弹窗标题显示原始翻译键名及备注标签未随界面语言翻译的问题。
+
+### English Changelog
+
+#### New Features
+
+##### Manuscript Mode Chapter Filtering & Per-Chapter Overrides
+
+- **Chapter status filtering**: When manuscript mode is enabled, choose which chapter statuses appear in the manuscript flow from plugin settings or the immersive quick settings panel (the desktop top-bar manuscript gear or mobile quick settings). At least one status must remain selected, and the active chapter is always shown.
+- **Dimmed list items & reference access**: Unchecked or excluded inactive chapters remain visible but dimmed and non-clickable in the immersive chapter list; desktop users can still right-click them to open as reference.
+- **Persistent per-chapter overrides**: Double-click on desktop (or long-press on mobile) any chapter in the list to persistently include or exclude it regardless of status filters; repeat the action to reset.
+
+##### Multi-Type Timeline Nodes & Per-Event Lore Associations
+
+- **Multi-type grouping per node**: Record events of different types grouped inside a single timeline node without duplicating the same time point.
+- **Per-event lore associations**: Link lore entries independently to individual events, with a persistent lore edit button at the bottom of each event card while preserving compatibility with legacy node-level lore links.
+- **Combined pending-event picker**: Add or update pending timeline events in a single modal with type selection (including creating new types) and a searchable multi-select lore picker.
+- **Dual-mode horizontal trajectory & quick editing**: Simplified the top header into a single unified Time axis and added a quick toggle beside the chapter summary button to switch between Lore Trajectory and Type Trajectory; lore trajectory cards display clickable type badges with instant style updates, while type trajectory lanes group events by type (with a separate Undefined type lane) and display lore badges with a quick-edit button on each card.
+
+##### Japanese Localization
+
+- Added Japanese (`日本語`) UI localization with automatic locale detection, manual switching in plugin settings, Japanese default chapter naming rules, and Japanese Markdown field parsing for foreshadowing, timeline, lore, and task notes (thanks to @kuuhakuhahsi for the Japanese translation contribution in PR #62).
+
+#### Improvements
+
+- Ordered appearing chapters in the lore board’s table view by actual chapter order instead of per-chapter mention count, and highlighted first-appearance and most-frequent chapters with accent borders and indicators.
+- Unified timeline event type colors across the waterfall board, pending events, trajectory view, and timeline sidebar, and assigned stable 16-color theme hues by lore name to associated lore badges in the timeline board and timeline sidebar; added clickable type badges for quick editing, plus wider phone event cards, aligned mobile fullscreen trajectory controls, and cleaner mobile modal headers.
+- Improved startup and runtime performance by lazily starting the focus-timer worker, avoiding redundant startup file scans and unchanged cache writes, skipping unused mention scanning in the lore board's table view, and reducing layout work while typing in immersive manuscript mode.
+
+#### Bug Fixes
+
+- Fixed volume collapsing not hiding chapter cards in the timeline’s Unassociated Chapters list on phones.
+- Fixed chapter switching getting stuck in immersive manuscript mode when the editor’s input-method composition state remained active after input ended.
+- Fixed the selected-text revision modal in Chapter Merge preview displaying the raw translation key as its title and keeping the revision note label untranslated.
+
 ## 🛠 v4.2.1
 
 ### 新增功能

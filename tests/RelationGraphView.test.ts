@@ -909,4 +909,88 @@ describe('RelationGraphView hover previews', () => {
 		);
 		await borrowedFixture.view.onClose();
 	});
+
+	it('stops rAF loop after static highlight frame when only selectedNode is set and throttles hover pulse (~22fps)', async () => {
+		const fixture = createGraphTestFixture({ enableLorePopover: false });
+		let nextFrameId = 1;
+		const scheduledFrames = new Map<number, FrameRequestCallback>();
+		const ownerWin = ownerDocument.defaultView!;
+		const origRaf = ownerWin.requestAnimationFrame;
+		const origCancel = ownerWin.cancelAnimationFrame;
+		ownerWin.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+			const id = nextFrameId++;
+			scheduledFrames.set(id, cb);
+			return id;
+		});
+		ownerWin.cancelAnimationFrame = vi.fn((id: number) => {
+			scheduledFrames.delete(id);
+		});
+		const runNextFrame = () => {
+			const first = scheduledFrames.entries().next().value as [number, FrameRequestCallback] | undefined;
+			if (!first) return false;
+			scheduledFrames.delete(first[0]);
+			first[1](performance.now());
+			return true;
+		};
+
+		try {
+			await fixture.view.onOpen();
+			await fixture.view.loadGraphForFile(fixture.nodeFile.path);
+			// Drain initial physics frames (mock engine tick returns false immediately)
+			const renderSpy = vi.spyOn(GraphRenderer, 'render');
+			renderSpy.mockClear();
+			runNextFrame();
+			expect(scheduledFrames.size).toBe(0);
+
+			// Selecting a node without hovering renders one static highlight frame and stops rAF
+			const renderState = (fixture.view as unknown as { renderState: GraphRenderState }).renderState;
+			renderState.selectedNode = fixture.nodeA;
+			(fixture.view as unknown as { requestRender: () => void }).requestRender();
+			expect(scheduledFrames.size).toBe(1);
+			renderSpy.mockClear();
+			runNextFrame();
+			expect(renderSpy).toHaveBeenCalledTimes(1);
+			expect(scheduledFrames.size).toBe(0);
+
+			// Hovering a node keeps rAF alive and throttles renders to >= 45ms
+			let fakeNow = 1000;
+			const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
+			try {
+				renderState.hoveredNode = fixture.nodeA;
+				(fixture.view as unknown as { requestRender: () => void }).requestRender();
+				renderSpy.mockClear();
+
+				// Initial hover frame renders immediately
+				runNextFrame();
+				expect(renderSpy).toHaveBeenCalledTimes(1);
+				expect(scheduledFrames.size).toBe(1);
+
+				// 16ms later (< 45ms): skips render but keeps rAF scheduled
+				fakeNow += 16;
+				runNextFrame();
+				expect(renderSpy).toHaveBeenCalledTimes(1);
+				expect(scheduledFrames.size).toBe(1);
+
+				// Another 30ms later (total 46ms >= 45ms): renders pulse frame
+				fakeNow += 30;
+				runNextFrame();
+				expect(renderSpy).toHaveBeenCalledTimes(2);
+				expect(scheduledFrames.size).toBe(1);
+
+				// When document becomes hidden (doc.hidden = true), loop stops immediately
+				Object.defineProperty(ownerDocument, 'hidden', { value: true, configurable: true });
+				fakeNow += 50;
+				runNextFrame();
+				expect(renderSpy).toHaveBeenCalledTimes(2);
+				expect(scheduledFrames.size).toBe(0);
+			} finally {
+				perfSpy.mockRestore();
+				Object.defineProperty(ownerDocument, 'hidden', { value: false, configurable: true });
+			}
+			await fixture.view.onClose();
+		} finally {
+			ownerWin.requestAnimationFrame = origRaf;
+			ownerWin.cancelAnimationFrame = origCancel;
+		}
+	});
 });

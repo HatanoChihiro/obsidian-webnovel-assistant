@@ -9,11 +9,6 @@
  * - 链接目标路径（保留链接可见文字进行检测）
  */
 
-export interface ExcludedRange {
-	start: number;
-	end: number;
-}
-
 /**
  * 提取文本中所有需要排除扫描的 UTF-16 区间
  */

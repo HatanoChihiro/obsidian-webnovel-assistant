@@ -11,7 +11,12 @@ import type { ValidationResult } from '../utils/validation';
 import { JsonSnapshotStore } from '../utils/JsonSnapshotStore';
 import { normalizeLoreTemplateHistory } from '../services/LoreTemplateService';
 import { sanitizeWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
-import { sanitizeManuscriptPosition, sanitizeWorkManuscriptPositions } from '../services/ImmersiveManuscriptManager';
+import {
+	sanitizeManuscriptChapterOverrides,
+	sanitizeManuscriptPosition,
+	sanitizeManuscriptVisibleStatuses,
+	sanitizeWorkManuscriptPositions
+} from '../services/ImmersiveManuscriptManager';
 import { sanitizeMobileAuxPanelState, sanitizeMobileCutoutOffset } from '../services/MobileImmersivePanelGeometry';
 import { sanitizeMobileDashboardItems } from '../services/MobileDashboardStats';
 
@@ -167,6 +172,14 @@ export class SettingsManager {
 				{ name: '英文章節 (Chapter 1, Ch.1)', pattern: '^[Cc]h(?:apter)?\\.?\\s*(\\d+)', enabled: false },
 				{ name: '全能括號 ( (1)、【30】 )', pattern: '^[（\\(【「{]([0-9零一二三四五六七八九十百千万萬]+)[）\\)】」}]', enabled: false },
 			];
+		} else if (adjusted.chapterNamingRules && locale === 'ja') {
+			adjusted.chapterNamingRules = [
+				{ name: 'アラビア数字（第1話、第1章、第01章）', pattern: '^(?:第(\\d+)[話章节節回卷巻部册冊篇]?|第?(\\d+)[話章节節回卷巻部册冊篇])', enabled: true },
+				{ name: '漢数字（第一話、第一章、第二章）', pattern: '^(?:第([零一二三四五六七八九十百千万萬壹贰貳叁參肆伍陆陸柒捌玖拾佰仟〇]+)[話章节節回卷巻部册冊篇]?|第?([零一二三四五六七八九十百千万萬壹贰貳叁參肆伍陆陸柒捌玖拾佰仟〇]+)[話章节節回卷巻部册冊篇])', enabled: true },
+				{ name: '数字とタイトル（1、01、001 タイトル）', pattern: '^(\\d+)(?:[ \\-].*)?$', enabled: true },
+				{ name: '英文章（Chapter 1、Ch.1）', pattern: '^[Cc]h(?:apter)?\\.?\\s*(\\d+)', enabled: false },
+				{ name: '括弧付き番号（(1)、【30】）', pattern: '^[（\\(【「{]([0-9零一二三四五六七八九十百千万萬]+)[）\\)】」}]', enabled: false },
+			];
 		} else if (adjusted.chapterNamingRules && locale === 'en') {
 			// 对于非中文环境，提供英文版本的默认规则，并默认启用英文章节和全能括号
 			adjusted.chapterNamingRules = [
@@ -255,10 +268,13 @@ export class SettingsManager {
 	}
 
 	private fixInvalidSettings(settings: AccurateCountSettings): AccurateCountSettings {
-		const fixed = JSON.parse(JSON.stringify(settings)) as AccurateCountSettings;
+		let fixed: AccurateCountSettings | null = null;
 		for (const rule of this.validationRules) {
-			const value = this.getNestedValue(fixed, rule.path);
+			const value = this.getNestedValue(fixed ?? settings, rule.path);
 			if (value !== undefined && !rule.validate(value)) {
+				if (!fixed) {
+					fixed = JSON.parse(JSON.stringify(settings)) as AccurateCountSettings;
+				}
 				const defaultValue = this.getNestedValue(this.defaultSettings, rule.path);
 				this.setNestedValue(
 					fixed as unknown as Record<string, unknown>,
@@ -275,7 +291,7 @@ export class SettingsManager {
 				Logger.warn(`[SettingsManager] 修复无效设置: ${rule.path} = ${strVal} -> ${strDefault}`);
 			}
 		}
-		return fixed;
+		return fixed ?? settings;
 	}
 
 	/**
@@ -329,7 +345,7 @@ export class SettingsManager {
 		settings: AccurateCountSettings,
 		oldData: unknown
 	): AccurateCountSettings {
-		const migrated = this.deepMerge(this.defaultSettings as unknown as Record<string, unknown>, settings as unknown as Record<string, unknown>) as unknown as AccurateCountSettings;
+		const migrated = settings;
 
 		migrated.loreTemplateHistory = normalizeLoreTemplateHistory(migrated.loreTemplateHistory);
 		migrated.workbenchSearchHistory = sanitizeWorkbenchSearchHistory(migrated.workbenchSearchHistory);
@@ -419,6 +435,12 @@ export class SettingsManager {
 			}
 
 			migrated.immersive.manuscriptModeEnabled = Boolean(migrated.immersive.manuscriptModeEnabled);
+			migrated.immersive.manuscriptVisibleStatuses = sanitizeManuscriptVisibleStatuses(
+				migrated.immersive.manuscriptVisibleStatuses
+			);
+			migrated.immersive.manuscriptChapterOverrides = sanitizeManuscriptChapterOverrides(
+				migrated.immersive.manuscriptChapterOverrides
+			);
 			const sanitizedLast = sanitizeManuscriptPosition(migrated.immersive.lastManuscriptPosition);
 			if (sanitizedLast) {
 				migrated.immersive.lastManuscriptPosition = sanitizedLast;

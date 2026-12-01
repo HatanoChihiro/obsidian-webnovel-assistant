@@ -26,6 +26,7 @@ import type { ImmersiveManuscriptManager } from '../services/ImmersiveManuscript
 import type { CacheManager } from '../services/CacheManager';
 import { ImmersiveManuscriptController } from './ImmersiveManuscriptController';
 import { ImmersiveReferenceSearchModal } from './ImmersiveReferenceSearchModal';
+import { ImmersiveManuscriptQuickModal } from './ImmersiveManuscriptQuickModal';
 import { ImmersiveTypewriterQuickModal } from './ImmersiveTypewriterQuickModal';
 import { preserveTypewriterViewport } from '../editor/TypewriterExtension';
 import { VIEW_TYPES } from '../constants';
@@ -160,6 +161,8 @@ export class ImmersiveModeManager {
 
 	private topBarEl: HTMLElement | null = null;
 	private updateInterval: number | null = null;
+	private updateIntervalWindow: Window | null = null;
+	private entryFailureRaf: { ownerWindow: Window; id: number } | null = null;
 	private immersiveNovelTitle: string = '';
 
 	// 追踪当前沉浸模式中的活跃叶子，用于精确抓取比例
@@ -193,8 +196,20 @@ export class ImmersiveModeManager {
 
 	// 顶部栏元素缓存
 	private topBarStatsEls: Record<string, HTMLElement> = {};
+	private topBarStatStates: Record<string, { shown: boolean; text: string }> = {};
+	private lastManuscriptControlShown: boolean | null = null;
+	private lastTypewriterControlsShown: boolean | null = null;
+	private taskProgressCache: {
+		folder: string;
+		entries: Awaited<ReturnType<TaskManager['loadEntries']>>;
+		fetchedAt: number;
+	} | null = null;
+	private taskProgressLoadPromise: Promise<Awaited<ReturnType<TaskManager['loadEntries']>>> | null = null;
+	private taskProgressLoadFolder: string | null = null;
 	private manuscriptControlsEl: HTMLElement | null = null;
 	private manuscriptToggle: ToggleComponent | null = null;
+	private manuscriptGearBtn: HTMLButtonElement | null = null;
+	private activeManuscriptQuickModal: ImmersiveManuscriptQuickModal | null = null;
 	private typewriterControlsEl: HTMLElement | null = null;
 	private typewriterToggle: ToggleComponent | null = null;
 	private typewriterGearBtn: HTMLButtonElement | null = null;
@@ -697,8 +712,16 @@ export class ImmersiveModeManager {
 			this.mobileController = null;
 		}
 		this.stopMobilePomodoroCheckTimer();
+		this.cancelEntryFailureRaf();
 		this.resetPomodoro();
 		this.unregisterImmersiveEventListeners();
+	}
+
+	private cancelEntryFailureRaf(): void {
+		if (this.entryFailureRaf) {
+			this.entryFailureRaf.ownerWindow.cancelAnimationFrame(this.entryFailureRaf.id);
+			this.entryFailureRaf = null;
+		}
 	}
 
 	/**
@@ -903,6 +926,7 @@ export class ImmersiveModeManager {
 					getCurrentWorkPath: () => this.currentMainWorkPath,
 					onRequestExit: () => this.exitImmersiveMode(),
 					onHandleManuscriptSettingChanged: enabled => this.handleManuscriptModeSettingChanged(enabled),
+					onHandleManuscriptVisibleStatusesChanged: () => this.handleManuscriptVisibleStatusesChanged(),
 					attachReferenceToolbar: (leaf) => this.attachReferenceToolbar(leaf),
 					syncMobileWorkReference: (leaf, file, workPath) => this.queueReferenceOpen(leaf, file, workPath, false),
 					invalidateReferenceLeaf: (leaf) => this.invalidateReferenceLeaf(leaf),
@@ -1059,13 +1083,20 @@ export class ImmersiveModeManager {
 			}
 			this.cleanup();
 			this.sanitizeNormalWorkspace(ownerDocument);
-			window.requestAnimationFrame(() => {
+			const rafWin = ownerDocument.defaultView ?? window;
+			this.cancelEntryFailureRaf();
+			const rafId = rafWin.requestAnimationFrame(() => {
+				if (this.entryFailureRaf?.id === rafId) {
+					this.entryFailureRaf = null;
+				}
+				if (this.isShuttingDownOrDestroyed) return;
 				this.app.workspace.updateOptions();
 				const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
 				if (activeView?.editor?.cm) {
 					activeView.editor.cm.dispatch({});
 				}
 			});
+			this.entryFailureRaf = { ownerWindow: rafWin, id: rafId };
 			showPluginNotice(t('immersive.enter-failed'));
 		} finally {
 			this.isTransitioning = false;
@@ -1266,7 +1297,7 @@ export class ImmersiveModeManager {
 						}
 
 						if (view && typeof view.refresh === 'function') {
-							try { void view.refresh(); } catch { /* ignored */ }
+							void Promise.resolve().then(() => view.refresh?.()).catch(() => {});
 						}
 					});
 
@@ -1633,10 +1664,13 @@ export class ImmersiveModeManager {
 
 		this.unregisterImmersiveEventListeners();
 
-		if (this.updateInterval) {
-			window.clearInterval(this.updateInterval);
+		if (this.updateInterval !== null) {
+			const intervalWin = this.updateIntervalWindow ?? this.sessionDocument.defaultView ?? window;
+			intervalWin.clearInterval(this.updateInterval);
 			this.updateInterval = null;
+			this.updateIntervalWindow = null;
 		}
+		this.cancelEntryFailureRaf();
 		for (const timer of this.pendingTimers) {
 			window.clearTimeout(timer);
 		}
@@ -1933,6 +1967,7 @@ export class ImmersiveModeManager {
 						}
 					} else {
 						await leaf.setViewState({ type: viewType });
+						await leaf.loadIfDeferred?.();
 					}
 				} catch (mountErr) {
 					Logger.error(`[ImmersiveModeManager] 挂载沉浸辅助视图 ${viewType} 失败:`, mountErr);
@@ -1998,9 +2033,13 @@ export class ImmersiveModeManager {
 			currentTime: centerDiv.createSpan({ cls: 'wn-stat-item' })
 		};
 
-		for (const el of Object.values(this.topBarStatsEls)) {
+		this.topBarStatStates = {};
+		for (const [key, el] of Object.entries(this.topBarStatsEls)) {
 			el.hide();
+			this.topBarStatStates[key] = { shown: false, text: '' };
 		}
+		this.lastManuscriptControlShown = true;
+		this.lastTypewriterControlsShown = true;
 
 		const manuscriptWrapper = centerDiv.createDiv({ cls: 'wn-stat-item wn-immersive-manuscript-toggle' });
 		const manuscriptLabel = t('immersive.manuscript-toggle-label');
@@ -2017,6 +2056,9 @@ export class ImmersiveModeManager {
 				try {
 					await this.handleManuscriptModeSettingChanged(value);
 					await this.plugin.saveSettings();
+					if (!this.plugin.settings.immersive.manuscriptModeEnabled) {
+						this.closeManuscriptQuickModal();
+					}
 				} catch (error) {
 					Logger.error('[ImmersiveModeManager] Failed to change manuscript mode:', error);
 				} finally {
@@ -2024,8 +2066,24 @@ export class ImmersiveModeManager {
 						manuscriptToggle.setValue(Boolean(this.plugin.settings.immersive.manuscriptModeEnabled));
 						manuscriptToggle.setDisabled(false);
 					}
+					this.updateManuscriptGearVisibility();
 				}
 			});
+
+		const manuscriptGearBtn = manuscriptWrapper.createEl('button', {
+			cls: 'clickable-icon wn-immersive-manuscript-settings-btn',
+			type: 'button',
+			attr: {
+				'aria-label': t('immersive.manuscript-settings-tooltip')
+			}
+		});
+		setIcon(manuscriptGearBtn, 'settings');
+		manuscriptGearBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			this.openManuscriptQuickModal();
+		});
+		this.manuscriptGearBtn = manuscriptGearBtn;
+		this.updateManuscriptGearVisibility();
 
 		// 在中间数据栏的最右侧嵌入打字机原生 Toggle 开关与设置齿轮
 		const typewriterWrapper = centerDiv.createDiv({ cls: 'wn-stat-item wn-typewriter-toggle-container' });
@@ -2074,24 +2132,36 @@ export class ImmersiveModeManager {
 		this.sessionDocument.body.appendChild(this.topBarEl);
 		void this.renderTopBarContent();
 
-		this.updateInterval = window.setInterval(() => {
+		const ownerWin = this.sessionDocument.defaultView ?? window;
+		this.updateIntervalWindow = ownerWin;
+		this.updateInterval = ownerWin.setInterval(() => {
 			void this.renderTopBarContent();
 		}, 1000);
 	}
 
 	private removeTopBar(): void {
+		this.closeManuscriptQuickModal();
 		this.closeTypewriterQuickModal();
-		if (this.updateInterval) {
-			window.clearInterval(this.updateInterval);
+		if (this.updateInterval !== null) {
+			const intervalWin = this.updateIntervalWindow ?? this.sessionDocument.defaultView ?? window;
+			intervalWin.clearInterval(this.updateInterval);
 			this.updateInterval = null;
+			this.updateIntervalWindow = null;
 		}
 		if (this.topBarEl) {
 			this.topBarEl.remove();
 			this.topBarEl = null;
 		}
 		this.topBarStatsEls = {};
+		this.topBarStatStates = {};
+		this.lastManuscriptControlShown = null;
+		this.lastTypewriterControlsShown = null;
+		this.taskProgressCache = null;
+		this.taskProgressLoadPromise = null;
+		this.taskProgressLoadFolder = null;
 		this.manuscriptControlsEl = null;
 		this.manuscriptToggle = null;
+		this.manuscriptGearBtn = null;
 		this.typewriterControlsEl = null;
 		this.typewriterToggle = null;
 		this.typewriterGearBtn = null;
@@ -2102,7 +2172,8 @@ export class ImmersiveModeManager {
 		if (!this.topBarEl) return;
 		const immersive = this.plugin.settings.immersive;
 		const showManuscriptControl = immersive.immersiveShowManuscriptControl !== false;
-		if (this.manuscriptControlsEl && this.manuscriptControlsEl.isShown() !== showManuscriptControl) {
+		if (this.manuscriptControlsEl && this.lastManuscriptControlShown !== showManuscriptControl) {
+			this.lastManuscriptControlShown = showManuscriptControl;
 			if (showManuscriptControl) this.manuscriptControlsEl.show();
 			else this.manuscriptControlsEl.hide();
 		}
@@ -2110,10 +2181,15 @@ export class ImmersiveModeManager {
 		if (this.manuscriptToggle && this.manuscriptToggle.getValue() !== manuscriptEnabled) {
 			this.manuscriptToggle.setValue(manuscriptEnabled);
 		}
+		this.updateManuscriptGearVisibility();
+		if (!showManuscriptControl || !manuscriptEnabled) {
+			this.closeManuscriptQuickModal();
+		}
 
 		const showTypewriterControls = immersive.immersiveShowTypewriterControls !== false;
 		const controls = this.typewriterControlsEl;
-		if (controls && controls.isShown() !== showTypewriterControls) {
+		if (controls && this.lastTypewriterControlsShown !== showTypewriterControls) {
+			this.lastTypewriterControlsShown = showTypewriterControls;
 			if (showTypewriterControls) controls.show();
 			else controls.hide();
 		}
@@ -2145,7 +2221,39 @@ export class ImmersiveModeManager {
 				}
 				if (taskFolder && this.plugin.taskManager) {
 					try {
-						const entries = await this.plugin.taskManager.loadEntries(taskFolder);
+						const TASK_CACHE_TTL_MS = 5000;
+						const now = Date.now();
+						let entries: Awaited<ReturnType<TaskManager['loadEntries']>> | null = null;
+						if (
+							this.taskProgressCache &&
+							this.taskProgressCache.folder === taskFolder &&
+							now - this.taskProgressCache.fetchedAt < TASK_CACHE_TTL_MS
+						) {
+							entries = this.taskProgressCache.entries;
+						} else if (this.taskProgressLoadPromise && this.taskProgressLoadFolder === taskFolder) {
+							entries = this.taskProgressCache?.folder === taskFolder ? this.taskProgressCache.entries : null;
+						} else {
+							const folderAtStart = taskFolder;
+							const loadTask = this.plugin.taskManager.loadEntries(folderAtStart);
+							this.taskProgressLoadPromise = loadTask;
+							this.taskProgressLoadFolder = folderAtStart;
+							try {
+								entries = await loadTask;
+								if (this.topBarEl) {
+									this.taskProgressCache = {
+										folder: folderAtStart,
+										entries,
+										fetchedAt: Date.now()
+									};
+								}
+							} finally {
+								if (this.taskProgressLoadPromise === loadTask) {
+									this.taskProgressLoadPromise = null;
+									this.taskProgressLoadFolder = null;
+								}
+							}
+						}
+						if (!this.topBarEl) return;
 						if (entries) {
 							const active = this.plugin.taskManager.getActiveTask(entries);
 							if (active) {
@@ -2159,14 +2267,28 @@ export class ImmersiveModeManager {
 				}
 			}
 
+			if (!this.topBarEl) return;
+
 			const updateStatEl = (key: string, show: boolean, text: string) => {
 				const el = this.topBarStatsEls[key];
 				if (!el) return;
+				let state = this.topBarStatStates[key];
+				if (!state) {
+					state = { shown: false, text: '' };
+					this.topBarStatStates[key] = state;
+				}
 				if (show) {
-					if ((!el.isShown())) el.show()
-					if (el.innerText !== text) el.innerText = text;
-				} else {
-					if (el.isShown()) el.hide();
+					if (!state.shown) {
+						el.show();
+						state.shown = true;
+					}
+					if (state.text !== text) {
+						el.textContent = text;
+						state.text = text;
+					}
+				} else if (state.shown) {
+					el.hide();
+					state.shown = false;
 				}
 			};
 
@@ -2183,6 +2305,52 @@ export class ImmersiveModeManager {
 			updateStatEl('currentTime', showCurrentTime, showCurrentTime ? this.formatCurrentTime() : '');
 		} catch (e) {
 			Logger.error('[ImmersiveModeManager] renderTopBarContent failed:', e);
+		}
+	}
+
+	private updateManuscriptGearVisibility(): void {
+		if (!this.manuscriptGearBtn) return;
+		const isEnabled = Boolean(this.plugin.settings.immersive.manuscriptModeEnabled);
+		if (isEnabled) {
+			this.manuscriptGearBtn.classList.remove('is-hidden');
+		} else {
+			this.manuscriptGearBtn.classList.add('is-hidden');
+		}
+	}
+
+	private openManuscriptQuickModal(): void {
+		const immersive = this.plugin.settings.immersive;
+		if (
+			!this.topBarEl ||
+			immersive.immersiveShowManuscriptControl === false ||
+			!immersive.manuscriptModeEnabled ||
+			this.activeManuscriptQuickModal
+		) {
+			return;
+		}
+
+		const modal = new ImmersiveManuscriptQuickModal(this.app, this.plugin, {
+			onFilterChanged: () => {
+				this.handleManuscriptVisibleStatusesChanged();
+			},
+			onClose: () => {
+				if (this.activeManuscriptQuickModal === modal) {
+					this.activeManuscriptQuickModal = null;
+				}
+			}
+		});
+
+		this.activeManuscriptQuickModal = modal;
+		modal.open();
+	}
+
+	private closeManuscriptQuickModal(): void {
+		if (this.activeManuscriptQuickModal) {
+			const modal = this.activeManuscriptQuickModal;
+			this.activeManuscriptQuickModal = null;
+			try {
+				modal.close();
+			} catch { /* ignored */ }
 		}
 	}
 
@@ -3235,6 +3403,24 @@ export class ImmersiveModeManager {
 		});
 	}
 
+	public handleManuscriptVisibleStatusesChanged(): void {
+		if (this.isShuttingDownOrDestroyed || !this.isImmersiveActive || this.isExiting) {
+			return;
+		}
+		if (!this.isManuscriptModeActive()) {
+			return;
+		}
+		try {
+			this.manuscriptController?.refreshChapterList();
+		} catch (error) {
+			Logger.error('[ImmersiveModeManager] 刷新原稿章节列表失败:', error);
+		}
+		const refreshed = this.refreshImmersiveChapterListViews();
+		if (refreshed === 0 && typeof this.app.workspace.trigger === 'function') {
+			this.app.workspace.trigger('webnovel:manuscript-filter-changed');
+		}
+	}
+
 	public handleManuscriptModeSettingChanged(enabled: boolean): Promise<boolean> {
 		if (this.isShuttingDownOrDestroyed) {
 			return Promise.resolve(false);
@@ -3512,14 +3698,43 @@ export class ImmersiveModeManager {
 		}
 	}
 
-	private refreshImmersiveChapterListViews(): void {
+	private refreshImmersiveChapterListViews(): number {
+		const seenLeaves = new Set<WorkspaceLeaf>();
+		const views = new Set<{ refresh?: () => Promise<void> | void }>();
+		let deferredScheduled = 0;
+		const collectLeaf = (leaf: WorkspaceLeaf | null | undefined) => {
+			if (!leaf || seenLeaves.has(leaf)) return;
+			seenLeaves.add(leaf);
+			const view = leaf.view as { refresh?: () => Promise<void> | void; getViewType?: () => string } | undefined;
+			if (typeof view?.refresh === 'function') {
+				views.add(view);
+			} else if (typeof leaf.loadIfDeferred === 'function') {
+				deferredScheduled++;
+				void leaf.loadIfDeferred().then(() => {
+					const loadedView = leaf.view as { refresh?: () => Promise<void> | void } | undefined;
+					if (typeof loadedView?.refresh === 'function') {
+						void loadedView.refresh();
+					}
+				}).catch(() => { /* ignored */ });
+			}
+		};
+
 		const leaves = this.app.workspace.getLeavesOfType?.(VIEW_TYPES.IMMERSIVE_CHAPTER_LIST) ?? [];
 		for (const leaf of leaves) {
-			const view = leaf.view as { refresh?: () => Promise<void> | void } | undefined;
-			if (typeof view?.refresh === 'function') {
-				void view.refresh();
+			collectLeaf(leaf);
+		}
+		for (const leaf of this.createdImmersiveLeaves) {
+			const viewType = leaf.view?.getViewType?.() ?? leaf.getViewState?.()?.type;
+			if (viewType === VIEW_TYPES.IMMERSIVE_CHAPTER_LIST) {
+				collectLeaf(leaf);
 			}
 		}
+		collectLeaf(this.mobileController?.getDirectoryLeaf());
+
+		for (const view of views) {
+			void view.refresh?.();
+		}
+		return views.size + deferredScheduled;
 	}
 
 	private refreshImmersiveChapterStatusViews(): void {

@@ -541,6 +541,17 @@ export class AdvancedSearchModal extends Modal {
 				const rawContent = await this.app.vault.cachedRead(file);
 				if (searchId !== this.activeSearchId) return;
 
+				searchRegex.lastIndex = 0;
+				if (!searchRegex.test(rawContent)) {
+					filesSinceYield++;
+					if (filesSinceYield >= 25) {
+						filesSinceYield = 0;
+						await this.yieldToEventLoop(searchId);
+						if (searchId !== this.activeSearchId) return;
+					}
+					continue;
+				}
+
 				const content = rawContent.replace(/\r\n/g, '\n');
 				const bodyRange = getMarkdownBodyRange(content);
 				const lineStarts = buildLineStarts(content);

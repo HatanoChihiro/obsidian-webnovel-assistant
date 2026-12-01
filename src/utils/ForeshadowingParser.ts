@@ -11,11 +11,13 @@ export interface ParsedForeshadowingEntrySpan {
 }
 
 export class ForeshadowingParser {
-	/**
-	 * 将伏笔条目格式化为 Markdown 字符串
-	 */
-	static formatEntry(entry: ForeshadowingEntry): string {
-		const timestamp = ` - ${entry.createdAt}`;
+	private static formatEntryWithQuotes(
+		entry: Pick<
+			ForeshadowingEntry,
+			'description' | 'important' | 'tags' | 'status' | 'recoveryLogs' | 'recoveryFiles' | 'recoveredAts' | 'recoveryFile' | 'recoveredAt'
+		>,
+		quoteBlocks: Array<{ sourceFile: string; timeSuffix: string; text: string }>
+	): string {
 		const lines: string[] = [];
 
 		// 标题行
@@ -26,12 +28,13 @@ export class ForeshadowingParser {
 		lines.push('');
 
 		// 引用块（处理多行内容）
-		lines.push(`> [[${entry.sourceFile}]]${timestamp}`);
-		const contentLines = entry.content.split('\n');
-		for (const line of contentLines) {
-			lines.push(`> ${line}`);
+		for (const block of quoteBlocks) {
+			lines.push(`> [[${block.sourceFile}]]${block.timeSuffix}`);
+			for (const line of block.text.split('\n')) {
+				lines.push(`> ${line}`);
+			}
+			lines.push('');
 		}
-		lines.push('');
 
 		// 标签（有标签才显示）
 		if (entry.tags.length > 0) {
@@ -54,8 +57,7 @@ export class ForeshadowingParser {
 					const noteStr = log.note ? `：${log.note}` : '';
 					lines.push(`- ${tag} [[${log.file}]]${timeStr}${noteStr}`);
 					if (log.quote) {
-						const quoteLines = log.quote.split('\n');
-						for (const ql of quoteLines) {
+						for (const ql of log.quote.split('\n')) {
 							lines.push(`  > ${ql}`);
 						}
 					}
@@ -86,75 +88,30 @@ export class ForeshadowingParser {
 	}
 
 	/**
+	 * 将伏笔条目格式化为 Markdown 字符串
+	 */
+	static formatEntry(entry: ForeshadowingEntry): string {
+		return this.formatEntryWithQuotes(entry, [
+			{
+				sourceFile: entry.sourceFile,
+				timeSuffix: ` - ${entry.createdAt}`,
+				text: entry.content
+			}
+		]);
+	}
+
+	/**
 	 * 将已解析的多引用伏笔条目 (ParsedForeshadowingEntry) 格式化为 Markdown 字符串
 	 */
 	static formatParsedEntry(entry: ParsedForeshadowingEntry): string {
-		const lines: string[] = [];
-
-		// 标题行
-		lines.push(`## ${entry.description}`);
-		if (entry.important) {
-			lines.push('<!-- wn-important -->');
-		}
-		lines.push('');
-
-		// 多个引用块
-		entry.contents.forEach(c => {
-			const sourceFile = c.source || entry.sourceFile;
-			const timeStr = c.time ? ` - ${c.time}` : (entry.createdAt ? ` - ${entry.createdAt}` : '');
-			lines.push(`> [[${sourceFile}]]${timeStr}`);
-			const contentLines = c.text.split('\n');
-			for (const line of contentLines) {
-				lines.push(`> ${line}`);
-			}
-			lines.push('');
-		});
-
-		// 标签（有标签才显示）
-		if (entry.tags.length > 0) {
-			lines.push(`**${getForeshadowingLabel('tags')}**：${entry.tags.map(t => `#${t}`).join(', ')}`);
-			lines.push('');
-		}
-
-		// 状态
-		lines.push(`**${getForeshadowingLabel('status')}**：${getForeshadowingStatusText(entry.status)}`);
-
-		// 回收信息（已回收或阶段回收中时显示）
-		if (entry.status === ForeshadowingStatus.Recovered || entry.status === ForeshadowingStatus.PartiallyRecovered) {
-			if (entry.recoveryLogs && entry.recoveryLogs.length > 0) {
-				lines.push('');
-				lines.push(`**${getForeshadowingLabel('recoveredAt')}**：`);
-				entry.recoveryLogs.forEach((log) => {
-					const tag = log.stageType === 'stage' ? t('common.tag-stage-log') : t('common.tag-final-log');
-					const timeStr = log.time ? ` - ${log.time}` : '';
-					const noteStr = log.note ? `：${log.note}` : '';
-					lines.push(`- ${tag} [[${log.file}]]${timeStr}${noteStr}`);
-					if (log.quote) {
-						const quoteLines = log.quote.split('\n');
-						for (const ql of quoteLines) {
-							lines.push(`  > ${ql}`);
-						}
-					}
-				});
-			} else if (entry.recoveryFiles && entry.recoveryFiles.length > 0) {
-				lines.push('');
-				lines.push(`**${getForeshadowingLabel('recoveredAt')}**：`);
-				entry.recoveryFiles.forEach((file, index) => {
-					const time = entry.recoveredAts && entry.recoveredAts[index] ? ` - ${entry.recoveredAts[index]}` : '';
-					lines.push(`- [[${file}]]${time}`);
-				});
-			} else if (entry.recoveryFile) {
-				const recoveryTimestamp = entry.recoveredAt ? ` - ${entry.recoveredAt}` : '';
-				lines.push('');
-				lines.push(`**${getForeshadowingLabel('recoveredAt')}**：[[${entry.recoveryFile}]]${recoveryTimestamp}`);
-			}
-		}
-
-		lines.push('');
-		lines.push('---');
-		lines.push('');
-
-		return lines.join('\n');
+		return this.formatEntryWithQuotes(
+			entry,
+			entry.contents.map(c => ({
+				sourceFile: c.source || entry.sourceFile,
+				timeSuffix: c.time ? ` - ${c.time}` : (entry.createdAt ? ` - ${entry.createdAt}` : ''),
+				text: c.text
+			}))
+		);
 	}
 
 	/**
@@ -177,7 +134,7 @@ export class ForeshadowingParser {
 		// 如果没找到，退化到旧格式：寻找 **说明**：说明
 		// 正则意图：多语言兼容匹配旧版说明加粗字段，如 "**说明**：宝库钥匙下落"
 		if (!match) {
-			const oldDescPattern = new RegExp(`\\*\\*(?:说明|說明|Description|${t('foreshadowing.description')})\\*\\*：${escapeRegex(description)}`, 'm');
+			const oldDescPattern = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${t('foreshadowing.description')})\\*\\*：${escapeRegex(description)}`, 'm');
 			match = oldDescPattern.exec(content);
 			isNewFormat = false;
 		}
@@ -267,6 +224,13 @@ export class ForeshadowingParser {
 		if (lastIndex <= content.length) {
 			segments.push({ start: lastIndex, end: content.length });
 		}
+
+		const descRegex = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${escapeRegex(t('foreshadowing.description'))})\\*\\*：(.+)`);
+		const tagsRegex = new RegExp(`\\*\\*(?:标签|標籤|タグ|Tags|${escapeRegex(t('foreshadowing.tags'))})\\*\\*：(.+)`);
+		const statusRegex = new RegExp(`\\*\\*(?:状态|狀態|ステータス|Status|${escapeRegex(t('foreshadowing.status'))})\\*\\*：(.+)`);
+		const recoveredLabel = escapeRegex(t('foreshadowing.recovered-at'));
+		const recoveryListRegex = new RegExp(`\\*\\*(?:回收于|回收於|回收记录|回收記錄|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*：\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\*\\*|\\r?\\n---|\\r?\\n## |$)`);
+		const singleRecoveryRegex = new RegExp(`\\*\\*(?:回收于|回收於|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*：\\[\\[(.+?)\\]\\](?:\\s*-\\s*(.+))?`);
 
 		for (const segment of segments) {
 			let blockStart = segment.start;
@@ -361,18 +325,18 @@ export class ForeshadowingParser {
 			}
 
 			// 解析说明
-			const descMatch = trimmed.match(new RegExp(`\\*\\*(?:说明|說明|Description|${t('foreshadowing.description')})\\*\\*：(.+)`));
+			const descMatch = trimmed.match(descRegex);
 			let description = descMatch ? descMatch[1].trim() : '';
 			if (!description) description = parsedTitleDescription;
 
 			// 解析标签
-			const tagsMatch = trimmed.match(new RegExp(`\\*\\*(?:标签|標籤|Tags|${t('foreshadowing.tags')})\\*\\*：(.+)`));
+			const tagsMatch = trimmed.match(tagsRegex);
 			const tags = tagsMatch
 				? tagsMatch[1].trim().split(/[,，\s]+/).map(t => t.replace(/^#/, ''))
 				: [];
 
 			// 解析状态
-			const statusMatch = trimmed.match(new RegExp(`\\*\\*(?:状态|狀態|Status|${t('foreshadowing.status')})\\*\\*：(.+)`));
+			const statusMatch = trimmed.match(statusRegex);
 			const rawStatusText = statusMatch ? statusMatch[1].trim() : '';
 			let status = ForeshadowingStatus.Pending;
 			if (rawStatusText) {
@@ -383,7 +347,7 @@ export class ForeshadowingParser {
 			}
 
 			// 解析回收信息（支持阶段日志、多章节、单章节及关联原文 quote）
-			const recoveryListMatch = trimmed.match(new RegExp(`\\*\\*(?:回收于|回收於|回收记录|回收記錄|Recovered at|Resolved in|${t('foreshadowing.recovered-at')})\\*\\*：\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\*\\*|\\r?\\n---|\\r?\\n## |$)`));
+			const recoveryListMatch = trimmed.match(recoveryListRegex);
 			let recoveryLogs: ForeshadowingRecoveryLog[] | undefined;
 			let recoveryFiles: string[] | undefined;
 			let recoveredAts: string[] | undefined;
@@ -417,11 +381,11 @@ export class ForeshadowingParser {
 					const line = rawLine.trim();
 					if (!line) continue;
 
-					const stageMatch = line.match(/^- \[(阶段|階段|终结|終結|收束|回收|stage|final)\] \[\[(.+?)\]\](.*)$/i);
+					const stageMatch = line.match(/^- \[(阶段|階段|段階|终结|終結|收束|回收|回収|stage|final|resolved)\] \[\[(.+?)\]\](.*)$/i);
 					if (stageMatch) {
 						flushLog();
 						const rawType = stageMatch[1].toLowerCase();
-						const stageType = (rawType === 'stage' || rawType === '阶段' || rawType === '階段') ? 'stage' : 'final';
+						const stageType = (rawType === 'stage' || rawType === '阶段' || rawType === '階段' || rawType === '段階') ? 'stage' : 'final';
 						const file = stageMatch[2];
 						let rest = stageMatch[3].trim();
 						let time = '';
@@ -471,7 +435,7 @@ export class ForeshadowingParser {
 				flushLog();
 			} else {
 				// 旧格式（单章节）：**回收于**：[[章节]] - 时间
-				const singleRecoveryMatch = trimmed.match(new RegExp(`\\*\\*(?:回收于|回收於|Recovered at|Resolved in|${t('foreshadowing.recovered-at')})\\*\\*：\\[\\[(.+?)\\]\\](?:\\s*-\\s*(.+))?`));
+				const singleRecoveryMatch = trimmed.match(singleRecoveryRegex);
 				if (singleRecoveryMatch) {
 					recoveryFile = singleRecoveryMatch[1];
 					recoveredAt = singleRecoveryMatch[2]?.trim();

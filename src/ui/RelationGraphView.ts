@@ -64,6 +64,9 @@ const ZOOM_FACTOR = 0.001;
 /** Canvas 设备像素比（用于高分辨率屏幕清晰渲染） */
 const DPR = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 
+/** 悬停流光脉动动画帧间隔（约 22fps，降低空闲悬停时的 GPU/CPU 占用） */
+const HOVER_PULSE_FRAME_INTERVAL_MS = 45;
+
 // ==========================================
 // ViewState 接口
 // ==========================================
@@ -134,7 +137,6 @@ export class RelationGraphView extends ItemView {
 		panY: 0,
 		selectedNode: null,
 		hoveredNode: null,
-		isLocalMode: false,
 		localFocusNode: null,
 		edgeOffsetMap: new Map(),
 		edgeDrawModeMap: new Map(),
@@ -143,11 +145,7 @@ export class RelationGraphView extends ItemView {
 		animTime: 0
 	};
 
-	/** 全量图谱数据的备份（进入局部模式时保存） */
-	private fullGraphData: GraphData | null = null;
-
 	// --- DOM 元素 ---
-	private breadcrumbEl: HTMLElement | null = null;
 	private hintEl: HTMLElement | null = null;
 
 	// --- 动画控制 ---
@@ -199,7 +197,7 @@ export class RelationGraphView extends ItemView {
 	private isGraphHidden(): boolean {
 		if (this.isClosed || !this.container || !this.container.isConnected) return true;
 		const doc = this.container.ownerDocument;
-		if (doc && doc.visibilityState === 'hidden') return true;
+		if (doc && (doc.hidden || doc.visibilityState === 'hidden')) return true;
 		const rect = this.container.getBoundingClientRect();
 		return rect.width === 0 || rect.height === 0;
 	}
@@ -244,10 +242,6 @@ export class RelationGraphView extends ItemView {
 		// 创建 Canvas
 		this.canvas = this.container.createEl('canvas');
 		this.ctx = this.canvas.getContext('2d');
-
-		// 创建面包屑（初始隐藏）
-		this.breadcrumbEl = this.container.createDiv({ cls: 'wna-relation-graph-breadcrumb' });
-		this.breadcrumbEl.hidden = true;
 
 		// 创建操作提示
 		this.hintEl = this.container.createDiv({ cls: 'wna-relation-graph-hint' });
@@ -297,9 +291,6 @@ export class RelationGraphView extends ItemView {
 				},
 				onBackgroundDoubleClick: () => {
 					this.resetHoverState();
-					if (this.renderState.isLocalMode) {
-						this.exitLocalMode();
-					}
 				},
 				onNodeHover: (node, e) => {
 					this.hoverAdapter?.handleNodeHover(node, e);
@@ -531,8 +522,6 @@ export class RelationGraphView extends ItemView {
 		this.clearEmptyState();
 		this.resetHoverState();
 		this.graphData = data;
-		this.fullGraphData = null;
-		this.renderState.isLocalMode = false;
 		this.renderState.selectedNode = null;
 		this.renderState.localFocusNode = null;
 		this.controller?.updateLayout(this.graphData);
@@ -559,7 +548,6 @@ export class RelationGraphView extends ItemView {
 		this.initEngine();
 
 		// 更新 UI
-		this.updateBreadcrumb();
 		this.updateHint();
 
 		// 启动动画循环（强制静默收敛并居中）
@@ -621,9 +609,6 @@ export class RelationGraphView extends ItemView {
 			this.resetHoverState();
 			if (this.renderState.localFocusNode && !nodes.includes(this.renderState.localFocusNode)) {
 				this.renderState.localFocusNode = null;
-				this.renderState.isLocalMode = false;
-				this.fullGraphData = null;
-				this.updateBreadcrumb();
 			}
 			this.controller?.updateLayout(this.graphData);
 		}
@@ -655,16 +640,13 @@ export class RelationGraphView extends ItemView {
 			this.engine = null;
 		}
 		this.graphData = { nodes: [], edges: [] };
-		this.fullGraphData = null;
 		this.renderState.graphData = this.graphData;
-		this.renderState.isLocalMode = false;
 		this.renderState.localFocusNode = null;
 		this.renderState.selectedNode = null;
 		this.renderState.edgeOffsetMap.clear();
 		this.renderState.edgeDrawModeMap.clear();
 		this.renderState.combinedLabelMap.clear();
 		this.controller?.updateLayout(this.graphData);
-		this.updateBreadcrumb();
 
 		if (!this.container) return;
 		if (this.canvas) {
@@ -740,6 +722,8 @@ export class RelationGraphView extends ItemView {
 			}
 		}
 
+		let lastPulseRenderTime = 0;
+
 		const loop = () => {
 			if (this.currentAnimationToken !== token) return;
 			if (this.isGraphHidden() || !this.engine || !this.canvas) {
@@ -755,15 +739,19 @@ export class RelationGraphView extends ItemView {
 				if (running) physicsRunning = true;
 			}
 
-			// 渲染
-			const hasActiveFocus = Boolean(this.renderState.hoveredNode || this.renderState.selectedNode);
-			if (physicsRunning || this.needsRender || hasActiveFocus) {
+			// 仅当悬停节点活跃时保留降频流光脉动；物理收敛后仅有选中节点时只渲染一次静态高亮帧即停止循环
+			const hasHoverPulse = Boolean(this.renderState.hoveredNode);
+			const now = performance.now();
+			const shouldRenderHoverPulse = hasHoverPulse && (now - lastPulseRenderTime >= HOVER_PULSE_FRAME_INTERVAL_MS);
+			if (physicsRunning || this.needsRender || shouldRenderHoverPulse) {
 				this.render();
 				this.needsRender = false;
+				if (hasHoverPulse) {
+					lastPulseRenderTime = now;
+				}
 			}
 
-			// 只要物理还在运动，或者存在聚焦高亮（有悬停/选中节点产生流光脉动），就继续下一帧；如果没有运动了，就挂起等待事件唤醒
-			if (physicsRunning || hasActiveFocus) {
+			if (physicsRunning || hasHoverPulse) {
 				this.animationFrameId = win.requestAnimationFrame(loop);
 			} else {
 				this.animationFrameId = 0;
@@ -822,80 +810,8 @@ export class RelationGraphView extends ItemView {
 
 
 	// ==========================================
-	// 局部模式
-	// ==========================================
-
-	/**
-	 * 退出局部模式：恢复全量图谱
-	 */
-	private exitLocalMode(): void {
-		if (!this.fullGraphData) return;
-
-		this.resetHoverState();
-		this.renderState.isLocalMode = false;
-		this.renderState.localFocusNode = null;
-		this.graphData = this.fullGraphData;
-		this.fullGraphData = null;
-		this.renderState.selectedNode = null;
-		this.controller?.updateLayout(this.graphData);
-
-		const cx = this.canvas ? this.canvas.width / DPR / 2 : 150;
-		const cy = this.canvas ? this.canvas.height / DPR / 2 : 150;
-		const radius = Math.min(cx, cy) * 0.8;
-
-		// 退回全量图谱时，也按照大圆环排布，帮助物理引擎理顺交叉
-		this.graphData.nodes.forEach((node, i) => {
-			const angle = (i / this.graphData.nodes.length) * Math.PI * 2;
-			node.x = cx + radius * Math.cos(angle);
-			node.y = cy + radius * Math.sin(angle);
-			node.vx = 0;
-			node.vy = 0;
-			node.pinned = false;
-		});
-
-		this.buildEdgeOffsets();
-		this.initEngine();
-		this.updateBreadcrumb();
-		this.updateHint();
-		this.startAnimationLoop(true);
-	}
-
-	// ==========================================
 	// UI 辅助
 	// ==========================================
-
-	/**
-	 * 更新面包屑导航
-	 */
-	private updateBreadcrumb(): void {
-		if (!this.breadcrumbEl) return;
-
-		// 清空内容
-		while (this.breadcrumbEl.firstChild) {
-			this.breadcrumbEl.removeChild(this.breadcrumbEl.firstChild);
-		}
-
-		if (this.renderState.isLocalMode && this.renderState.localFocusNode) {
-			this.breadcrumbEl.hidden = false;
-
-			// "全量图谱" 链接
-			const allLink = this.breadcrumbEl.createSpan({
-				cls: 'wna-relation-graph-breadcrumb-link',
-				text: t('relation-graph.breadcrumb-all'),
-			});
-			allLink.addEventListener('click', () => this.exitLocalMode());
-
-			// 分隔符
-			this.breadcrumbEl.createSpan({ text: ' > ' });
-
-			// 当前焦点
-			this.breadcrumbEl.createSpan({
-				text: t('relation-graph.breadcrumb-local', { name: this.renderState.localFocusNode.id }),
-			});
-		} else {
-			this.breadcrumbEl.hidden = true;
-		}
-	}
 
 	/**
 	 * 更新操作提示文字

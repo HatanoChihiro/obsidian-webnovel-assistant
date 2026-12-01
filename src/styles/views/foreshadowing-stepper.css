@@ -10,17 +10,6 @@
 }
 
 
-.wn-foreshadowing-action-btn.wn-foreshadowing-stage-recover-btn {
-	background-color: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 65%, var(--text-error, var(--interactive-accent)) 35%) 15%, transparent);
-	color: var(--text-normal);
-}
-
-
-.wn-foreshadowing-action-btn.wn-foreshadowing-stage-recover-btn:hover {
-	background-color: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 65%, var(--text-error, var(--interactive-accent)) 35%) 30%, transparent);
-}
-
-
 .wn-foreshadowing-stepper {
 	display: flex;
 	align-items: center;

@@ -181,6 +181,17 @@ export interface MobileImmersiveAuxPanelState {
 	height: number;
 }
 
+/** 沉浸原稿模式支持按章节状态筛选的标准状态键 */
+export type ManuscriptChapterStatusKey =
+	| 'unwritten'
+	| 'outline'
+	| 'draft'
+	| 'revising'
+	| 'final';
+
+/** 沉浸原稿模式单章显示覆盖规则（优先级高于全局章节状态勾选） */
+export type ManuscriptChapterOverride = 'include' | 'exclude';
+
 /** 沉浸原稿模式记忆的最后有效写作位置 */
 export interface PersistedManuscriptPosition {
 	/** 章节文件路径 */
@@ -281,6 +292,10 @@ export interface ImmersiveModeSettings {
 
 	/** 是否启用沉浸原稿模式（连续章节瀑布流编辑） */
 	manuscriptModeEnabled?: boolean;
+	/** 沉浸原稿模式下勾选显示的章节状态列表（至少保留一项） */
+	manuscriptVisibleStatuses?: ManuscriptChapterStatusKey[];
+	/** 沉浸原稿模式单章覆盖规则（章节路径 -> 强制显示或强制屏蔽，优先级高于状态勾选） */
+	manuscriptChapterOverrides?: Record<string, ManuscriptChapterOverride>;
 	/** 上次有效的原稿写作位置 */
 	lastManuscriptPosition?: PersistedManuscriptPosition;
 	/** 各作品独立记忆的原稿写作位置映射 */
@@ -359,7 +374,6 @@ export interface AccurateCountSettings {
 	chapterNamingRules: ChapterNamingRule[];
 	/** 工作区文件夹路径（留空则全局生效） */
 	workspaceFolders: string[];
-	workspacePaths?: string[];
 	/** 是否显示所有悬浮便签 */
 	showFloatingNotes: boolean;
 	/** 便签不透明度(0.1-1.0) */

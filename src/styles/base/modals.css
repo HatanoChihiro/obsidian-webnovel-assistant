@@ -299,17 +299,20 @@ body .modal.wn-plugin-modal .wn-base-button-container button:is(.mod-warning, .m
 }
 
 .modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-typography-modal,
-.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-typewriter-modal {
+.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-typewriter-modal,
+.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-manuscript-modal {
 	width: 320px;
 }
 
 .modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-typography-modal .setting-item,
-.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-typewriter-modal .setting-item {
+.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-typewriter-modal .setting-item,
+.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-manuscript-modal .setting-item {
 	padding: 8px 0;
 	border-top: 1px solid var(--background-modifier-border);
 }
 
 .modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-typography-modal .setting-item.setting-item-heading,
-.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-typewriter-modal .setting-item.setting-item-heading {
+.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-typewriter-modal .setting-item.setting-item-heading,
+.modal-container.wn-corner-modal-container .modal.wn-corner-modal.wn-immersive-manuscript-modal .setting-item.setting-item-heading {
 	border-top: none;
 }

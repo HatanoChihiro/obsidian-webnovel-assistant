@@ -1,10 +1,15 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
 import { Modal, Platform, setIcon, setTooltip, type App, type Component, type TFile, type WorkspaceLeaf } from 'obsidian';
-import { filterTimelineEntries, getTimelineNodeDisplayTime, parseTimelineChapterList, type TimelineEntry, type TimelineItem } from '../../services/TimelineManager';
+import { deepCloneEntry, getTimelineEntryItems, getTimelineItemLores, getTimelineItemType, getTimelineNodeDisplayTime, parseTimelineChapterList, type TimelineEntry, type TimelineItem } from '../../services/TimelineManager';
+import { getTimelineTypeColor } from '../../utils/timelineColors';
+import { applyLoreBadgeColor, renderLoreBadges, type LoreBadgePlugin } from '../../utils/badge';
+import { TimelineLorePickerModal, TimelineTypePickerModal } from '../TimelineTypePickerModal';
 import { t } from '../../i18n';
 import { setupStickyNoteParagraphEditor, teardownStickyNoteParagraphEditor, getStickyNoteEditorContent, setStickyNoteEditorContent } from './StickyNoteParagraphEditor';
 import { openFileAndFocus, getLeafForFileNavigation } from '../../utils/leaf';
 import { Logger } from '../../utils/Logger';
+
+export type TrajectoryLaneMode = 'lore' | 'type';
 
 interface TrajectorySession {
 	bookPath: string;
@@ -18,11 +23,21 @@ interface TrajectorySession {
 
 const ephemeralViewportCache = new WeakMap<object, TrajectorySession>();
 
-export function clearTrajectoryViewport(key?: object): void {
+export function clearTrajectoryViewport(key?: object, options?: { preserveFullscreen?: boolean }): void {
 	if (key) {
 		const session = ephemeralViewportCache.get(key);
-		ephemeralViewportCache.delete(key);
 		session?.cancelPending?.();
+		if (options?.preserveFullscreen && session?.isFullscreen) {
+			ephemeralViewportCache.set(key, {
+				bookPath: session.bookPath,
+				panX: 0,
+				panY: 0,
+				scale: 1,
+				isFullscreen: true
+			});
+		} else {
+			ephemeralViewportCache.delete(key);
+		}
 	}
 }
 
@@ -31,7 +46,9 @@ export interface TrajectoryModeOptions {
 	container: HTMLElement;
 	displayEntries: TimelineEntry[];
 	allTypes?: string[];
+	allLores?: string[];
 	typeFilter?: readonly string[];
+	loreFilter?: readonly string[] | ReadonlySet<string>;
 	resolveLinkToFile: (link: string) => TFile | null;
 	allEntries?: TimelineEntry[];
 	onOpenEntry?: (entry: TimelineEntry, originalIndex: number) => Promise<void>;
@@ -39,13 +56,20 @@ export interface TrajectoryModeOptions {
 	onSaveStateChange?: (saving: boolean) => void;
 	reloadBoard?: () => void;
 	sourceLeaf?: WorkspaceLeaf;
-	ownerComponent?: Component;
+	ownerComponent: Component;
 	currentBookPath?: string;
+	bookFolder?: string;
+	loreBadgePlugin?: LoreBadgePlugin;
+	laneMode?: TrajectoryLaneMode;
+	onToggleLaneMode?: () => void;
+	showChapterSummary?: boolean;
+	onToggleChapterSummary?: () => void;
 }
 
 class TrajectoryFullscreenModal extends Modal {
 	private placeholder: HTMLElement | null = null;
 	private shell: HTMLElement | null = null;
+	private exitBtnEl: HTMLElement | null = null;
 	private isClosed = false;
 	private isRestored = false;
 	private resizeListener: (() => void) | null = null;
@@ -81,7 +105,9 @@ class TrajectoryFullscreenModal extends Modal {
 		this.shell = this.contentEl.createDiv('wn-trajectory-fullscreen-shell');
 		this.shell.appendChild(this.layoutEl);
 
-		const exitBtn = this.shell.createDiv('wn-trajectory-exit-btn');
+		const controlsBar = this.layoutEl.querySelector<HTMLElement>('.wn-trajectory-controls');
+		const exitBtn = (controlsBar ?? this.shell).createDiv('wn-trajectory-exit-btn');
+		this.exitBtnEl = exitBtn;
 		exitBtn.setAttribute('role', 'button');
 		exitBtn.setAttribute('tabindex', '0');
 		exitBtn.setAttribute('aria-label', t('trajectory.exit-fullscreen'));
@@ -176,22 +202,25 @@ class TrajectoryFullscreenModal extends Modal {
 		this.restoreLayout();
 	}
 
+	private detachResizeListeners(): void {
+		if (!this.resizeListener) return;
+		const win = this.layoutEl.ownerDocument.defaultView ?? window;
+		win.removeEventListener('resize', this.resizeListener);
+		win.visualViewport?.removeEventListener('resize', this.resizeListener);
+		win.visualViewport?.removeEventListener('scroll', this.resizeListener);
+		this.resizeListener = null;
+	}
+
 	private restoreLayout(): void {
 		if (this.isRestored) return;
 		this.isRestored = true;
 		this.isClosed = true;
 
 		void this.closeActiveEditors();
-
-		const win = this.layoutEl.ownerDocument.defaultView ?? window;
-		if (this.resizeListener) {
-			win.removeEventListener('resize', this.resizeListener);
-			win.visualViewport?.removeEventListener('resize', this.resizeListener);
-			win.visualViewport?.removeEventListener('scroll', this.resizeListener);
-			this.resizeListener = null;
-		}
-
+		this.detachResizeListeners();
 		this.onRotationChange(false);
+		this.exitBtnEl?.remove();
+		this.exitBtnEl = null;
 
 		if (this.placeholder?.parentElement && this.placeholder.parentElement.isConnected) {
 			this.placeholder.parentElement.insertBefore(this.layoutEl, this.placeholder);
@@ -207,15 +236,10 @@ class TrajectoryFullscreenModal extends Modal {
 		this.isRestored = true;
 		this.isClosed = true;
 
-		const win = this.layoutEl.ownerDocument.defaultView ?? window;
-		if (this.resizeListener) {
-			win.removeEventListener('resize', this.resizeListener);
-			win.visualViewport?.removeEventListener('resize', this.resizeListener);
-			win.visualViewport?.removeEventListener('scroll', this.resizeListener);
-			this.resizeListener = null;
-		}
-
+		this.detachResizeListeners();
 		this.onRotationChange(false);
+		this.exitBtnEl?.remove();
+		this.exitBtnEl = null;
 		this.placeholder?.remove();
 		this.placeholder = null;
 		this.shell = null;
@@ -229,15 +253,24 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		container,
 		displayEntries,
 		allTypes,
+		allLores,
 		typeFilter,
+		loreFilter,
 		resolveLinkToFile,
 		allEntries,
 		onOpenEntry,
 		onUpdateEntry,
 		onSaveStateChange,
+		reloadBoard,
 		sourceLeaf,
 		ownerComponent,
-		currentBookPath
+		currentBookPath,
+		bookFolder = '',
+		loreBadgePlugin,
+		laneMode = 'lore',
+		onToggleLaneMode,
+		showChapterSummary = false,
+		onToggleChapterSummary
 	} = options;
 
 	const layout = container.createDiv('wn-timeline-trajectory-layout');
@@ -312,7 +345,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 	};
 	session.flushPending = flushPending;
 	session.cancelPending = cancelPending;
-	ownerComponent?.register(() => {
+	ownerComponent.register(() => {
 		updateEphemeralCache();
 		disposed = true;
 		cancelPending();
@@ -408,12 +441,12 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 
 		if (e.pointerType === 'mouse') {
-			if (target?.closest?.('button, .wn-trajectory-node, .wn-trajectory-event-text, .wn-trajectory-chapter-marker, .wn-trajectory-expand-btn, .wn-trajectory-exit-btn')) {
+			if (target?.closest?.('button, .wn-trajectory-node, .wn-trajectory-event-text, .wn-trajectory-chapter-marker, .wn-trajectory-chapter-summary, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
 				return;
 			}
 		}
 
-		if (target?.closest?.('button, .wn-trajectory-expand-btn, .wn-trajectory-exit-btn')) {
+		if (target?.closest?.('button, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
 			return;
 		}
 
@@ -568,8 +601,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 	interface TrajectoryColumn {
 		time: string;
 		timePending?: boolean;
-		types: Set<string>;
-		nodes: Map<string, TimelineEntry>;
+		primaryEntry: TimelineEntry | null;
 		items: TrajectoryItemRef[];
 	}
 
@@ -590,13 +622,36 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 	const columnMap = new Map<string, TrajectoryColumn>();
 	const columns: TrajectoryColumn[] = [];
 
-	const effectiveEntries = (typeFilter && typeFilter.length > 0)
-		? filterTimelineEntries(displayEntries, typeFilter)
-		: displayEntries;
-
-	for (const entry of effectiveEntries) {
-		const nodeType = entry.type || t('trajectory.main-type');
+	const activeTypeSet = new Set(typeFilter || []);
+	const hasTypeFilter = activeTypeSet.size > 0;
+	const activeLoreSet = loreFilter instanceof Set
+		? loreFilter
+		: new Set(loreFilter || []);
+	const hasLoreFilter = activeLoreSet.size > 0;
+	for (const entry of displayEntries) {
 		const originalIndex = getOriginalIndex(entry);
+		const items = getTimelineEntryItems(entry);
+		const matchedItems: Array<{ item: TimelineItem; itemIndex: number }> = [];
+
+		for (let i = 0; i < items.length; i++) {
+			const item = items[i];
+			const rawItemType = getTimelineItemType(item, entry);
+			if (hasTypeFilter && !activeTypeSet.has(rawItemType)) {
+				continue;
+			}
+			if (hasLoreFilter) {
+				const itemLores = getTimelineItemLores(item, entry);
+				if (!itemLores.some(l => activeLoreSet.has(l))) {
+					continue;
+				}
+			}
+			matchedItems.push({ item, itemIndex: i });
+		}
+
+		if ((hasTypeFilter || hasLoreFilter) && matchedItems.length === 0) {
+			continue;
+		}
+
 		const colKey = entry.timePending
 			? `__pending__:${entry.nodeId || originalIndex}:${columns.length}`
 			: `time:${entry.time}`;
@@ -605,51 +660,89 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			col = {
 				time: getTimelineNodeDisplayTime(entry),
 				timePending: entry.timePending ? true : undefined,
-				types: new Set<string>(),
-				nodes: new Map<string, TimelineEntry>(),
+				primaryEntry: entry,
 				items: []
 			};
 			columnMap.set(colKey, col);
 			columns.push(col);
+		} else {
+			const primaryOriginalIndex = col.primaryEntry ? getOriginalIndex(col.primaryEntry) : -1;
+			if (!col.primaryEntry || (allEntries && originalIndex >= 0 && (primaryOriginalIndex < 0 || primaryOriginalIndex > originalIndex))) {
+				col.primaryEntry = entry;
+			}
 		}
 
-		const items = entry.items !== undefined
-			? entry.items
-			: (entry.description || entry.chapter || entry.important
-				? [{
-					description: entry.description,
-					chapter: entry.chapter,
-					important: entry.important
-				}]
-				: []);
-
-		col.types.add(nodeType);
-		const firstNode = col.nodes.get(nodeType);
-		const firstNodeOriginalIndex = firstNode ? getOriginalIndex(firstNode) : -1;
-		if (!firstNode || (allEntries && originalIndex >= 0 && firstNodeOriginalIndex > originalIndex)) {
-			col.nodes.set(nodeType, entry);
-		}
-		for (let i = 0; i < items.length; i++) {
-			const item = items[i];
+		for (const { item, itemIndex } of matchedItems) {
 			col.items.push({
 				entry,
 				item,
-				itemIndex: i,
+				itemIndex,
 				originalIndex
 			});
 		}
-
-		if (col.types.size === 0) {
-			col.types.add(t('trajectory.main-type'));
-		}
 	}
 
-	const lores = [...new Set(effectiveEntries.flatMap(entry => entry.lores || []))];
+	const lores = [...new Set(
+		columns.flatMap(col => col.items.flatMap(itemRef => getTimelineItemLores(itemRef.item, itemRef.entry)))
+	)];
 	grid = layout.createDiv('wn-trajectory-grid');
 	updateTransform();
 	grid.setCssStyles({ gridTemplateColumns: `max-content repeat(${columns.length}, 14rem)` });
 
-	const expandBtn = layout.createDiv('wn-trajectory-expand-btn');
+	const controlsBar = layout.createDiv('wn-trajectory-controls');
+
+	if (onToggleLaneMode) {
+		const isTypeMode = laneMode === 'type';
+		const laneBtn = controlsBar.createDiv(
+			isTypeMode ? 'wn-trajectory-lane-toggle-btn is-active' : 'wn-trajectory-lane-toggle-btn'
+		);
+		laneBtn.setAttribute('role', 'button');
+		laneBtn.setAttribute('tabindex', '0');
+		laneBtn.setAttribute('aria-pressed', isTypeMode ? 'true' : 'false');
+		const laneLabel = isTypeMode ? t('trajectory.switch-to-lore') : t('trajectory.switch-to-type');
+		laneBtn.setAttribute('aria-label', laneLabel);
+		setIcon(laneBtn, isTypeMode ? 'tags' : 'book-open');
+		setTooltip(laneBtn, laneLabel);
+		const toggleLane = (e: Event) => {
+			e.stopPropagation();
+			flushPending();
+			onToggleLaneMode();
+		};
+		laneBtn.onclick = toggleLane;
+		laneBtn.onkeydown = (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				toggleLane(e);
+			}
+		};
+	}
+
+	if (onToggleChapterSummary) {
+		const summaryBtn = controlsBar.createDiv(
+			showChapterSummary ? 'wn-trajectory-summary-toggle-btn is-active' : 'wn-trajectory-summary-toggle-btn'
+		);
+		summaryBtn.setAttribute('role', 'button');
+		summaryBtn.setAttribute('tabindex', '0');
+		summaryBtn.setAttribute('aria-pressed', showChapterSummary ? 'true' : 'false');
+		const summaryLabel = showChapterSummary ? t('trajectory.hide-chapter-summary') : t('trajectory.show-chapter-summary');
+		summaryBtn.setAttribute('aria-label', summaryLabel);
+		setIcon(summaryBtn, 'file-text');
+		setTooltip(summaryBtn, summaryLabel);
+		const toggleSummary = (e: Event) => {
+			e.stopPropagation();
+			flushPending();
+			onToggleChapterSummary();
+		};
+		summaryBtn.onclick = toggleSummary;
+		summaryBtn.onkeydown = (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				toggleSummary(e);
+			}
+		};
+	}
+
+	const expandBtn = controlsBar.createDiv('wn-trajectory-expand-btn');
 	expandBtn.setAttribute('role', 'button');
 	expandBtn.setAttribute('tabindex', '0');
 	expandBtn.setAttribute('aria-label', t('trajectory.enter-fullscreen'));
@@ -784,13 +877,16 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 	const renderChapters = (parent: HTMLElement, chapterText: string): void => {
 		const references = parseTimelineChapterList(chapterText);
 		if (references.length === 0) return;
-		const list = parent.createDiv('wn-trajectory-chapters');
+		const list = parent.createDiv(showChapterSummary ? 'wn-trajectory-chapters is-with-summary' : 'wn-trajectory-chapters');
 		for (const reference of references) {
 			const file = resolveLinkToFile(reference);
 			const name = file?.basename ?? reference;
-			const marker = list.createSpan({ cls: 'wn-trajectory-chapter-marker', text: name });
 			const frontmatter = file ? app.metadataCache.getFileCache(file)?.frontmatter : undefined;
-			const summary: unknown = frontmatter?.synopsis ?? frontmatter?.Synopsis ?? frontmatter?.['摘要'];
+			const rawSummary: unknown = frontmatter?.synopsis ?? frontmatter?.Synopsis ?? frontmatter?.['摘要'];
+			const summaryText = typeof rawSummary === 'string' ? rawSummary.trim() : '';
+
+			const itemContainer = showChapterSummary ? list.createDiv('wn-trajectory-chapter-item') : list;
+			const marker = itemContainer.createSpan({ cls: 'wn-trajectory-chapter-marker', text: name });
 
 			if (file) {
 				marker.addClass('is-resolved');
@@ -823,98 +919,96 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 				};
 			}
 
-			if (typeof summary === 'string' && summary.trim()) {
-				marker.tabIndex = 0;
-				setTooltip(marker, summary, { classes: ['wn-tooltip-left'] });
+			if (summaryText) {
+				if (showChapterSummary) {
+					const summaryEl = itemContainer.createDiv({
+						cls: 'wn-trajectory-chapter-summary',
+						text: summaryText
+					});
+					summaryEl.setAttribute('role', 'button');
+					summaryEl.tabIndex = 0;
+					const toggleExpand = (e: Event) => {
+						e.stopPropagation();
+						summaryEl.toggleClass('is-expanded', !summaryEl.hasClass('is-expanded'));
+					};
+					summaryEl.onclick = toggleExpand;
+					summaryEl.onkeydown = (e) => {
+						if (e.key === 'Enter' || e.key === ' ') {
+							e.preventDefault();
+							toggleExpand(e);
+						}
+					};
+				} else {
+					marker.tabIndex = 0;
+					setTooltip(marker, summaryText, { classes: ['wn-tooltip-left'] });
+				}
 			}
 		}
 	};
 
 	const configuredTypes = allTypes || [];
 	const allPresentTypes: string[] = [];
-	const typeColIndicesMap = new Map<string, number[]>();
-	columns.forEach((col, colIndex) => {
-		for (const type of col.types) {
-			if (!allPresentTypes.includes(type)) {
-				allPresentTypes.push(type);
+	for (const col of columns) {
+		for (const itemRef of col.items) {
+			const rawItemType = getTimelineItemType(itemRef.item, itemRef.entry);
+			if (rawItemType && !allPresentTypes.includes(rawItemType)) {
+				allPresentTypes.push(rawItemType);
 			}
-			let indices = typeColIndicesMap.get(type);
-			if (!indices) {
-				indices = [];
-				typeColIndicesMap.set(type, indices);
-			}
-			indices.push(colIndex);
 		}
-	});
-	const typesToRender = allPresentTypes.length > 0 ? allPresentTypes : [t('trajectory.main-type')];
-	const THEME_COLORS = [
-		'var(--color-blue)',
-		'var(--color-green)',
-		'var(--color-orange)',
-		'var(--color-purple)',
-		'var(--color-red)',
-		'var(--color-cyan)',
-		'var(--color-pink)',
-		'var(--color-yellow)'
-	];
-
+	}
+	const typePaletteOptions = [...new Set([...configuredTypes, ...allPresentTypes])];
 	const getTypeColor = (type: string) => {
-		const idx = configuredTypes.indexOf(type);
-		const finalIdx = idx !== -1 ? idx : (configuredTypes.length + [...typesToRender].sort().indexOf(type));
-		return THEME_COLORS[finalIdx % THEME_COLORS.length];
+		if (!type) return '';
+		const palette = typePaletteOptions.includes(type) ? typePaletteOptions : [...typePaletteOptions, type];
+		return getTimelineTypeColor(type, configuredTypes, palette);
 	};
 
 	let row = 1;
-	for (const type of typesToRender) {
-		const themeColor = getTypeColor(type);
-		const labelCell = grid.createDiv({ cls: 'wn-trajectory-lane-header is-type', text: type });
-		labelCell.setCssProps({ '--wn-trajectory-type-color': themeColor });
-		place(labelCell, row, 1);
+	const timeLabelCell = grid.createDiv({ cls: 'wn-trajectory-lane-header is-time', text: t('trajectory.time-axis') });
+	place(timeLabelCell, row, 1);
 
-		if (columns.length > 0) {
-			const laneBg = grid.createDiv('wn-trajectory-lane-bg is-type');
-			laneBg.setCssProps({ '--wn-trajectory-type-color': themeColor });
-			place(laneBg, row, 2, columns.length);
-		}
-
-		const occupiedCols = typeColIndicesMap.get(type) ?? [];
-		for (const colIndex of occupiedCols) {
-			const col = columns[colIndex];
-			const cell = grid.createDiv('wn-trajectory-cell is-type is-node');
-			cell.setCssProps({ '--wn-trajectory-type-color': themeColor });
-			place(cell, row, colIndex + 2);
-
-			const node = cell.createDiv({
-				cls: col.timePending ? 'wn-trajectory-node is-time-pending' : 'wn-trajectory-node',
-				text: col.time
-			});
-			const entry = col.nodes.get(type);
-			const originalIndex = entry ? getOriginalIndex(entry) : -1;
-			if (entry && originalIndex >= 0 && onOpenEntry) {
-				node.title = t('common.jump-to-entry');
-				node.setAttribute('role', 'button');
-				node.tabIndex = 0;
-				const openEntry = () => {
-					void onOpenEntry(entry, originalIndex).catch(err => {
-						Logger.error('[TrajectoryBoard] Failed to open timeline entry:', err);
-					});
-				};
-				node.onclick = (e) => { e.stopPropagation(); openEntry(); };
-				node.onkeydown = (e) => {
-					if (e.key !== 'Enter' && e.key !== ' ') return;
-					e.preventDefault();
-					e.stopPropagation();
-					openEntry();
-				};
-			}
-		}
-		row++;
+	if (columns.length > 0) {
+		const timeLaneBg = grid.createDiv('wn-trajectory-lane-bg is-time');
+		place(timeLaneBg, row, 2, columns.length);
 	}
+
+	columns.forEach((col, colIndex) => {
+		const cell = grid.createDiv('wn-trajectory-cell is-time is-node');
+		place(cell, row, colIndex + 2);
+
+		const node = cell.createDiv({
+			cls: col.timePending ? 'wn-trajectory-node is-time-pending' : 'wn-trajectory-node',
+			text: col.time
+		});
+		const entry = col.primaryEntry;
+		const originalIndex = entry ? getOriginalIndex(entry) : -1;
+		if (entry && originalIndex >= 0 && onOpenEntry) {
+			const jumpLabel = t('common.jump-to-entry');
+			node.setAttribute('aria-label', jumpLabel);
+			setTooltip(node, jumpLabel);
+			node.setAttribute('role', 'button');
+			node.tabIndex = 0;
+			const openEntry = () => {
+				void onOpenEntry(entry, originalIndex).catch(err => {
+					Logger.error('[TrajectoryBoard] Failed to open timeline entry:', err);
+				});
+			};
+			node.onclick = (e) => { e.stopPropagation(); openEntry(); };
+			node.onkeydown = (e) => {
+				if (e.key !== 'Enter' && e.key !== ' ') return;
+				e.preventDefault();
+				e.stopPropagation();
+				openEntry();
+			};
+		}
+	});
+	row++;
 
 	place(grid.createDiv('wn-trajectory-divider'), row, 1, columns.length + 1);
 	row++;
 
 	const itemTextElements = new Map<string, Set<HTMLElement>>();
+	const itemCardElements = new Map<string, Set<{ cardEl: HTMLElement; typeBadgeEl?: HTMLButtonElement }>>();
 
 	const registerItemTextEl = (editKey: string, el: HTMLElement) => {
 		let set = itemTextElements.get(editKey);
@@ -923,6 +1017,34 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			itemTextElements.set(editKey, set);
 		}
 		set.add(el);
+	};
+
+	const registerItemCardEl = (editKey: string, cardEl: HTMLElement, typeBadgeEl?: HTMLButtonElement) => {
+		let set = itemCardElements.get(editKey);
+		if (!set) {
+			set = new Set();
+			itemCardElements.set(editKey, set);
+		}
+		set.add({ cardEl, typeBadgeEl });
+	};
+
+	const applyCardTypeStyle = (cardEl: HTMLElement, rawType: string, typeBadgeEl?: HTMLButtonElement) => {
+		const themeColor = getTypeColor(rawType);
+		if (themeColor) {
+			cardEl.removeClass('is-undefined-type');
+			cardEl.setCssProps({ '--wn-trajectory-type-color': themeColor });
+		} else {
+			cardEl.addClass('is-undefined-type');
+			cardEl.setCssProps({ '--wn-trajectory-type-color': '' });
+		}
+		if (typeBadgeEl) {
+			typeBadgeEl.setText(rawType || t('trajectory.undefined-type'));
+			if (rawType) {
+				typeBadgeEl.removeClass('is-undefined-type');
+			} else {
+				typeBadgeEl.addClass('is-undefined-type');
+			}
+		}
 	};
 
 	const updateItemTextDom = (editKey: string, desc: string, targetOriginalIndex: number) => {
@@ -954,46 +1076,329 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 	};
 
-	const unassociatedColsMap = new Map<number, TrajectoryItemRef[]>();
-	const loreColsMap = new Map<string, Map<number, TrajectoryItemRef[]>>();
-	for (const lore of lores) {
-		loreColsMap.set(lore, new Map<number, TrajectoryItemRef[]>());
-	}
+	const enqueueSave = (executeTask: () => Promise<void>): Promise<void> => {
+		let queuedPromise: Promise<void>;
+		if (!activeSaveChain) {
+			queuedPromise = executeTask();
+		} else {
+			const prev = activeSaveChain;
+			queuedPromise = prev.then(executeTask, executeTask);
+		}
+		activeSaveChain = queuedPromise;
+		pendingSavePromises.add(queuedPromise);
+		void queuedPromise.finally(() => {
+			pendingSavePromises.delete(queuedPromise);
+			if (activeSaveChain === queuedPromise) {
+				activeSaveChain = null;
+			}
+		}).catch(err => Logger.error('[TrajectoryBoard] Save cleanup failed:', err));
+		return queuedPromise;
+	};
 
-	let hasUnassociated = false;
-	columns.forEach((col, colIndex) => {
-		for (const itemRef of col.items) {
-			const entryLores = itemRef.entry.lores;
-			if (!entryLores || entryLores.length === 0) {
-				hasUnassociated = true;
-				let list = unassociatedColsMap.get(colIndex);
-				if (!list) {
-					list = [];
-					unassociatedColsMap.set(colIndex, list);
-				}
-				list.push(itemRef);
-			} else {
-				for (const lore of new Set(entryLores)) {
-					const colMap = loreColsMap.get(lore);
-					if (colMap) {
-						let list = colMap.get(colIndex);
-						if (!list) {
-							list = [];
-							colMap.set(colIndex, list);
+	const availableLoreOptions = [...new Set([...(allLores || []), ...lores])];
+
+	const renderEventCard = (cell: HTMLElement, itemRef: TrajectoryItemRef): void => {
+		const { entry, item, itemIndex, originalIndex } = itemRef;
+		const canEdit = Boolean(allEntries && onUpdateEntry && originalIndex !== -1);
+		const event = cell.createDiv(item.important ? 'wn-trajectory-event is-important' : 'wn-trajectory-event');
+		const rawItemType = getTimelineItemType(item, entry);
+		const itemLores = getTimelineItemLores(item, entry);
+
+		const rawDesc = item.description || '';
+		const hasDesc = Boolean(rawDesc.trim().length > 0);
+		const textDiv = event.createDiv({
+			cls: hasDesc ? 'wn-trajectory-event-text' : 'wn-trajectory-event-text is-empty'
+		});
+		if (hasDesc) {
+			setStickyNoteEditorContent(textDiv, rawDesc);
+		} else {
+			textDiv.setText(t('trajectory.no-description'));
+		}
+		if (canEdit) {
+			textDiv.setAttribute('role', 'button');
+			textDiv.tabIndex = 0;
+			textDiv.onkeydown = (e) => {
+				if (e.key !== 'Enter' && e.key !== ' ') return;
+				e.preventDefault();
+				textDiv.click();
+			};
+		}
+		renderChapters(event, item.chapter || '');
+
+		const editKey = `${originalIndex}-${itemIndex}`;
+		registerItemTextEl(editKey, textDiv);
+
+		let typeBadgeEl: HTMLButtonElement | undefined;
+		if (laneMode === 'lore') {
+			const metaBar = event.createDiv('wn-trajectory-event-meta');
+			typeBadgeEl = metaBar.createEl('button', {
+				type: 'button',
+				cls: rawItemType ? 'wn-trajectory-type-badge' : 'wn-trajectory-type-badge is-undefined-type',
+				text: rawItemType || t('trajectory.undefined-type')
+			});
+			const changeTypeLabel = t('timeline.change-event-type');
+			typeBadgeEl.setAttribute('aria-label', changeTypeLabel);
+			setTooltip(typeBadgeEl, changeTypeLabel);
+			if (canEdit) {
+				typeBadgeEl.onclick = (e) => {
+					e.stopPropagation();
+					const currentType = getTimelineItemType(item, entry);
+					new TimelineTypePickerModal(app, {
+						title: changeTypeLabel,
+						typeOptions: typePaletteOptions,
+						currentType: currentType || undefined,
+						onSelect: async (nextType) => {
+							await closeAllActiveEditors();
+							const normalizedNextType = nextType?.trim() || '';
+							if (normalizedNextType === currentType) return;
+
+							activeSavesCount++;
+							if (activeSavesCount === 1) {
+								onSaveStateChange?.(true);
+							}
+							await enqueueSave(async () => {
+								const targetEntry = allEntries![originalIndex] ?? entry;
+								const expectedEntrySnapshot = deepCloneEntry(targetEntry);
+								const currentItems = getTimelineEntryItems(targetEntry, { ensureNonEmpty: true });
+								const updatedItems = currentItems.map((it, idx) => ({
+									...it,
+									type: idx === itemIndex ? normalizedNextType : (getTimelineItemType(it, targetEntry) || ''),
+									lores: getTimelineItemLores(it, targetEntry)
+								}));
+								const entrySnapshot: TimelineEntry = {
+									...targetEntry,
+									items: updatedItems
+								};
+								try {
+									await onUpdateEntry!(originalIndex, entrySnapshot, expectedEntrySnapshot);
+									if (targetEntry.items && targetEntry.items[itemIndex]) {
+										targetEntry.items[itemIndex].type = normalizedNextType;
+									} else {
+										targetEntry.type = normalizedNextType;
+									}
+									item.type = normalizedNextType;
+									const cards = itemCardElements.get(editKey);
+									if (cards) {
+										for (const ref of cards) {
+											applyCardTypeStyle(ref.cardEl, normalizedNextType, ref.typeBadgeEl);
+										}
+									}
+									reloadBoard?.();
+								} catch (err) {
+									Logger.error('[TrajectoryBoard] Failed to update event type:', err);
+									showPluginNotice(t('trajectory.save-failed'));
+								} finally {
+									activeSavesCount--;
+									if (activeSavesCount === 0) {
+										onSaveStateChange?.(false);
+									}
+								}
+							});
 						}
-						list.push(itemRef);
+					}).open();
+				};
+			} else {
+				typeBadgeEl.disabled = true;
+			}
+		} else {
+			const metaBar = event.createDiv('wn-trajectory-event-meta');
+			const loreContainer = metaBar.createSpan('wn-trajectory-lore-badges');
+			const renderCardLores = (loresList: string[]) => {
+				loreContainer.empty();
+				if (loresList.length === 0) return;
+				if (loreBadgePlugin) {
+					renderLoreBadges(loreContainer, loresList, bookFolder, loreBadgePlugin, true, 0, { colorizeByName: true });
+				} else {
+					for (const lore of loresList) {
+						const badgeEl = loreContainer.createSpan({ cls: 'wn-badge wn-badge-lore', text: lore });
+						applyLoreBadgeColor(badgeEl, lore);
 					}
 				}
+			};
+			renderCardLores(itemLores);
+
+			if (canEdit) {
+				const editLoreBtn = metaBar.createEl('button', {
+					type: 'button',
+					cls: 'clickable-icon wn-trajectory-lore-btn'
+				});
+				const editLoreLabel = t('timeline.edit-event-lore');
+				editLoreBtn.setAttribute('aria-label', editLoreLabel);
+				setTooltip(editLoreBtn, editLoreLabel);
+				setIcon(editLoreBtn, 'book-open');
+				editLoreBtn.onclick = (e) => {
+					e.stopPropagation();
+					const currentLores = getTimelineItemLores(item, entry);
+					new TimelineLorePickerModal(app, {
+						title: editLoreLabel,
+						loreOptions: availableLoreOptions,
+						selectedLores: currentLores,
+						onConfirm: async (nextLores) => {
+							await closeAllActiveEditors();
+							activeSavesCount++;
+							if (activeSavesCount === 1) {
+								onSaveStateChange?.(true);
+							}
+							await enqueueSave(async () => {
+								const targetEntry = allEntries![originalIndex] ?? entry;
+								const expectedEntrySnapshot = deepCloneEntry(targetEntry);
+								const currentItems = getTimelineEntryItems(targetEntry, { ensureNonEmpty: true });
+								const updatedItems = currentItems.map((it, idx) => ({
+									...it,
+									type: getTimelineItemType(it, targetEntry) || '',
+									lores: idx === itemIndex ? [...nextLores] : getTimelineItemLores(it, targetEntry)
+								}));
+								const entrySnapshot: TimelineEntry = {
+									...targetEntry,
+									items: updatedItems
+								};
+								try {
+									await onUpdateEntry!(originalIndex, entrySnapshot, expectedEntrySnapshot);
+									if (targetEntry.items && targetEntry.items[itemIndex]) {
+										targetEntry.items[itemIndex].lores = [...nextLores];
+									} else {
+										targetEntry.lores = [...nextLores];
+									}
+									item.lores = [...nextLores];
+									renderCardLores(nextLores);
+									reloadBoard?.();
+								} catch (err) {
+									Logger.error('[TrajectoryBoard] Failed to update event lore:', err);
+									showPluginNotice(t('trajectory.save-failed'));
+								} finally {
+									activeSavesCount--;
+									if (activeSavesCount === 0) {
+										onSaveStateChange?.(false);
+									}
+								}
+							});
+						}
+					}).open();
+				};
 			}
 		}
-	});
 
-	const renderLoreLane = (
+		applyCardTypeStyle(event, rawItemType, typeBadgeEl);
+		registerItemCardEl(editKey, event, typeBadgeEl);
+
+		textDiv.onclick = (e) => {
+			e.stopPropagation();
+			if (textDiv.hasClass('is-editing') || !canEdit) return;
+
+			if (activeEdits.has(editKey)) return;
+			activeEdits.add(editKey);
+
+			const currentDesc = item.description || '';
+			textDiv.empty();
+			textDiv.removeClass('is-empty');
+			textDiv.addClass('is-editing');
+			textDiv.onkeydown = null;
+			setupStickyNoteParagraphEditor(textDiv, currentDesc);
+
+			textDiv.focus({ preventScroll: true });
+			const ownerDocument = textDiv.ownerDocument;
+			const selection = ownerDocument.defaultView?.getSelection();
+			if (selection) {
+				const range = ownerDocument.createRange();
+				range.selectNodeContents(textDiv);
+				range.collapse(false);
+				selection.removeAllRanges();
+				selection.addRange(range);
+			}
+
+			let saveDone = false;
+			const saveDesc = async () => {
+				if (saveDone || !textDiv.hasClass('is-editing')) return;
+				saveDone = true;
+				activeEditorBlurMap.delete(editKey);
+
+				const newVal = getStickyNoteEditorContent(textDiv).trim();
+
+				if (newVal === currentDesc) {
+					updateItemTextDom(editKey, currentDesc, originalIndex);
+					activeEdits.delete(editKey);
+					return;
+				}
+
+				updateItemTextDom(editKey, newVal, originalIndex);
+
+				activeSavesCount++;
+				if (activeSavesCount === 1) {
+					onSaveStateChange?.(true);
+				}
+
+				const targetOriginalIndex = originalIndex;
+				await enqueueSave(async () => {
+					const targetEntry = allEntries![targetOriginalIndex] ?? entry;
+					const originalItemDesc = currentDesc;
+
+					const expectedEntrySnapshot: TimelineEntry = deepCloneEntry(targetEntry);
+
+					const clonedItems = targetEntry.items && targetEntry.items.length > 0
+						? targetEntry.items.map((it, idx) => ({
+							...it,
+							description: idx === itemIndex ? newVal : it.description
+						}))
+						: undefined;
+
+					const entrySnapshot: TimelineEntry = {
+						...targetEntry,
+						lores: targetEntry.lores ? [...targetEntry.lores] : undefined,
+						items: clonedItems,
+						description: clonedItems ? targetEntry.description : newVal
+					};
+
+					try {
+						await onUpdateEntry!(targetOriginalIndex, entrySnapshot, expectedEntrySnapshot);
+						if (targetEntry.items && targetEntry.items[itemIndex]) {
+							targetEntry.items[itemIndex].description = newVal;
+						} else {
+							targetEntry.description = newVal;
+						}
+						item.description = newVal;
+					} catch (err) {
+						Logger.error('[TrajectoryBoard] Failed to update description:', err);
+						showPluginNotice(t('trajectory.save-failed'));
+						if (targetEntry.items && targetEntry.items[itemIndex]) {
+							targetEntry.items[itemIndex].description = originalItemDesc;
+						} else {
+							targetEntry.description = originalItemDesc;
+						}
+						item.description = originalItemDesc;
+						updateItemTextDom(editKey, originalItemDesc, originalIndex);
+					} finally {
+						activeSavesCount--;
+						if (activeSavesCount === 0) {
+							onSaveStateChange?.(false);
+						}
+						activeEdits.delete(editKey);
+					}
+				});
+			};
+
+			activeEditorBlurMap.set(editKey, saveDesc);
+			textDiv.onblur = () => { void saveDesc(); };
+		};
+	};
+
+	const renderSwimlane = (
 		label: string,
 		occupiedColsMap: Map<number, TrajectoryItemRef[]>,
-		isUnassociated = false
+		laneOptions?: { isUnassociated?: boolean; laneTypeColor?: string }
 	): void => {
-		place(grid.createDiv({ cls: `wn-trajectory-lane-header is-lore${isUnassociated ? ' is-unassociated' : ''}`, text: label }), row, 1);
+		const isUnassociated = Boolean(laneOptions?.isUnassociated);
+		const laneTypeColor = laneOptions?.laneTypeColor || '';
+		const headerCls = [
+			'wn-trajectory-lane-header',
+			'is-lore',
+			isUnassociated ? 'is-unassociated' : '',
+			laneTypeColor ? 'has-type-color' : ''
+		].filter(Boolean).join(' ');
+		const headerEl = grid.createDiv({ cls: headerCls, text: label });
+		if (laneTypeColor) {
+			headerEl.setCssProps({ '--wn-trajectory-type-color': laneTypeColor });
+		}
+		place(headerEl, row, 1);
 
 		if (columns.length > 0) {
 			const laneBg = grid.createDiv('wn-trajectory-lane-bg is-lore');
@@ -1006,166 +1411,97 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			place(cell, row, colIndex + 2);
 
 			for (const itemRef of matchingItems) {
-				const { entry, item, itemIndex, originalIndex } = itemRef;
-				const event = cell.createDiv(item.important ? 'wn-trajectory-event is-important' : 'wn-trajectory-event');
-				const itemType = entry.type || t('trajectory.main-type');
-				const itemThemeColor = getTypeColor(itemType);
-				event.setCssProps({ '--wn-trajectory-type-color': itemThemeColor });
-
-				const rawDesc = item.description || '';
-				const hasDesc = Boolean(rawDesc.trim().length > 0);
-				const textDiv = event.createDiv({
-					cls: hasDesc ? 'wn-trajectory-event-text' : 'wn-trajectory-event-text is-empty'
-				});
-				if (hasDesc) {
-					setStickyNoteEditorContent(textDiv, rawDesc);
-				} else {
-					textDiv.setText(t('trajectory.no-description'));
-				}
-				if (allEntries && onUpdateEntry && originalIndex !== -1) {
-					textDiv.setAttribute('role', 'button');
-					textDiv.tabIndex = 0;
-					textDiv.onkeydown = (e) => {
-						if (e.key !== 'Enter' && e.key !== ' ') return;
-						e.preventDefault();
-						textDiv.click();
-					};
-				}
-				renderChapters(event, item.chapter || '');
-
-				const editKey = `${originalIndex}-${itemIndex}`;
-				registerItemTextEl(editKey, textDiv);
-
-				textDiv.onclick = (e) => {
-					e.stopPropagation();
-					if (textDiv.hasClass('is-editing') || !allEntries || !onUpdateEntry || originalIndex === -1) return;
-
-					if (activeEdits.has(editKey)) return;
-					activeEdits.add(editKey);
-
-					const currentDesc = item.description || '';
-					textDiv.empty();
-					textDiv.removeClass('is-empty');
-					textDiv.addClass('is-editing');
-					textDiv.onkeydown = null;
-					setupStickyNoteParagraphEditor(textDiv, currentDesc);
-
-					textDiv.focus({ preventScroll: true });
-					const ownerDocument = textDiv.ownerDocument;
-					const selection = ownerDocument.defaultView?.getSelection();
-					if (selection) {
-						const range = ownerDocument.createRange();
-						range.selectNodeContents(textDiv);
-						range.collapse(false);
-						selection.removeAllRanges();
-						selection.addRange(range);
-					}
-
-					let saveDone = false;
-					const saveDesc = async () => {
-						if (saveDone || !textDiv.hasClass('is-editing')) return;
-						saveDone = true;
-						activeEditorBlurMap.delete(editKey);
-
-						const newVal = getStickyNoteEditorContent(textDiv).trim();
-
-						if (newVal === currentDesc) {
-							updateItemTextDom(editKey, currentDesc, originalIndex);
-							activeEdits.delete(editKey);
-							return;
-						}
-
-						updateItemTextDom(editKey, newVal, originalIndex);
-
-						activeSavesCount++;
-						if (activeSavesCount === 1) {
-							onSaveStateChange?.(true);
-						}
-
-						const targetOriginalIndex = originalIndex;
-
-						const executeTask = async () => {
-							const targetEntry = allEntries[targetOriginalIndex] ?? entry;
-							const originalItemDesc = currentDesc;
-
-							const expectedEntrySnapshot: TimelineEntry = {
-								...targetEntry,
-								lores: targetEntry.lores ? [...targetEntry.lores] : undefined,
-								items: targetEntry.items ? targetEntry.items.map(it => ({ ...it })) : undefined
-							};
-
-							const clonedItems = targetEntry.items && targetEntry.items.length > 0
-								? targetEntry.items.map((it, idx) => ({
-									...it,
-									description: idx === itemIndex ? newVal : it.description
-								}))
-								: undefined;
-
-							const entrySnapshot: TimelineEntry = {
-								...targetEntry,
-								lores: targetEntry.lores ? [...targetEntry.lores] : undefined,
-								items: clonedItems,
-								description: clonedItems ? targetEntry.description : newVal
-							};
-
-							try {
-								await onUpdateEntry(targetOriginalIndex, entrySnapshot, expectedEntrySnapshot);
-								if (targetEntry.items && targetEntry.items[itemIndex]) {
-									targetEntry.items[itemIndex].description = newVal;
-								} else {
-									targetEntry.description = newVal;
-								}
-								item.description = newVal;
-							} catch (err) {
-								Logger.error('[TrajectoryBoard] Failed to update description:', err);
-								showPluginNotice(t('trajectory.save-failed'));
-								if (targetEntry.items && targetEntry.items[itemIndex]) {
-									targetEntry.items[itemIndex].description = originalItemDesc;
-								} else {
-									targetEntry.description = originalItemDesc;
-								}
-								item.description = originalItemDesc;
-								updateItemTextDom(editKey, originalItemDesc, originalIndex);
-							} finally {
-								activeSavesCount--;
-								if (activeSavesCount === 0) {
-									onSaveStateChange?.(false);
-								}
-								activeEdits.delete(editKey);
-							}
-						};
-
-						let queuedPromise: Promise<void>;
-						if (!activeSaveChain) {
-							queuedPromise = executeTask();
-						} else {
-							const prev = activeSaveChain;
-							queuedPromise = prev.then(executeTask, executeTask);
-						}
-						activeSaveChain = queuedPromise;
-						pendingSavePromises.add(queuedPromise);
-						void queuedPromise.finally(() => {
-							pendingSavePromises.delete(queuedPromise);
-							if (activeSaveChain === queuedPromise) {
-								activeSaveChain = null;
-							}
-						}).catch(err => Logger.error('[TrajectoryBoard] Save cleanup failed:', err));
-						await queuedPromise;
-					};
-
-					activeEditorBlurMap.set(editKey, saveDesc);
-					textDiv.onblur = () => { void saveDesc(); };
-				};
+				renderEventCard(cell, itemRef);
 			}
 		});
 		row++;
 	};
 
-	if (hasUnassociated) {
-		renderLoreLane(t('trajectory.unassociated'), unassociatedColsMap, true);
-	}
-	for (const lore of lores) {
-		const colMap = loreColsMap.get(lore) ?? new Map<number, TrajectoryItemRef[]>();
-		renderLoreLane(lore, colMap);
+	if (laneMode === 'type') {
+		const undefinedTypeColsMap = new Map<number, TrajectoryItemRef[]>();
+		const typeColsMap = new Map<string, Map<number, TrajectoryItemRef[]>>();
+		let hasUndefinedType = false;
+
+		columns.forEach((col, colIndex) => {
+			for (const itemRef of col.items) {
+				const rawItemType = getTimelineItemType(itemRef.item, itemRef.entry);
+				if (!rawItemType) {
+					hasUndefinedType = true;
+					let list = undefinedTypeColsMap.get(colIndex);
+					if (!list) {
+						list = [];
+						undefinedTypeColsMap.set(colIndex, list);
+					}
+					list.push(itemRef);
+				} else {
+					let colMap = typeColsMap.get(rawItemType);
+					if (!colMap) {
+						colMap = new Map<number, TrajectoryItemRef[]>();
+						typeColsMap.set(rawItemType, colMap);
+					}
+					let list = colMap.get(colIndex);
+					if (!list) {
+						list = [];
+						colMap.set(colIndex, list);
+					}
+					list.push(itemRef);
+				}
+			}
+		});
+
+		const orderedPresentTypes = [
+			...configuredTypes.filter(type => typeColsMap.has(type)),
+			...allPresentTypes.filter(type => !configuredTypes.includes(type) && typeColsMap.has(type))
+		];
+
+		if (hasUndefinedType) {
+			renderSwimlane(t('trajectory.undefined-type'), undefinedTypeColsMap, { isUnassociated: true });
+		}
+		for (const type of orderedPresentTypes) {
+			const colMap = typeColsMap.get(type) ?? new Map<number, TrajectoryItemRef[]>();
+			renderSwimlane(type, colMap, { laneTypeColor: getTypeColor(type) });
+		}
+	} else {
+		const unassociatedColsMap = new Map<number, TrajectoryItemRef[]>();
+		const loreColsMap = new Map<string, Map<number, TrajectoryItemRef[]>>();
+		for (const lore of lores) {
+			loreColsMap.set(lore, new Map<number, TrajectoryItemRef[]>());
+		}
+
+		let hasUnassociated = false;
+		columns.forEach((col, colIndex) => {
+			for (const itemRef of col.items) {
+				const itemLores = getTimelineItemLores(itemRef.item, itemRef.entry);
+				if (itemLores.length === 0) {
+					hasUnassociated = true;
+					let list = unassociatedColsMap.get(colIndex);
+					if (!list) {
+						list = [];
+						unassociatedColsMap.set(colIndex, list);
+					}
+					list.push(itemRef);
+				} else {
+					for (const lore of new Set(itemLores)) {
+						const colMap = loreColsMap.get(lore);
+						if (colMap) {
+							let list = colMap.get(colIndex);
+							if (!list) {
+								list = [];
+								colMap.set(colIndex, list);
+							}
+							list.push(itemRef);
+						}
+					}
+				}
+			}
+		});
+
+		if (hasUnassociated) {
+			renderSwimlane(t('trajectory.unassociated'), unassociatedColsMap, { isUnassociated: true });
+		}
+		for (const lore of lores) {
+			const colMap = loreColsMap.get(lore) ?? new Map<number, TrajectoryItemRef[]>();
+			renderSwimlane(lore, colMap);
+		}
 	}
 }

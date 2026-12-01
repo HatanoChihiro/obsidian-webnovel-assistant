@@ -76,9 +76,6 @@ export interface ProofreadingDiagnostic {
 	source: ProofreadingSource;
 }
 
-/** 兼容别名 */
-export type MatchResult = ProofreadingDiagnostic;
-
 /** 错词词条 */
 export interface WrongWordEntry {
 	word: string;

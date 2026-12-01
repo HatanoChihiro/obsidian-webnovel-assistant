@@ -711,4 +711,79 @@ describe('TimelineView', () => {
 		expect(inlineForm).not.toBeNull();
 	});
 
+	it('waits for characterManager.ensureInitialized before marking lore badges as unresolved', async () => {
+		let cacheReady = false;
+		const ensureInitialized = vi.fn(async () => {
+			await Promise.resolve();
+			cacheReady = true;
+		});
+		mockPlugin.characterManager = {
+			...mockPlugin.characterManager,
+			ensureInitialized,
+			getCharacterFile: vi.fn((_bookPath: string, name: string) => (
+				cacheReady && name === 'FictionHero'
+					? { name: 'FictionHero', heading: 'FictionHero', file: { path: 'BookA/Lore/Hero.md', basename: 'Hero' } as never, content: '' }
+					: null
+			))
+		} as typeof mockPlugin.characterManager;
+		parsedEntries = [
+			{
+				time: 'Day 1',
+				description: 'Fictional event',
+				chapter: '',
+				rawBlock: '',
+				items: [{ description: 'Fictional event', chapter: '', type: 'Main', lores: ['FictionHero'] }]
+			}
+		];
+
+		const view = new TimelineView({ app: mockApp } as unknown as WorkspaceLeaf, mockPlugin);
+		view.currentFolder = 'BookA';
+		await view.refresh();
+
+		expect(ensureInitialized).toHaveBeenCalledTimes(1);
+		const loreBadge = view.containerEl.querySelector('.wn-badge-lore') as unknown as MockElement & { title?: string };
+		expect(loreBadge).not.toBeNull();
+		expect(loreBadge.hasClass('is-unresolved')).toBe(false);
+		expect(loreBadge.hasClass('has-lore-color')).toBe(true);
+		expect(loreBadge.title || '').toBe('');
+	});
+
+	it('clears stale unresolved class and title when lore resolves on hover', async () => {
+		let cacheReady = false;
+		mockPlugin.characterManager = {
+			...mockPlugin.characterManager,
+			getCharacterFile: vi.fn((_bookPath: string, name: string) => (
+				cacheReady && name === 'FictionHero'
+					? { name: 'FictionHero', heading: 'FictionHero', file: { path: 'BookA/Lore/Hero.md', basename: 'Hero' } as never, content: '' }
+					: null
+			))
+		};
+		parsedEntries = [
+			{
+				time: 'Day 1',
+				description: 'Fictional event',
+				chapter: '',
+				rawBlock: '',
+				items: [{ description: 'Fictional event', chapter: '', type: 'Main', lores: ['FictionHero'] }]
+			}
+		];
+
+		const view = new TimelineView({ app: mockApp } as unknown as WorkspaceLeaf, mockPlugin);
+		view.currentFolder = 'BookA';
+		await view.renderFromContent('# 时间线\n', 'BookA');
+
+		const loreBadge = view.containerEl.querySelector('.wn-badge-lore') as unknown as MockElement & { title?: string };
+		expect(loreBadge).not.toBeNull();
+		expect(loreBadge.hasClass('is-unresolved')).toBe(true);
+		expect(loreBadge.hasClass('has-lore-color')).toBe(false);
+		expect(loreBadge.title).toBe('timeline.unresolved-lore');
+
+		cacheReady = true;
+		loreBadge.dispatchEvent('mouseenter');
+
+		expect(loreBadge.hasClass('is-unresolved')).toBe(false);
+		expect(loreBadge.hasClass('has-lore-color')).toBe(true);
+		expect(loreBadge.title || '').toBe('');
+	});
+
 });

@@ -49,11 +49,16 @@
 	opacity: 0.75;
 }
 
-.wn-timeline-node-lore-badges .wn-badge-lore,
-.wn-timeline-view-lore-badges .wn-badge-lore {
-	background-color: color-mix(in srgb, var(--color-purple, var(--interactive-accent)) 12%, var(--background-secondary));
-	border-color: color-mix(in srgb, var(--color-purple, var(--interactive-accent)) 38%, var(--background-modifier-border));
-	color: color-mix(in srgb, var(--color-purple, var(--interactive-accent)) 65%, var(--text-normal));
+.wn-badge-lore.has-lore-color:not(.is-unresolved) {
+	background-color: color-mix(in srgb, var(--wn-lore-color) 13%, var(--background-secondary));
+	border-color: color-mix(in srgb, var(--wn-lore-color) 36%, var(--background-modifier-border));
+	color: color-mix(in srgb, var(--wn-lore-color) 72%, var(--text-normal));
+}
+
+.wn-badge-lore.has-lore-color.wn-hoverable:not(.is-unresolved):hover {
+	background-color: color-mix(in srgb, var(--wn-lore-color) 22%, var(--background-secondary));
+	border-color: color-mix(in srgb, var(--wn-lore-color) 60%, var(--background-modifier-border));
+	color: color-mix(in srgb, var(--wn-lore-color) 84%, var(--text-normal));
 }
 
 /* +X 更多徽章 (More Badge) */

@@ -17,6 +17,7 @@ export const forceProofreadingUpdate = StateEffect.define<null>();
 export const dismissProofreadingInstance = StateEffect.define<DismissProofreadingInstancePayload>();
 
 const touchStateMap = new WeakMap<EditorView, { startX: number; startY: number }>();
+const PROOFREADING_DOC_CHANGE_DEBOUNCE_MS = 200;
 
 /**
  * 构造正文实时校对高亮与交互的 CodeMirror 6 扩展
@@ -27,6 +28,10 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 		private activeDiagnostics = new Map<string, ProofreadingDiagnostic>();
 		private activePopover: ProofreadingPopover | null = null;
 		private unsubscribeRefresh: (() => void) | null = null;
+		private destroyed = false;
+		private debounceTimer: number | null = null;
+		private ownerWindow: Window | null;
+		private view: EditorView;
 		private dismissedRanges: Array<{
 			from: number;
 			to: number;
@@ -35,13 +40,23 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 		}> = [];
 
 		constructor(view: EditorView) {
+			this.view = view;
+			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.decorations = this.buildDecorations(view);
 
 			if (plugin.proofreadingManager) {
 				this.unsubscribeRefresh = plugin.proofreadingManager.onRefresh(() => {
+					if (this.destroyed) return;
 					// 仅通过 CodeMirror StateEffect 事务通知视图安全更新，禁止外部直接重赋 decorations
 					view.dispatch({ effects: forceProofreadingUpdate.of(null) });
 				});
+			}
+		}
+
+		private clearDebounce(): void {
+			if (this.debounceTimer !== null) {
+				this.ownerWindow?.clearTimeout(this.debounceTimer);
+				this.debounceTimer = null;
 			}
 		}
 
@@ -85,12 +100,32 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 				tr.effects.some(e => e.is(forceProofreadingUpdate))
 			);
 
-			if (update.docChanged || update.viewportChanged || hasForceEffect || hasDismissEffect) {
+			if (update.viewportChanged || hasForceEffect || hasDismissEffect) {
+				this.clearDebounce();
 				this.decorations = this.buildDecorations(update.view);
+				return;
+			}
+
+			if (update.docChanged) {
+				if (update.changes) {
+					this.decorations = this.decorations.map(update.changes);
+				}
+				this.clearDebounce();
+				if (this.ownerWindow) {
+					this.debounceTimer = this.ownerWindow.setTimeout(() => {
+						this.debounceTimer = null;
+						if (this.destroyed) return;
+						this.view.dispatch({ effects: forceProofreadingUpdate.of(null) });
+					}, PROOFREADING_DOC_CHANGE_DEBOUNCE_MS);
+				} else {
+					this.decorations = this.buildDecorations(update.view);
+				}
 			}
 		}
 
 		destroy() {
+			this.destroyed = true;
+			this.clearDebounce();
 			if (this.activePopover) {
 				this.activePopover.hide();
 				this.activePopover = null;

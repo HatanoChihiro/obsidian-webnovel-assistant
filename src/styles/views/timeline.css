@@ -126,8 +126,9 @@
 }
 
 
-.wn-timeline-dragging {
-	opacity: 0.4;
+.wn-timeline-dragging,
+.wn-timeline-item.wn-timeline-dragging {
+	opacity: 0.45;
 }
 
 
@@ -138,6 +139,32 @@
 
 .wn-timeline-drag-over-bottom .wn-timeline-content {
 	border-bottom: 2px solid var(--interactive-accent);
+}
+
+
+.wn-timeline-item.wn-timeline-drag-over-top::before {
+	content: "";
+	position: absolute;
+	top: -2px;
+	left: 0;
+	right: 0;
+	height: 0;
+	border-top: 2px dashed var(--interactive-accent);
+	z-index: 10;
+	pointer-events: none;
+}
+
+
+.wn-timeline-item.wn-timeline-drag-over-bottom::after {
+	content: "";
+	position: absolute;
+	bottom: -2px;
+	left: 0;
+	right: 0;
+	height: 0;
+	border-bottom: 2px dashed var(--interactive-accent);
+	z-index: 10;
+	pointer-events: none;
 }
 
 
@@ -274,6 +301,18 @@
 	border-left: 2px solid var(--background-modifier-border);
 }
 
+.wn-timeline-list-item.has-type-color {
+	border-left-color: var(--wn-timeline-type-color);
+}
+
+.wn-timeline-list-item-meta {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 3px;
+}
+
 
 .wn-timeline-desc {
 	font-size: 0.85em;
@@ -291,8 +330,16 @@
 
 .wn-timeline-view-lore-badges {
 	display: inline-flex;
+	align-items: center;
 	flex-wrap: wrap;
 	gap: 4px;
+}
+
+.wn-timeline-view-lore-badges .wn-badge {
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+	line-height: 1.35;
 }
 
 .wn-timeline-footer {
@@ -317,12 +364,24 @@
 
 
 .wn-timeline-type-tag {
-	font-size: 0.8em;
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+	font-size: 0.75em;
+	font-weight: 500;
+	line-height: 1.35;
+	white-space: nowrap;
 	color: var(--text-muted);
 	background: var(--background-primary);
-	padding: 1px 6px;
-	border-radius: 8px;
+	padding: 2px 6px;
+	border-radius: 4px;
 	border: 1px solid var(--background-modifier-border);
+}
+
+.wn-timeline-item-type-tag {
+	color: var(--wn-timeline-type-color, var(--interactive-accent));
+	background: transparent;
+	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
 }
 
 

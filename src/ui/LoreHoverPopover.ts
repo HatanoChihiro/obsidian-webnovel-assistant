@@ -120,7 +120,8 @@ export class LoreHoverPopover extends Component {
 			}, 0);
 		}
 
-		this.disconnectObserver = new MutationObserver(records => {
+		const MutationObserverCtor = (this.ownerWindow as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver ?? MutationObserver;
+		this.disconnectObserver = new MutationObserverCtor(records => {
 			if (!records.some(record => record.removedNodes.length > 0)) return;
 			if (!this.targetEl.isConnected) this.hide();
 			else this.observeTargetAncestors(true);
@@ -217,6 +218,8 @@ export class LoreHoverPopover extends Component {
 		if (this.showTimeout !== null) {
 			this.ownerWindow.clearTimeout(this.showTimeout);
 			this.showTimeout = null;
+			this.hide();
+			return;
 		}
 		this.scheduleClose();
 	};
@@ -233,7 +236,12 @@ export class LoreHoverPopover extends Component {
 	};
 
 	private scheduleClose() {
+		if (this.closeTimeout !== null) {
+			this.ownerWindow.clearTimeout(this.closeTimeout);
+			this.closeTimeout = null;
+		}
 		this.closeTimeout = this.ownerWindow.setTimeout(() => {
+			this.closeTimeout = null;
 			this.hide();
 		}, 200);
 	}
@@ -294,10 +302,11 @@ export class LoreHoverPopover extends Component {
 				});
 			}
 		} catch (error) {
+			console.error('[LoreHoverPopover] Failed to render lore popover:', error);
 			this.isShowing = false;
 			this.cleanupResources();
 			this.finishDispose();
-			throw error;
+			return;
 		} finally {
 			this.isShowing = false;
 		}

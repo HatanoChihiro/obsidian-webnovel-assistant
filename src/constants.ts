@@ -125,11 +125,20 @@ export const VALIDATION_RULES = {
 
 import type {
 	AccurateCountSettings,
+	ManuscriptChapterStatusKey,
 	MobileDashboardStatKey,
 	MobileImmersiveAuxPanelState,
 	MobileImmersiveAuxViewType
 } from './types/settings';
 import type { ProofreadingSettings } from './types/proofreading';
+
+export const DEFAULT_MANUSCRIPT_VISIBLE_STATUSES: readonly ManuscriptChapterStatusKey[] = [
+	'unwritten',
+	'outline',
+	'draft',
+	'revising',
+	'final'
+] as const;
 
 export const DEFAULT_MOBILE_CUTOUT_OFFSET = 36;
 
@@ -348,6 +357,8 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 		pomodoroInterval: 30,
 
 		manuscriptModeEnabled: false,
+		manuscriptVisibleStatuses: [...DEFAULT_MANUSCRIPT_VISIBLE_STATUSES],
+		manuscriptChapterOverrides: {},
 		workManuscriptPositions: {},
 		mobileAuxPanel: {
 			...DEFAULT_MOBILE_IMMERSIVE_AUX_PANEL

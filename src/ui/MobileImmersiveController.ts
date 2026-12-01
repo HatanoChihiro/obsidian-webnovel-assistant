@@ -1,7 +1,13 @@
 import type { App, EventRef, MarkdownView, TAbstractFile, WorkspaceLeaf } from 'obsidian';
 import { Modal, Setting, TFile, setIcon } from 'obsidian';
-import { MOBILE_DASHBOARD_STAT_KEYS, MOBILE_IMMERSIVE_AUX_VIEW_TYPES, VALIDATION_RULES, VIEW_TYPES } from '../constants';
+import {
+	MOBILE_DASHBOARD_STAT_KEYS,
+	MOBILE_IMMERSIVE_AUX_VIEW_TYPES,
+	VALIDATION_RULES,
+	VIEW_TYPES
+} from '../constants';
 import { t } from '../i18n';
+import { renderManuscriptStatusCheckboxes } from './components/ManuscriptStatusCheckboxes';
 import {
 	formatMobileDashboardValues,
 	formatMobileTimerValues,
@@ -62,6 +68,7 @@ export interface MobileImmersiveControllerHost {
 	getCurrentWorkPath: () => string;
 	onRequestExit: () => Promise<void>;
 	onHandleManuscriptSettingChanged: (enabled: boolean) => Promise<boolean>;
+	onHandleManuscriptVisibleStatusesChanged?: () => void;
 	attachReferenceToolbar: (leaf: WorkspaceLeaf) => void;
 	syncMobileWorkReference: (leaf: WorkspaceLeaf, file: TFile | null, workPath: string) => Promise<void>;
 	invalidateReferenceLeaf: (leaf: WorkspaceLeaf) => Promise<void>;
@@ -133,6 +140,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 			isActive: () => boolean;
 			onTypewriterChanged: () => void;
 			onManuscriptToggle: (enabled: boolean) => Promise<boolean>;
+			onManuscriptFilterChanged: () => void;
 			onCutoutChanged: () => void;
 			onClose: () => void;
 		}
@@ -174,16 +182,42 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 					await this.plugin.saveSettings();
 					if (this.callbacks.isActive()) this.callbacks.onTypewriterChanged();
 				}));
+		const manuscriptEnabled = Boolean(immersive.manuscriptModeEnabled);
+		let manuscriptFilterSetting: Setting | null = null;
+		const syncManuscriptFilterVisibility = (visible: boolean) => {
+			if (!manuscriptFilterSetting) return;
+			manuscriptFilterSetting.settingEl.hidden = !visible;
+			manuscriptFilterSetting.settingEl.classList.toggle('is-hidden', !visible);
+		};
+
 		new Setting(contentEl)
 			.setName(t('setting.immersive-manuscript-mode'))
-			.addToggle(toggle => toggle.setValue(Boolean(immersive.manuscriptModeEnabled)).onChange(async value => {
+			.addToggle(toggle => toggle.setValue(manuscriptEnabled).onChange(async value => {
 				if (!this.callbacks.isActive()) return;
 				immersive.manuscriptModeEnabled = value;
 				await this.plugin.saveSettings();
 				if (!this.callbacks.isActive()) return;
 				const effective = await this.callbacks.onManuscriptToggle(value);
 				if (this.callbacks.isActive() && effective !== value) toggle.setValue(effective);
+				if (this.callbacks.isActive()) syncManuscriptFilterVisibility(effective);
 			}));
+
+		manuscriptFilterSetting = new Setting(contentEl)
+			.setName(t('setting.immersive-manuscript-visible-statuses'))
+			.setDesc(t('setting.immersive-manuscript-visible-statuses-desc'));
+		manuscriptFilterSetting.settingEl.addClass('wn-manuscript-status-subsetting');
+		renderManuscriptStatusCheckboxes({
+			containerEl: manuscriptFilterSetting.controlEl,
+			getVisibleStatuses: () => immersive.manuscriptVisibleStatuses,
+			setVisibleStatuses: (next) => {
+				immersive.manuscriptVisibleStatuses = next;
+			},
+			onChanged: () => this.callbacks.onManuscriptFilterChanged(),
+			saveSettings: () => this.plugin.saveSettings(),
+			logPrefix: '[MobileImmersiveQuickSettingsModal]',
+			isActive: () => this.callbacks.isActive()
+		});
+		syncManuscriptFilterVisibility(manuscriptEnabled);
 
 		const cutoutEnabled = Boolean(immersive.mobileCutoutAvoidance);
 		const { min, max } = VALIDATION_RULES.IMMERSIVE_MOBILE_CUTOUT_OFFSET;
@@ -642,6 +676,7 @@ export class MobileImmersiveController {
 				this.refreshMainEditorLayout();
 			},
 			onManuscriptToggle: enabled => this.host.onHandleManuscriptSettingChanged(enabled),
+			onManuscriptFilterChanged: () => this.host.onHandleManuscriptVisibleStatusesChanged?.(),
 			onCutoutChanged: () => this.applyCutoutOffset(),
 			onClose: () => { if (this.activeSettingsModal === modal) this.activeSettingsModal = null; }
 		});
@@ -709,6 +744,10 @@ export class MobileImmersiveController {
 		});
 		this.dirOperationQueue = op;
 		return op;
+	}
+
+	public getDirectoryLeaf(): WorkspaceLeaf | null {
+		return this.dirHostedLeaf?.leaf ?? null;
 	}
 
 	public handleDirectoryChapterSelected(): void {
@@ -1547,9 +1586,7 @@ export class MobileImmersiveController {
 		try {
 			leaf.detach?.();
 		} catch { /* ignored */ }
-		try {
-			leaf.containerEl?.remove?.();
-		} catch { /* ignored */ }
+		leaf.containerEl?.remove?.();
 	}
 
 	private restoreMainLeafSilently(): void {

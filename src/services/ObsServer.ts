@@ -73,12 +73,13 @@ export class ObsOverlayServer {
 				catch { res.writeHead(400); res.end(); return; }
 
 				if (url.pathname === '/api/stats') {
-					res.writeHead(200, {
-						'Content-Type': 'application/json'
-					});
 					try {
 						const stats = plugin.statisticsManager.getCoreStats();
-						res.end(JSON.stringify(stats));
+						const payload = JSON.stringify(stats);
+						res.writeHead(200, {
+							'Content-Type': 'application/json'
+						});
+						res.end(payload);
 					} catch (err) {
 						Logger.error('[WebNovel Assistant] ObsServer stats error:', err);
 						if (!(res as { headersSent?: boolean }).headersSent) {

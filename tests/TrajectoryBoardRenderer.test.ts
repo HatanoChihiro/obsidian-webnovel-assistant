@@ -1,12 +1,12 @@
 import { configurePluginNotices } from '../src/services/PluginNoticeService';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderTrajectoryMode, clearTrajectoryViewport, type TrajectoryModeOptions } from '../src/ui/components/TrajectoryBoardRenderer';
 import { getStickyNoteEditorContent } from '../src/ui/components/StickyNoteParagraphEditor';
 import type { TimelineEntry } from '../src/services/TimelineManager';
-import type { App, TFile } from 'obsidian';
+import { Component, type App, type TFile } from 'obsidian';
 import { openFileAndFocus } from '../src/utils/leaf';
 
-const { MockFile, modalMockOptions } = vi.hoisted(() => {
+const { MockFile, modalMockOptions, pickerModalCaptures } = vi.hoisted(() => {
 	class HoistedMockFile {
 		extension = 'md';
 		basename: string;
@@ -16,7 +16,14 @@ const { MockFile, modalMockOptions } = vi.hoisted(() => {
 		}
 	}
 
-	return { MockFile: HoistedMockFile, modalMockOptions: { closeButtonClass: 'modal-close-button' } };
+	return {
+		MockFile: HoistedMockFile,
+		modalMockOptions: { closeButtonClass: 'modal-close-button' },
+		pickerModalCaptures: {
+			lastTypePicker: null as null | { typeOptions: string[]; currentType?: string; onSelect: (nextType: string | undefined) => void | Promise<void> },
+			lastLorePicker: null as null | { loreOptions: string[]; selectedLores: string[]; onConfirm: (nextLores: string[]) => void | Promise<void> }
+		}
+	};
 });
 
 function createMockFile(name: string, path: string): TFile {
@@ -27,18 +34,53 @@ vi.mock('../src/i18n', () => ({
 	t: vi.fn((key: string) => {
 		const map: Record<string, string> = {
 			'trajectory.no-records': 'No records',
-			'trajectory.main-type': 'Main',
+			'trajectory.time-axis': 'Time',
+			'trajectory.undefined-type': 'Undefined type',
 			'trajectory.unassociated': 'Unassociated lore',
 			'trajectory.no-description': 'No description',
+			'trajectory.switch-to-type': 'Switch to type trajectory',
+			'trajectory.switch-to-lore': 'Switch to lore trajectory',
+			'trajectory.show-chapter-summary': 'Show chapter summaries',
+			'trajectory.hide-chapter-summary': 'Hide chapter summaries',
 			'trajectory.enter-fullscreen': 'Enter fullscreen',
 			'trajectory.exit-fullscreen': 'Exit fullscreen',
-			'trajectory.save-failed': 'Failed to save trajectory event description.'
+			'trajectory.save-failed': 'Failed to save trajectory event description.',
+			'timeline.change-event-type': 'Change event type',
+			'timeline.edit-event-lore': 'Edit event lore',
+			'common.jump-to-entry': 'Jump to entry'
 		};
 		return map[key] || key;
 	}),
 }));
 
+vi.mock('../src/ui/TimelineTypePickerModal', () => ({
+	TimelineTypePickerModal: class {
+		constructor(_app: unknown, private readonly opts: { typeOptions: string[]; currentType?: string; onSelect: (nextType: string | undefined) => void | Promise<void> }) {}
+		open() {
+			pickerModalCaptures.lastTypePicker = this.opts;
+		}
+	},
+	TimelineLorePickerModal: class {
+		constructor(_app: unknown, private readonly opts: { loreOptions: string[]; selectedLores: string[]; onConfirm: (nextLores: string[]) => void | Promise<void> }) {}
+		open() {
+			pickerModalCaptures.lastLorePicker = this.opts;
+		}
+	}
+}));
+
 vi.mock('obsidian', () => {
+	class MockComponent {
+		private cleanups: Array<() => void> = [];
+		load() {}
+		unload() {
+			while (this.cleanups.length > 0) {
+				this.cleanups.pop()?.();
+			}
+		}
+		register(cb: () => void) {
+			this.cleanups.push(cb);
+		}
+	}
 	class MockModal {
 		app: unknown;
 		containerEl: MockElement;
@@ -68,6 +110,7 @@ vi.mock('obsidian', () => {
 	}
 
 	return {
+		Component: MockComponent,
 		setTooltip: vi.fn((element: { setAttr: (name: string, value: string) => void }, summary: string) => {
 			element.setAttr('data-tooltip', summary);
 		}),
@@ -302,11 +345,15 @@ class MockElement {
         return el;
     }
 
-    createSpan(options: { cls: string, text: string }): MockElement {
+    createSpan(options: string | { cls?: string; text?: string }): MockElement {
         const el = new MockElement('span');
         el.parentElement = this;
-        el.className = options.cls;
-        el.textContent = options.text;
+        if (typeof options === 'string') {
+            el.className = options;
+        } else {
+            if (options.cls) el.className = options.cls;
+            if (options.text) el.textContent = options.text;
+        }
         this.children.push(el);
         return el;
     }
@@ -349,6 +396,11 @@ class MockElement {
 
     addClass(cls: string) {
         if (!this.hasClass(cls)) this.className = (this.className + ' ' + cls).trim();
+    }
+
+    toggleClass(cls: string, force: boolean) {
+        if (force) this.addClass(cls);
+        else this.removeClass(cls);
     }
 
     empty() {
@@ -451,8 +503,11 @@ describe('TrajectoryBoardRenderer', () => {
     let mockApp: App;
     let container: MockElement;
     let resolveLinkToFile: (link: string) => TFile | null;
+    let ownerComponent: Component;
 
     beforeEach(() => {
+        ownerComponent = new Component();
+        ownerComponent.load();
         modalMockOptions.closeButtonClass = 'modal-close-button';
         MockElement.sharedDocument = new MockDocument();
         container = new MockElement();
@@ -468,8 +523,13 @@ describe('TrajectoryBoardRenderer', () => {
         vi.mocked(getStickyNoteEditorContent).mockReturnValue('Updated content');
     });
 
+    afterEach(() => {
+        ownerComponent.unload();
+    });
+
     it('should render empty state when no entries', async () => {
         await renderTrajectoryMode({
+            ownerComponent,
             app: mockApp,
             container: container as unknown as HTMLElement,
             displayEntries: [],
@@ -488,6 +548,7 @@ describe('TrajectoryBoardRenderer', () => {
         ];
 
         await renderTrajectoryMode({
+            ownerComponent,
             app: mockApp,
             container: container as unknown as HTMLElement,
             displayEntries: entries,
@@ -500,11 +561,10 @@ describe('TrajectoryBoardRenderer', () => {
         // Dynamic columns check
         expect(grid?.style.gridTemplateColumns).toBe('max-content repeat(2, 14rem)');
 
-        // Type lanes
-        const typeHeaders = grid?.querySelectorAll('.wn-trajectory-lane-header.is-type');
-        expect(typeHeaders?.length).toBe(2);
-        expect(typeHeaders?.[0].textContent).toBe('Main');
-        expect(typeHeaders?.[1].textContent).toBe('Sub');
+        // Single unified time header row
+        const timeHeaders = grid?.querySelectorAll('.wn-trajectory-lane-header.is-time');
+        expect(timeHeaders?.length).toBe(1);
+        expect(timeHeaders?.[0].textContent).toBe('Time');
 
         // Lore lanes
         const loreHeaders = grid?.querySelectorAll('.wn-trajectory-lane-header.is-lore');
@@ -514,29 +574,31 @@ describe('TrajectoryBoardRenderer', () => {
         expect(loreHeaders?.[1].textContent).toBe('Lore 1');
     });
 
-	it('keeps the whole type lane on the same stable theme tint after filtering', () => {
+	it('keeps event cards and type lanes on the same stable theme tint after filtering', () => {
 		const render = (type: string) => {
 			const target = new MockElement();
 			renderTrajectoryMode({
+				ownerComponent,
 				app: mockApp,
 				container: target as unknown as HTMLElement,
-				displayEntries: [{ time: 'Day 1', type, description: '', chapter: '', rawBlock: '', items: [{ description: '', chapter: '' }] }],
+				displayEntries: [{ time: 'Day 1', type, description: 'Evt', chapter: '', rawBlock: '', items: [{ description: 'Evt', chapter: '' }] }],
 				allTypes: ['Main', 'Sub', 'Other'],
+				laneMode: 'type',
 				resolveLinkToFile
 			});
-			const header = target.querySelectorAll('.wn-trajectory-lane-header.is-type')[0];
-			const cell = target.querySelectorAll('.wn-trajectory-cell.is-type')[0];
+			const header = target.querySelectorAll('.wn-trajectory-lane-header.is-lore')[0];
+			const eventCard = target.querySelector('.wn-trajectory-event');
 			const node = target.querySelector('.wn-trajectory-node');
 			return {
 				header: header?.style['--wn-trajectory-type-color'],
-				cell: cell?.style['--wn-trajectory-type-color'],
+				card: eventCard?.style['--wn-trajectory-type-color'],
 				node: node?.style['--wn-trajectory-type-color']
 			};
 		};
 
-		expect(render('Sub')).toEqual({ header: 'var(--color-green)', cell: 'var(--color-green)', node: undefined });
-		expect(render('Main')).toEqual({ header: 'var(--color-blue)', cell: 'var(--color-blue)', node: undefined });
-		expect(render('Sub')).toEqual({ header: 'var(--color-green)', cell: 'var(--color-green)', node: undefined });
+		expect(render('Sub')).toEqual({ header: 'var(--color-green)', card: 'var(--color-green)', node: undefined });
+		expect(render('Main')).toEqual({ header: 'var(--color-blue)', card: 'var(--color-blue)', node: undefined });
+		expect(render('Sub')).toEqual({ header: 'var(--color-green)', card: 'var(--color-green)', node: undefined });
 	});
 
     it('should render chapter tooltip correctly', async () => {
@@ -545,6 +607,7 @@ describe('TrajectoryBoardRenderer', () => {
         ];
 
         await renderTrajectoryMode({
+            ownerComponent,
             app: mockApp,
             container: container as unknown as HTMLElement,
             displayEntries: entries,
@@ -565,6 +628,7 @@ describe('TrajectoryBoardRenderer', () => {
         ];
 
         await renderTrajectoryMode({
+            ownerComponent,
             app: mockApp,
             container: container as unknown as HTMLElement,
             displayEntries: entries,
@@ -591,6 +655,7 @@ describe('TrajectoryBoardRenderer', () => {
 			]
 		};
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -609,6 +674,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 	it('preserves the importance of a legacy single-event node', async () => {
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [{ time: 'Day 1', description: 'Important', chapter: '', important: true, rawBlock: '' }],
@@ -626,6 +692,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const onSaveStateChange = vi.fn();
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -657,6 +724,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'First', chapter: '', lores: [], rawBlock: '' };
 		const onUpdateEntry = vi.fn().mockResolvedValue(undefined);
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -689,7 +757,8 @@ describe('TrajectoryBoardRenderer', () => {
 		const saveGate = new Promise<void>(resolve => { finishSave = resolve; });
 		const onUpdateEntry = vi.fn().mockReturnValue(saveGate);
 		const reloadBoard = vi.fn();
-		renderTrajectoryMode({ app: mockApp, container: container as unknown as HTMLElement,
+		renderTrajectoryMode({
+			ownerComponent, app: mockApp, container: container as unknown as HTMLElement,
 			displayEntries: [shown], allEntries: [hidden, shown], resolveLinkToFile,
 			onUpdateEntry, reloadBoard });
 		const copies = container.querySelectorAll('.wn-trajectory-event-text');
@@ -721,6 +790,7 @@ describe('TrajectoryBoardRenderer', () => {
 		};
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -744,6 +814,7 @@ describe('TrajectoryBoardRenderer', () => {
 		};
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -776,6 +847,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: 'Chapter 1', lores: [], rawBlock: '' };
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -809,6 +881,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const onUpdateEntry = vi.fn();
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -840,6 +913,7 @@ describe('TrajectoryBoardRenderer', () => {
 		];
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: entries,
@@ -871,6 +945,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: 'Chapter 1', lores: [], rawBlock: '' };
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -952,6 +1027,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1037,6 +1113,7 @@ describe('TrajectoryBoardRenderer', () => {
 	it('restores 100% scale on blank-space double-click without moving the canvas or affecting cards', async () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1080,6 +1157,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const subEntry: TimelineEntry = { time: '第 10 天', type: 'Sub', description: 'Sub event', chapter: '', lores: ['Lore 1'], rawBlock: '', items: [{ description: 'Sub event', chapter: '' }] };
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [mainEntry, subEntry],
@@ -1092,34 +1170,32 @@ describe('TrajectoryBoardRenderer', () => {
 
 		expect(grid?.style.gridTemplateColumns).toBe('max-content repeat(1, 14rem)');
 
-		// Both Main and Sub lanes are rendered
-		const typeHeaders = grid?.querySelectorAll('.wn-trajectory-lane-header.is-type');
-		expect(typeHeaders?.length).toBe(2);
-		expect(typeHeaders?.[0].textContent).toBe('Main');
-		expect(typeHeaders?.[1].textContent).toBe('Sub');
+		// Single unified time header row
+		const timeHeaders = grid?.querySelectorAll('.wn-trajectory-lane-header.is-time');
+		expect(timeHeaders?.length).toBe(1);
+		expect(timeHeaders?.[0].textContent).toBe('Time');
 
-		// Both type rows place their node in the shared column.
-		const typeCells = grid?.querySelectorAll('.wn-trajectory-cell.is-type');
-		expect(typeCells?.length).toBe(2);
-		expect(typeCells?.[0].hasClass('is-node')).toBe(true);
-		expect(typeCells?.[1].hasClass('is-node')).toBe(true);
-		expect(typeCells?.[0].querySelector('.wn-trajectory-node')?.textContent).toBe('第 10 天');
-		expect(typeCells?.[1].querySelector('.wn-trajectory-node')?.textContent).toBe('第 10 天');
+		// Single time cell in the shared column
+		const timeCells = grid?.querySelectorAll('.wn-trajectory-cell.is-time');
+		expect(timeCells?.length).toBe(1);
+		expect(timeCells?.[0].hasClass('is-node')).toBe(true);
+		expect(timeCells?.[0].querySelector('.wn-trajectory-node')?.textContent).toBe('第 10 天');
 
-		// Event cards in Lore 1 lane have subtle type colors matching their respective types
+		// Event cards in Lore 1 lane have subtle type colors and compact type badges matching their respective types
 		const eventCards = container
 			.querySelectorAll('.wn-trajectory-event')
 			.filter(el => el.className.split(' ').includes('wn-trajectory-event'));
 		expect(eventCards.length).toBe(2);
 		expect(eventCards[0].style['--wn-trajectory-type-color']).toBe('var(--color-blue)'); // Main
 		expect(eventCards[1].style['--wn-trajectory-type-color']).toBe('var(--color-green)'); // Sub
+		expect(eventCards.map(c => c.querySelector('.wn-trajectory-type-badge')?.textContent)).toEqual(['Main', 'Sub']);
 	});
 
 	it('shows one same-name same-type node and jumps to its first timeline occurrence', () => {
 		const first: TimelineEntry = { time: '第 10 天', type: 'Main', lores: ['甲'], description: '甲事件', chapter: '', rawBlock: '' };
 		const second: TimelineEntry = { time: '第 10 天', type: 'Main', lores: ['乙'], description: '乙事件', chapter: '', rawBlock: '' };
 		const onOpenEntry = vi.fn().mockResolvedValue(undefined);
-		renderTrajectoryMode({ app: mockApp, container: container as unknown as HTMLElement, displayEntries: [second, first], allEntries: [first, second], resolveLinkToFile, onOpenEntry });
+		renderTrajectoryMode({ ownerComponent, app: mockApp, container: container as unknown as HTMLElement, displayEntries: [second, first], allEntries: [first, second], resolveLinkToFile, onOpenEntry });
 		const grid = container.querySelector('.wn-trajectory-grid');
 		expect(grid?.style.gridTemplateColumns).toBe('max-content repeat(1, 14rem)');
 		const nodes = grid?.querySelectorAll('.wn-trajectory-node') || [];
@@ -1134,11 +1210,12 @@ describe('TrajectoryBoardRenderer', () => {
 		expect(onOpenEntry).toHaveBeenCalledExactlyOnceWith(first, 0);
 	});
 
-	it('opens the correct same-name node from its type row by mouse or keyboard', async () => {
+	it('opens the earliest same-name node from the unified time row by mouse or keyboard', async () => {
 		const mainEntry: TimelineEntry = { time: '第 10 天', type: 'Main', description: 'Main event', chapter: '', rawBlock: '' };
 		const subEntry: TimelineEntry = { time: '第 10 天', type: 'Sub', description: 'Sub event', chapter: '', rawBlock: '' };
 		const onOpenEntry = vi.fn().mockResolvedValue(undefined);
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [subEntry, mainEntry],
@@ -1149,13 +1226,15 @@ describe('TrajectoryBoardRenderer', () => {
 		});
 
 		const nodes = container.querySelectorAll('.wn-trajectory-node');
-		expect(nodes).toHaveLength(2);
+		expect(nodes).toHaveLength(1);
 		expect(nodes[0].getAttribute('role')).toBe('button');
 		expect(nodes[0].tabIndex).toBe(0);
+		expect(nodes[0].getAttribute('data-tooltip')).toBe('Jump to entry');
 		nodes[0].onclick?.({ stopPropagation: vi.fn() });
-		expect(onOpenEntry).toHaveBeenCalledWith(subEntry, 1);
-		nodes[1].onkeydown?.({ key: 'Enter', preventDefault: vi.fn(), stopPropagation: vi.fn() });
 		expect(onOpenEntry).toHaveBeenCalledWith(mainEntry, 0);
+		nodes[0].onkeydown?.({ key: 'Enter', preventDefault: vi.fn(), stopPropagation: vi.fn() });
+		expect(onOpenEntry).toHaveBeenCalledTimes(2);
+		expect(onOpenEntry).toHaveBeenLastCalledWith(mainEntry, 0);
 	});
 
 	it('preserves event-level types and original index when updating description of mixed-type node', async () => {
@@ -1176,6 +1255,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const onUpdateEntry = vi.fn().mockResolvedValue(undefined);
 
 		await renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [mixedEntry],
@@ -1203,9 +1283,10 @@ describe('TrajectoryBoardRenderer', () => {
 		}), expect.anything());
 	});
 
-	it('type filter keeps only matching event cards and their type lane in a mixed node', () => {
+	it('type filter keeps only matching event cards and their type badges in a mixed node', () => {
 		const entry: TimelineEntry = { time: '同名节点', type: 'Sub', description: '', chapter: '', rawBlock: '', items: [{ description: 'Sub event', chapter: '' }] };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1213,7 +1294,8 @@ describe('TrajectoryBoardRenderer', () => {
 			allTypes: ['Main', 'Sub'],
 			resolveLinkToFile
 		});
-		expect(container.querySelectorAll('.wn-trajectory-lane-header.is-type').map(el => el.textContent)).toEqual(['Sub']);
+		expect(container.querySelectorAll('.wn-trajectory-lane-header.is-time').map(el => el.textContent)).toEqual(['Time']);
+		expect(container.querySelectorAll('.wn-trajectory-type-badge').map(el => el.textContent)).toEqual(['Sub']);
 		expect(container.querySelectorAll('.wn-trajectory-event-text').map(el => el.textContent)).toEqual(['Sub event']);
 	});
 
@@ -1247,6 +1329,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 		// 1. Filter with ['Sub']: only subEntry matching. MainLore and LegacyLore should NOT appear.
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [mainEntry, subEntry, untypedEntry],
@@ -1254,7 +1337,7 @@ describe('TrajectoryBoardRenderer', () => {
 			allTypes: ['Main', 'Sub'],
 			resolveLinkToFile
 		});
-		expect(container.querySelectorAll('.wn-trajectory-lane-header.is-type').map(el => el.textContent)).toEqual(['Sub']);
+		expect(container.querySelectorAll('.wn-trajectory-type-badge').map(el => el.textContent)).toEqual(['Sub']);
 		const loreHeaders = container.querySelectorAll('.wn-trajectory-lane-header.is-lore').map(el => el.textContent);
 		expect(loreHeaders).toContain('SubLore');
 		expect(loreHeaders).not.toContain('MainLore');
@@ -1263,6 +1346,7 @@ describe('TrajectoryBoardRenderer', () => {
 		// 2. Filter with ['Main', 'Sub']: both Main and Sub retained, untyped excluded
 		container = new MockElement('root');
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [mainEntry, subEntry, untypedEntry],
@@ -1270,9 +1354,9 @@ describe('TrajectoryBoardRenderer', () => {
 			allTypes: ['Main', 'Sub'],
 			resolveLinkToFile
 		});
-		const typeHeaders = container.querySelectorAll('.wn-trajectory-lane-header.is-type').map(el => el.textContent);
-		expect(typeHeaders).toContain('Main');
-		expect(typeHeaders).toContain('Sub');
+		const typeBadges = container.querySelectorAll('.wn-trajectory-type-badge').map(el => el.textContent);
+		expect(typeBadges).toContain('Main');
+		expect(typeBadges).toContain('Sub');
 		const loreHeaders2 = container.querySelectorAll('.wn-trajectory-lane-header.is-lore').map(el => el.textContent);
 		expect(loreHeaders2).toContain('MainLore');
 		expect(loreHeaders2).toContain('SubLore');
@@ -1281,6 +1365,7 @@ describe('TrajectoryBoardRenderer', () => {
 		// 3. Filter with []: all entries retained, untyped entry gets fallback 'Main' lane
 		container = new MockElement('root');
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [mainEntry, subEntry, untypedEntry],
@@ -1303,6 +1388,7 @@ describe('TrajectoryBoardRenderer', () => {
 			rawBlock: ''
 		};
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1327,6 +1413,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const reloadBoard = vi.fn();
 
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1392,6 +1479,7 @@ describe('TrajectoryBoardRenderer', () => {
 	it('handles two-finger pinch zoom centered at midpoint, clamping to [0.5, 2]', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1446,6 +1534,7 @@ describe('TrajectoryBoardRenderer', () => {
 	it('stops propagation of touchstart, touchmove, touchend, and touchcancel on trajectory', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1466,6 +1555,7 @@ describe('TrajectoryBoardRenderer', () => {
 	it('allows touch drag starting on non-editing event card to pan without activating edit', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1532,6 +1622,7 @@ describe('TrajectoryBoardRenderer', () => {
 		modalMockOptions.closeButtonClass = closeButtonClass;
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1578,6 +1669,7 @@ describe('TrajectoryBoardRenderer', () => {
 		win.innerHeight = 800;
 
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1683,6 +1775,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const onSaveStateChange = vi.fn();
 
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1721,6 +1814,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 		// 1. Initial render with BookA
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1758,6 +1852,7 @@ describe('TrajectoryBoardRenderer', () => {
 		// 2. Late metadata refresh arrives for BookA (re-rendering into container)
 		container.empty();
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1773,6 +1868,7 @@ describe('TrajectoryBoardRenderer', () => {
 		clearTrajectoryViewport(container as unknown as object);
 		container.empty();
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1790,6 +1886,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const onUpdateEntry = vi.fn().mockResolvedValue(undefined);
 
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -1861,6 +1958,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 		// 1. Render leaf1 with BookA and pan
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container1 as unknown as HTMLElement,
 			sourceLeaf: leaf1 as unknown as import('obsidian').WorkspaceLeaf,
@@ -1877,6 +1975,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 		// 2. Render leaf2 with SAME BookA -> MUST be isolated, starts at (0,0,1)
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container2 as unknown as HTMLElement,
 			sourceLeaf: leaf2 as unknown as import('obsidian').WorkspaceLeaf,
@@ -1891,6 +1990,7 @@ describe('TrajectoryBoardRenderer', () => {
 		clearTrajectoryViewport(leaf1 as unknown as import('obsidian').WorkspaceLeaf);
 		container1.empty();
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container1 as unknown as HTMLElement,
 			sourceLeaf: leaf1 as unknown as import('obsidian').WorkspaceLeaf,
@@ -1910,6 +2010,7 @@ describe('TrajectoryBoardRenderer', () => {
 		clearTrajectoryViewport(leaf1 as unknown as import('obsidian').WorkspaceLeaf);
 		container1.empty();
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container1 as unknown as HTMLElement,
 			sourceLeaf: leaf1 as unknown as import('obsidian').WorkspaceLeaf,
@@ -1921,6 +2022,7 @@ describe('TrajectoryBoardRenderer', () => {
 		clearTrajectoryViewport(leaf1 as unknown as import('obsidian').WorkspaceLeaf);
 		container1.empty();
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container1 as unknown as HTMLElement,
 			sourceLeaf: leaf1 as unknown as import('obsidian').WorkspaceLeaf,
@@ -2003,6 +2105,7 @@ describe('TrajectoryBoardRenderer', () => {
 		// Subsequent render does NOT open fullscreen
 		container.empty();
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			sourceLeaf: leaf as unknown as import('obsidian').WorkspaceLeaf,
@@ -2045,6 +2148,7 @@ describe('TrajectoryBoardRenderer', () => {
 		const onSaveStateChange = vi.fn();
 
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -2101,7 +2205,8 @@ describe('TrajectoryBoardRenderer', () => {
 			snapshots.push(snapshot);
 			return snapshots.length === 1 ? firstSave : secondSave;
 		});
-		renderTrajectoryMode({ app: mockApp, container: container as unknown as HTMLElement,
+		renderTrajectoryMode({
+			ownerComponent, app: mockApp, container: container as unknown as HTMLElement,
 			displayEntries: [entry], allEntries: [entry], resolveLinkToFile, onUpdateEntry });
 		const cards = container.querySelectorAll('.wn-trajectory-event-text');
 		cards[0].onclick!({ stopPropagation: vi.fn() });
@@ -2143,6 +2248,7 @@ describe('TrajectoryBoardRenderer', () => {
 		});
 
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -2167,6 +2273,7 @@ describe('TrajectoryBoardRenderer', () => {
 	it('rebases pinch baseline on 3->2 pointer transition without jumping, handles lostpointercapture, and ignores extra mouse pointerdowns', async () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Test', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -2209,7 +2316,8 @@ describe('TrajectoryBoardRenderer', () => {
 
 	it('ignores child lostpointercapture when touch capture moves to the canvas, and permits the next control tap', () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', rawBlock: '' };
-		renderTrajectoryMode({ app: mockApp, container: container as unknown as HTMLElement,
+		renderTrajectoryMode({
+			ownerComponent, app: mockApp, container: container as unknown as HTMLElement,
 			displayEntries: [entry], resolveLinkToFile });
 		const layout = container.querySelector('.wn-timeline-trajectory-layout')!;
 		const grid = container.querySelector('.wn-trajectory-grid')!;
@@ -2241,6 +2349,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Event', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -2271,6 +2380,7 @@ describe('TrajectoryBoardRenderer', () => {
 	it('TrajectoryFullscreenModal restores layout to container synchronously on close() before super.close()', async () => {
 		const entry: TimelineEntry = { time: 'Day 1', description: 'Test', chapter: '', lores: [], rawBlock: '' };
 		renderTrajectoryMode({
+			ownerComponent,
 			app: mockApp,
 			container: container as unknown as HTMLElement,
 			displayEntries: [entry],
@@ -2304,7 +2414,8 @@ describe('TrajectoryBoardRenderer', () => {
 			type: 'pointerdown', pointerType: 'touch', pointerId, clientX: x, clientY: 100
 		});
 		const render = (extra: Partial<TrajectoryModeOptions> = {}) => {
-			renderTrajectoryMode({ app: mockApp, container: container as unknown as HTMLElement,
+			renderTrajectoryMode({
+				ownerComponent, app: mockApp, container: container as unknown as HTMLElement,
 				displayEntries: [entry], resolveLinkToFile, ...extra });
 			return { layout: container.querySelector('.wn-timeline-trajectory-layout')!,
 				grid: container.querySelector('.wn-trajectory-grid')!, win: container.ownerDocument.defaultView };
@@ -2358,7 +2469,8 @@ describe('TrajectoryBoardRenderer', () => {
 			down(layout, 100);
 			move(layout, 180);
 			const buffer = new MockElement();
-			renderTrajectoryMode({ app: mockApp, container: buffer as unknown as HTMLElement,
+			renderTrajectoryMode({
+				ownerComponent, app: mockApp, container: buffer as unknown as HTMLElement,
 				displayEntries: [entry], resolveLinkToFile, sourceLeaf: leaf });
 			expect(buffer.querySelector('.wn-trajectory-grid')!.style.transform).toBe('translate3d(80px, 0px, 0) scale(1)');
 			win.flushRaf();
@@ -2483,6 +2595,7 @@ describe('TrajectoryBoardRenderer', () => {
 			const onUpdateEntry = vi.fn();
 
 			renderTrajectoryMode({
+				ownerComponent,
 				app: mockApp,
 				container: container as unknown as HTMLElement,
 				displayEntries: entries,
@@ -2561,6 +2674,7 @@ describe('TrajectoryBoardRenderer', () => {
 
 			const onUpdateEntry = vi.fn();
 			renderTrajectoryMode({
+				ownerComponent,
 				app: mockApp,
 				container: container as unknown as HTMLElement,
 				displayEntries: all,
@@ -2573,34 +2687,29 @@ describe('TrajectoryBoardRenderer', () => {
 			const grid = container.querySelector('.wn-trajectory-grid')!;
 			expect(grid.style.gridTemplateColumns).toBe('max-content repeat(2, 14rem)');
 
-			// Types present: 'Plot', 'Character' -> 2 type rows
-			// Lore lanes: Unassociated (first, because Day 2 has empty lores), LoreA, LoreB -> 3 lore lanes
-			// Total lane headers: 2 + 3 = 5
+			// Single unified time row + 3 lore lanes (Unassociated, LoreA, LoreB) = 4 headers
 			const headers = container.querySelectorAll('.wn-trajectory-lane-header');
-			expect(headers.map(h => h.textContent)).toEqual(['Plot', 'Character', 'Unassociated lore', 'LoreA', 'LoreB']);
+			expect(headers.map(h => h.textContent)).toEqual(['Time', 'Unassociated lore', 'LoreA', 'LoreB']);
 
-			// Lane bgs: 5
+			// Lane bgs: 4
 			const laneBgs = container.querySelectorAll('.wn-trajectory-lane-bg');
-			expect(laneBgs.length).toBe(5);
+			expect(laneBgs.length).toBe(4);
 
 			// Check span and styling on lane-bg
 			// Grid columns: column 1 is header, data columns are 2 and 3 (span 2)
 			expect(laneBgs[0].style['--traj-col']).toBe('2 / span 2');
-			expect(laneBgs[0].hasClass('is-type')).toBe(true);
-			expect(laneBgs[2].hasClass('is-lore')).toBe(true);
+			expect(laneBgs[0].hasClass('is-time')).toBe(true);
+			expect(laneBgs[1].hasClass('is-lore')).toBe(true);
 
 			// Occupied cells:
-			// Type rows:
-			// - Plot: Day 1 (col 2), Day 2 (col 3) -> 2 cells
-			// - Character: Day 1 (col 2) -> 1 cell
+			// Time row: Day 1 (col 2), Day 2 (col 3) -> 2 cells
 			// Lore rows:
 			// - Unassociated: Day 2 (col 3) -> 1 cell
 			// - LoreA: Day 1 (col 2, containing both entryMulti and entrySameTime) -> 1 cell
 			// - LoreB: Day 1 (col 2, containing entryMulti) -> 1 cell
-			// Total cells: 2 + 1 + 1 + 1 + 1 = 6 cells!
-			// In dense rendering, 5 lanes * 2 columns = 10 cells.
+			// Total cells: 2 + 1 + 1 + 1 = 5 cells!
 			const cells = container.querySelectorAll('.wn-trajectory-cell');
-			expect(cells.length).toBe(6);
+			expect(cells.length).toBe(5);
 
 			// In LoreA lane (col 2), there are 2 events ('Shared event' and 'Subplot event')
 			// In LoreB lane (col 2), there is 1 event ('Shared event')
@@ -2650,6 +2759,7 @@ describe('TrajectoryBoardRenderer', () => {
 			];
 
 			renderTrajectoryMode({
+				ownerComponent,
 				app: mockApp,
 				container: container as unknown as HTMLElement,
 				displayEntries: entries,
@@ -2661,10 +2771,187 @@ describe('TrajectoryBoardRenderer', () => {
 			// 1 grouped column for Day 1 + 2 separate columns for the two time-pending nodes = 3 columns
 			expect(grid.style.gridTemplateColumns).toBe('max-content repeat(3, 14rem)');
 			const nodes = container.querySelectorAll('.wn-trajectory-node');
-			expect(nodes.map(n => n.textContent)).toEqual(['Day 1', 'timeline.time-pending', 'timeline.time-pending', 'Day 1']);
-			const plotCells = container.querySelectorAll('.wn-trajectory-cell.is-type');
-			expect(plotCells[1].style['--traj-col']).toBe('3');
-			expect(plotCells[2].style['--traj-col']).toBe('4');
+			expect(nodes.map(n => n.textContent)).toEqual(['Day 1', 'timeline.time-pending', 'timeline.time-pending']);
+			const timeCells = container.querySelectorAll('.wn-trajectory-cell.is-time');
+			expect(timeCells[1].style['--traj-col']).toBe('3');
+			expect(timeCells[2].style['--traj-col']).toBe('4');
+		});
+	});
+
+	describe('dual-mode trajectory (lore vs type) and quick badge editing', () => {
+		beforeEach(() => {
+			pickerModalCaptures.lastTypePicker = null;
+			pickerModalCaptures.lastLorePicker = null;
+		});
+
+		it('renders compact type badge on lore trajectory cards and refreshes style immediately after quick type change', async () => {
+			const entry: TimelineEntry = {
+				time: 'Day 1',
+				description: 'Untyped event',
+				chapter: '',
+				rawBlock: '',
+				items: [{ description: 'Untyped event', chapter: '', lores: ['Hero', 'Sword'] }]
+			};
+			const onUpdateEntry = vi.fn().mockResolvedValue(undefined);
+			const reloadBoard = vi.fn();
+
+			renderTrajectoryMode({
+				ownerComponent,
+				app: mockApp,
+				container: container as unknown as HTMLElement,
+				displayEntries: [entry],
+				allEntries: [entry],
+				allTypes: ['Main', 'Sub'],
+				resolveLinkToFile,
+				onUpdateEntry,
+				reloadBoard
+			});
+
+			const cards = container
+				.querySelectorAll('.wn-trajectory-event')
+				.filter(el => el.className.split(' ').includes('wn-trajectory-event'));
+			expect(cards).toHaveLength(2); // Hero + Sword lanes
+			expect(cards[0].hasClass('is-undefined-type')).toBe(true);
+			const badges = container.querySelectorAll('.wn-trajectory-type-badge');
+			expect(badges.map(b => b.textContent)).toEqual(['Undefined type', 'Undefined type']);
+			expect(badges[0].hasClass('is-undefined-type')).toBe(true);
+
+			// Click type badge on first card to open TimelineTypePickerModal
+			badges[0].onclick?.({ stopPropagation: vi.fn() });
+			expect(pickerModalCaptures.lastTypePicker).toBeTruthy();
+			expect(pickerModalCaptures.lastTypePicker?.typeOptions).toEqual(['Main', 'Sub']);
+			expect(pickerModalCaptures.lastTypePicker?.currentType).toBeUndefined();
+
+			// Pick 'Sub' and verify immediate DOM refresh across both lore lanes + persistence + reload
+			await pickerModalCaptures.lastTypePicker!.onSelect('Sub');
+			expect(onUpdateEntry).toHaveBeenCalledWith(0, expect.objectContaining({
+				items: [expect.objectContaining({ type: 'Sub', lores: ['Hero', 'Sword'] })]
+			}), expect.anything());
+			expect(cards[0].hasClass('is-undefined-type')).toBe(false);
+			expect(cards[0].style['--wn-trajectory-type-color']).toBe('var(--color-green)');
+			expect(cards[1].style['--wn-trajectory-type-color']).toBe('var(--color-green)');
+			expect(badges[0].textContent).toBe('Sub');
+			expect(badges[1].textContent).toBe('Sub');
+			expect(badges[0].hasClass('is-undefined-type')).toBe(false);
+			expect(reloadBoard).toHaveBeenCalledTimes(1);
+		});
+
+		it('renders type trajectory with vertical type lanes, separate Undefined type lane, and lore badges with quick edit', async () => {
+			const entry: TimelineEntry = {
+				time: 'Day 1',
+				description: '',
+				chapter: '',
+				rawBlock: '',
+				items: [
+					{ description: 'Untyped evt', chapter: '', lores: ['Hero'] },
+					{ description: 'Main evt', chapter: '', type: 'Main', lores: ['Hero', 'Villain'] },
+					{ description: 'Sub evt', chapter: '', type: 'Sub', lores: [] }
+				]
+			};
+			const onUpdateEntry = vi.fn().mockResolvedValue(undefined);
+			const reloadBoard = vi.fn();
+
+			renderTrajectoryMode({
+				ownerComponent,
+				app: mockApp,
+				container: container as unknown as HTMLElement,
+				displayEntries: [entry],
+				allEntries: [entry],
+				allTypes: ['Main', 'Sub'],
+				allLores: ['Hero', 'Villain', 'Relic'],
+				laneMode: 'type',
+				resolveLinkToFile,
+				onUpdateEntry,
+				reloadBoard
+			});
+
+			const headers = container.querySelectorAll('.wn-trajectory-lane-header');
+			expect(headers.map(h => h.textContent)).toEqual(['Time', 'Undefined type', 'Main', 'Sub']);
+			expect(headers[1].hasClass('is-unassociated')).toBe(true);
+			expect(headers[2].hasClass('has-type-color')).toBe(true);
+			expect(headers[2].style['--wn-trajectory-type-color']).toBe('var(--color-blue)');
+			expect(headers[3].style['--wn-trajectory-type-color']).toBe('var(--color-green)');
+
+			// No type badges in type trajectory mode; lore badges + edit-lore buttons are rendered instead
+			expect(container.querySelectorAll('.wn-trajectory-type-badge')).toHaveLength(0);
+			const loreBadgeLists = container.querySelectorAll('.wn-trajectory-lore-badges');
+			expect(loreBadgeLists).toHaveLength(3);
+			expect(loreBadgeLists[0].querySelectorAll('.wn-badge').map(b => b.textContent)).toEqual(['Hero']);
+			expect(loreBadgeLists[1].querySelectorAll('.wn-badge').map(b => b.textContent)).toEqual(['Hero', 'Villain']);
+			expect(loreBadgeLists[2].querySelectorAll('.wn-badge')).toHaveLength(0);
+
+			// Click edit-lore button on the Sub card
+			const editLoreBtns = container.querySelectorAll('.wn-trajectory-lore-btn');
+			expect(editLoreBtns).toHaveLength(3);
+			editLoreBtns[2].onclick?.({ stopPropagation: vi.fn() });
+			expect(pickerModalCaptures.lastLorePicker?.loreOptions).toEqual(['Hero', 'Villain', 'Relic']);
+			expect(pickerModalCaptures.lastLorePicker?.selectedLores).toEqual([]);
+
+			await pickerModalCaptures.lastLorePicker!.onConfirm(['Relic']);
+			expect(onUpdateEntry).toHaveBeenCalledWith(0, expect.objectContaining({
+				items: expect.arrayContaining([
+					expect.objectContaining({ description: 'Sub evt', type: 'Sub', lores: ['Relic'] })
+				])
+			}), expect.anything());
+			expect(loreBadgeLists[2].querySelectorAll('.wn-badge').map(b => b.textContent)).toEqual(['Relic']);
+			expect(reloadBoard).toHaveBeenCalledTimes(1);
+		});
+
+		it('renders lane mode toggle button side-by-side with chapter summary toggle and updates icons/tooltips', () => {
+			const entry: TimelineEntry = {
+				time: 'Day 1',
+				type: 'Main',
+				description: 'Evt',
+				chapter: '',
+				rawBlock: '',
+				items: [{ description: 'Evt', chapter: '' }]
+			};
+			const onToggleLaneMode = vi.fn();
+			const onToggleChapterSummary = vi.fn();
+
+			renderTrajectoryMode({
+				ownerComponent,
+				app: mockApp,
+				container: container as unknown as HTMLElement,
+				displayEntries: [entry],
+				laneMode: 'lore',
+				onToggleLaneMode,
+				showChapterSummary: false,
+				onToggleChapterSummary,
+				resolveLinkToFile
+			});
+
+			const controls = container.querySelector('.wn-trajectory-controls')!;
+			const laneBtn = controls.querySelector('.wn-trajectory-lane-toggle-btn')!;
+			const summaryBtn = controls.querySelector('.wn-trajectory-summary-toggle-btn')!;
+			expect(laneBtn).toBeTruthy();
+			expect(summaryBtn).toBeTruthy();
+			expect(laneBtn.getAttribute('data-icon')).toBe('book-open');
+			expect(laneBtn.getAttribute('data-tooltip')).toBe('Switch to type trajectory');
+			expect(summaryBtn.getAttribute('data-tooltip')).toBe('Show chapter summaries');
+
+			laneBtn.onclick?.({ stopPropagation: vi.fn() });
+			expect(onToggleLaneMode).toHaveBeenCalledTimes(1);
+
+			// Re-render in type mode with chapter summary enabled
+			container = new MockElement('root');
+			renderTrajectoryMode({
+				ownerComponent,
+				app: mockApp,
+				container: container as unknown as HTMLElement,
+				displayEntries: [entry],
+				laneMode: 'type',
+				onToggleLaneMode,
+				showChapterSummary: true,
+				onToggleChapterSummary,
+				resolveLinkToFile
+			});
+			const laneBtn2 = container.querySelector('.wn-trajectory-lane-toggle-btn')!;
+			const summaryBtn2 = container.querySelector('.wn-trajectory-summary-toggle-btn')!;
+			expect(laneBtn2.getAttribute('data-icon')).toBe('tags');
+			expect(laneBtn2.getAttribute('data-tooltip')).toBe('Switch to lore trajectory');
+			expect(laneBtn2.hasClass('is-active')).toBe(true);
+			expect(summaryBtn2.getAttribute('data-tooltip')).toBe('Hide chapter summaries');
 		});
 	});
 

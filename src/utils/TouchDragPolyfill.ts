@@ -63,12 +63,17 @@ export class TouchDragPolyfill {
 			if (!target || event.touches.length === 0) return;
 			event.stopPropagation();
 			if (dragSource) return;
+			if (longPressTimer !== null) {
+				win.clearTimeout(longPressTimer);
+				longPressTimer = null;
+			}
 
 			lastTouch = event.touches[0];
 			startX = lastTouch.clientX;
 			startY = lastTouch.clientY;
 			longPressTimer = win.setTimeout(() => {
 				longPressTimer = null;
+				if (disposed || dragSource || target.isConnected === false) return;
 				dragSource = target;
 				dragSource.addClass('wn-touch-drag-source');
 				win.navigator.vibrate?.(40);

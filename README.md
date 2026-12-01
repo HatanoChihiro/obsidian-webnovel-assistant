@@ -6,6 +6,8 @@
 
 **[English](#english)** | **中文**
 
+<sub>🌐 **界面语言支持**：简体中文 · 繁體中文 · English · 日本語（随 Obsidian 语言自动匹配，亦可在设置中切换；欢迎更多语言的使用者通过 PR 或 Issue 贡献翻译）</sub>
+
 [![License](https://img.shields.io/github/license/HatanoChihiro/obsidian-webnovel-assistant?color=blue)](LICENSE)
 [![Obsidian Plugin](https://img.shields.io/badge/Obsidian-Plugin-8b5cf6?logo=obsidian)](https://obsidian.md/plugins?id=web-novel-assistant)
 
@@ -33,7 +35,7 @@
 
 <br />
 
-<img width="100%" alt="homepage" src="assets/homepage.png" />
+<img width="100%" alt="hero" src="assets/hero.gif" />
 
 </div>
 
@@ -53,8 +55,8 @@
 <img width="100%" alt="workbench" src="assets/workbench.gif" />
 
 ### 🌑 沉浸写作模式
-<sub>桌面端全屏专注 · 打字机滚动与行淡化 · 可配置仪表盘 · 四区域辅助面板与参考文档</sub><br />
-<sub>原稿模式支持连续浏览章节，点击正文切换到原生编辑器继续写作，按作品记忆光标与浏览位置；章节状态辅助面板方便随时查看与编辑章节资料</sub>
+<sub>桌面端全屏专注与移动端精简沉浸 · 打字机滚动与行淡化 · 可配置仪表盘 · 四区域辅助面板与参考文档</sub><br />
+<sub>原稿模式支持连续浏览章节、按章节状态筛选与单章覆盖显示，点击正文切换到原生编辑器继续写作，按作品记忆光标与浏览位置；桌面端章节状态辅助面板方便随时查看与编辑章节资料</sub>
 
 <img width="100%" alt="immersive-mode" src="assets/immersive-mode.gif" />
 
@@ -72,6 +74,8 @@
 <sub>对比当前稿与本机 Obsidian 文件恢复快照 · 逐版回放与 1x / 3x / 5x 倍速 · 暂停回放后导出完整 Markdown，或经确认与备份后恢复所选快照</sub><br />
 <sub>需启用核心插件「文件恢复」；快照受本机保留期限限制，不随插件数据同步，也不是完整按键记录</sub>
 
+<img width="100%" alt="chapter-snapshot" src="assets/chapter-snapshot.gif" />
+
 ### 🔍 校对
 <sub>完全本地的编辑器内联检查 · 错词与敏感词 · 近义词一致性 · 中英文语境标点 · 可选“的/地/得”规则 · 建议卡片与确认后单处替换 · 单处/整词忽略及记录恢复</sub>
 
@@ -82,7 +86,7 @@
 <table>
 <tr>
 <td width="33%" align="center" valign="top"><img width="100%" alt="foreshadowing" src="assets/foreshadowing.gif" /><br /><b>伏笔管理</b><br /><sub>标注 → 阶段推进 → 彻底回收</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="timeline" src="assets/timeline.gif" /><br /><b>时间线系统</b><br /><sub>事件记录、多章节关联、类型分类</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="timeline" src="assets/timeline.gif" /><br /><b>时间线系统</b><br /><sub>待排事件、多类型节点、事件级设定与横向轨迹</sub></td>
 <td width="33%" align="center" valign="top"><img width="100%" alt="corkboard" src="assets/corkboard.gif" /><br /><b>章节一览</b><br /><sub>卡片式展示、状态标记、摘要编辑</sub></td>
 </tr>
 <tr>
@@ -101,8 +105,8 @@
 
 | 🎥 OBS叠加层 | 📱 移动端 |
 |:---|:---|
-| 实时显示写作数据 | 浮动字数统计与专注计时小窗 |
-| 自定义样式、透明度、内容 | 贴边吸附与自动收起手柄模式 |
+| 实时显示写作数据 | 精简沉浸写作与原稿模式、全屏横向设定轨迹 |
+| 自定义样式、透明度、内容 | 9 项可配置统计悬浮小窗，贴边吸附与自动收起 |
 | 本机 HTTP 数据接口，无需统计中间文件 | **复制本文档纯净文本** — 全平台可用，尤其适合移动端长文 |
 
 <br />
@@ -122,7 +126,7 @@
 1. **确认工作区**：多部作品放在 `小说/` 等总目录下时，将其填入工作区设置，一行一个目录；希望作用于全库时留空。
 2. **准备作品**：在文件浏览器右键第一项工作区文件夹新增或导入作品；已有作品可直接打开章节，并按指南配置作品信息与设定。
 3. **开始写作**：桌面状态栏查看字数；执行 **设定本章目标字数** 设置目标，打开 **写作工作台** 管理章节与资料。
-4. **按需开启**：排版、校对、普通编辑打字机滚动与移动端浮窗默认关闭；可用设置页搜索定位选项。桌面端还可进入沉浸模式。
+4. **按需开启**：排版、校对、普通编辑打字机滚动、原稿模式与移动端浮窗默认关闭；可用设置页搜索定位选项。桌面端与移动端均可进入沉浸模式。
 
 <details>
 <summary><kbd>🎯 主要命令</kbd></summary>
@@ -139,7 +143,7 @@
 | 标注为伏笔 | 将选中文字标注为伏笔 |
 | 新建空白悬浮便签 | 创建浮动便签 |
 | 高级搜索 | 搜索书籍/全局/自定义范围 |
-| 自动创建下一章 (智能递增) | 智能递增章节编号 |
+| 跳转到上一章 / 下一章（不存在时创建） | 按章节顺序切章，末章可智能递增创建下一章 |
 | 在光标处拆分章节 | 将光标后的正文移入按模板创建的新章节 |
 | 对比当前章节与快照 | 查看本机留存版本、差异和回放 |
 | 启用/禁用普通编辑打字机滚动 | 切换普通编辑器的居中滚动与非聚焦行淡化 |
@@ -165,7 +169,7 @@
 | 智能章节排序 | 关闭 | 自动按章节编号排序 |
 | 写作工作台视图显示 | 全部显示 | 按需显示或隐藏六类工作台视图 |
 | 打字机滚动（普通编辑） | 关闭 | 独立设置居中偏移量与非聚焦行透明度 |
-| 原稿模式（桌面端） | 关闭 | 在沉浸模式中连续浏览和切换章节 |
+| 原稿模式 | 关闭 | 在沉浸模式中连续浏览和切换章节，支持按状态筛选与单章覆盖 |
 | 排版 / 校对 | 关闭 | 按作用域启用；校对官方词库需手动下载 |
 | 护眼模式 | 关闭 | 编辑器背景护眼色 |
 | 伏笔文件名 | `伏笔` | 可按工作区自定义 |
@@ -225,6 +229,8 @@
 
 **English** | **[中文](#中文)**
 
+<sub>🌐 **Supported UI Languages**: 简体中文 · 繁體中文 · English · 日本語 (auto-detected from Obsidian or switchable in Settings; translation contributions for more languages are welcome via PR or Issue)</sub>
+
 [![License](https://img.shields.io/github/license/HatanoChihiro/obsidian-webnovel-assistant?color=blue)](LICENSE)
 [![Obsidian Plugin](https://img.shields.io/badge/Obsidian-Plugin-8b5cf6?logo=obsidian)](https://obsidian.md/plugins?id=web-novel-assistant)
 
@@ -252,7 +258,7 @@ If this plugin helps with your writing, consider supporting the author. Your sup
 
 <br />
 
-<img width="100%" alt="homepage" src="assets/homepage_en.png" />
+<img width="100%" alt="hero" src="assets/hero.gif" />
 
 </div>
 
@@ -263,56 +269,58 @@ If this plugin helps with your writing, consider supporting the author. Your sup
 ### 🏠 Creative Homepage
 <sub>Full-width Dashboard · Dynamic Welcome · Novel Overview · Stats Panel · One-Click New Novel & Import Novel</sub>
 
-<img width="100%" alt="homepage" src="assets/homepage_en.gif" />
+<img width="100%" alt="homepage" src="assets/homepage.gif" />
 
 ### 🗂️ Writing Workbench
 <sub>All Chapters Panel · Timeline Board · Foreshadowing Board · Lore Board · Task Board · Writing Journey</sub><br />
 <sub>Show only the boards you need. Writing Journey records work and chapter changes with filtering, sorting, navigation, and chapter-status word-count snapshots; history from before recording began is not backfilled</sub>
 
-<img width="100%" alt="workbench" src="assets/workbench_en.gif" />
+<img width="100%" alt="workbench" src="assets/workbench.gif" />
 
 ### 🌑 Immersive Writing Mode
-<sub>Desktop fullscreen focus · Typewriter scroll & line dimming · Configurable dashboard · Four auxiliary regions & reference documents</sub><br />
-<sub>Manuscript mode lets you browse chapters continuously, click a passage to continue in the native editor, and resume cursor and reading positions per work; the chapter status panel keeps chapter details within reach for viewing and editing</sub>
+<sub>Desktop fullscreen focus & streamlined mobile immersive view · Typewriter scroll & line dimming · Configurable dashboard · Four auxiliary regions & reference documents</sub><br />
+<sub>Manuscript mode lets you browse chapters continuously with status filtering and per-chapter overrides, click a passage to continue in the native editor, and resume cursor and reading positions per work; the desktop chapter status panel keeps chapter details within reach</sub>
 
-<img width="100%" alt="immersive-mode" src="assets/immersive-mode_en.gif" />
+<img width="100%" alt="immersive-mode" src="assets/immersive-mode.gif" />
 
 ### 📊 Word Count & Goals
 <sub>3 Counting Modes · Multi-direction Goal Tracking · Strict Chapter Mode · Selection Count Tooltip · Chapter Exclusion · Folder Word Counts</sub>
 
-<img width="100%" alt="word-count-gutter" src="assets/word-count-gutter_en.gif" />
+<img width="100%" alt="word-count-gutter" src="assets/word-count-gutter.gif" />
 
 ### ⏱️ Focus Time Tracking
 <sub>Workspace-aware focus/slack tracking · Heatmap & writing trends · Efficiency statistics · Daily active hours & writing-speed details</sub>
 
-<img width="100%" alt="history-chart" src="assets/history-chart_en.gif" />
+<img width="100%" alt="history-chart" src="assets/history-chart.gif" />
 
 ### 🕰️ Chapter Snapshots & Replay
 <sub>Compare the current draft with local Obsidian File Recovery snapshots · Step through versions at 1x / 3x / 5x · Pause replay to export the full Markdown text or restore the selected snapshot after confirmation and backup</sub><br />
 <sub>Requires the File Recovery core plugin; snapshots have device-local retention, do not sync with plugin data, and are not a complete keystroke history</sub>
 
+<img width="100%" alt="chapter-snapshot" src="assets/chapter-snapshot.gif" />
+
 ### 🔍 Proofreading
 <sub>Fully local inline diagnostics · Typos & sensitive words · Synonym consistency · Text-aware Chinese/English punctuation · Optional De/Di/De rules · Review cards & confirmed one-at-a-time replacement · Per-occurrence/whole-word dismissal and ignored-item recovery</sub>
 
-<img width="100%" alt="proofreading" src="assets/proofreading_en.gif" />
+<img width="100%" alt="proofreading" src="assets/proofreading.gif" />
 
 ### 📝 Creative Assistants
 
 <table>
 <tr>
-<td width="33%" align="center" valign="top"><img width="100%" alt="foreshadowing" src="assets/foreshadowing_en.gif" /><br /><b>Foreshadowing Manager</b><br /><sub>Mark → Multi-stage tracking → Final resolution</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="timeline" src="assets/timeline_en.gif" /><br /><b>Timeline System</b><br /><sub>Events, multi-chapter links, custom types</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="corkboard" src="assets/corkboard_en.gif" /><br /><b>Chapter Corkboard</b><br /><sub>Card overview, status & synopsis editing</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="foreshadowing" src="assets/foreshadowing.gif" /><br /><b>Foreshadowing Manager</b><br /><sub>Mark → Multi-stage tracking → Final resolution</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="timeline" src="assets/timeline.gif" /><br /><b>Timeline System</b><br /><sub>Pending events, multi-type nodes, per-event lore & horizontal trajectory</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="corkboard" src="assets/corkboard.gif" /><br /><b>Chapter Corkboard</b><br /><sub>Card overview, status & synopsis editing</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center" valign="top"><img width="100%" alt="lore-lookup" src="assets/lore-lookup_en.gif" /><br /><b>Lore Quick Lookup</b><br /><sub>Nested folders, file entries, auto-highlights & relation graph</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="sticky-note" src="assets/sticky-note_en.gif" /><br /><b>Sticky Notes</b><br /><sub>Auto-save, Markdown render</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="task" src="assets/task_en.gif" /><br /><b>Task Tracker</b><br /><sub>Create periodic tasks, self-driven deadlines & voluntary abandon</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="lore-lookup" src="assets/lore-lookup.gif" /><br /><b>Lore Quick Lookup</b><br /><sub>Nested folders, file entries, auto-highlights & relation graph</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="sticky-note" src="assets/sticky-note.gif" /><br /><b>Sticky Notes</b><br /><sub>Auto-save, Markdown render</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="task" src="assets/task.gif" /><br /><b>Task Tracker</b><br /><sub>Create periodic tasks, self-driven deadlines & voluntary abandon</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center" valign="top"><img width="100%" alt="search" src="assets/search_en.gif" /><br /><b>Advanced Search</b><br /><sub>Search by book, global or custom scope</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="merge" src="assets/merge_en.gif" /><br /><b>Merge Chapters</b><br /><sub>Desktop preview & revision · Mobile preview & export</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="auto-create-next" src="assets/auto-create-next_en.gif" /><br /><b>Smart Chapter Creation & Split</b><br /><sub>Smart increment · Cursor split · Chapter templates</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="search" src="assets/search.gif" /><br /><b>Advanced Search</b><br /><sub>Search by book, global or custom scope</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="merge" src="assets/merge.gif" /><br /><b>Merge Chapters</b><br /><sub>Desktop preview & revision · Mobile preview & export</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="auto-create-next" src="assets/auto-create-next.gif" /><br /><b>Smart Chapter Creation & Split</b><br /><sub>Smart increment · Cursor split · Chapter templates</sub></td>
 </tr>
 </table>
 
@@ -320,8 +328,8 @@ If this plugin helps with your writing, consider supporting the author. Your sup
 
 | 🎥 OBS Overlay | 📱 Mobile |
 |:---|:---|
-| Real-time writing stats in OBS | Floating word count & focus timer widget |
-| Custom style, opacity & content | Edge docking & auto-collapse handle |
+| Real-time writing stats in OBS | Streamlined immersive & manuscript mode, fullscreen horizontal lore trajectory |
+| Custom style, opacity & content | 9 configurable stats in a floating widget with edge docking & auto-collapse |
 | Local HTTP data, without intermediate statistics files | **Copy Document Pure Text** — available on all platforms, useful for long documents on mobile |
 
 <br />
@@ -341,7 +349,7 @@ Requires Obsidian 1.8.7 or later.
 1. **Choose the workspace**: For a library under `Novels/`, enter that parent directory in Workspace Folders, one directory per line. Leave empty for vault-wide use.
 2. **Prepare a work**: Right-click the first workspace folder to create or import a work. For existing works, open a chapter and follow the guide to configure Novel Info and lore.
 3. **Start writing**: View word counts in the desktop status bar, run **Set Chapter Word Count Goal**, and open the **Writing Workbench** to manage chapters and references.
-4. **Enable what you need**: Typography, proofreading, ordinary-editor typewriter scrolling, and the mobile floating widget are off by default. Find options with settings search; desktop users can also enter Immersive Mode.
+4. **Enable what you need**: Typography, proofreading, ordinary-editor typewriter scrolling, manuscript mode, and the mobile floating widget are off by default. Find options with settings search; Immersive Mode is available on both desktop and mobile.
 
 <details>
 <summary><kbd>🎯 Key Commands</kbd></summary>
@@ -358,7 +366,7 @@ Requires Obsidian 1.8.7 or later.
 | Mark as Foreshadowing | Mark selected text as foreshadowing |
 | Create Blank Sticky Note | New floating sticky note |
 | Advanced Search | Search by book/global/custom scope |
-| Create Next Chapter (Smart Increment) | Smart chapter numbering |
+| Go to Previous / Next Chapter (Create if Missing) | Navigate chapters in order and smart-create the next chapter at the end |
 | Split Chapter at Cursor | Move the text after the cursor into a template-based new chapter |
 | Compare Current Chapter with Snapshot | View local versions, differences, and replay |
 | Toggle Ordinary Editor Typewriter Scrolling | Toggle centered scrolling and unfocused-line dimming in the ordinary editor |
@@ -384,7 +392,7 @@ Requires Obsidian 1.8.7 or later.
 | Smart Chapter Sorting | Off | Auto-sort by chapter numbers |
 | Workbench View Visibility | All shown | Show or hide any of the six Workbench boards |
 | Typewriter Mode (Ordinary Editor) | Off | Independent center offset and unfocused-line opacity |
-| Manuscript Mode (desktop) | Off | Browse and switch chapters continuously in Immersive Mode |
+| Manuscript Mode | Off | Browse and switch chapters continuously in Immersive Mode with status filtering and per-chapter overrides |
 | Typography / Proofreading | Off | Enable by scope; official proofreading dictionaries require manual download |
 | Eye Care Mode | Off | Warm background color |
 | Foreshadowing Filename | `Foreshadowing` | Customizable per workspace |

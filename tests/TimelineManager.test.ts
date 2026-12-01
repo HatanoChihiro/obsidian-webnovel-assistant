@@ -1006,7 +1006,7 @@ It has multiple lines.
             expect(reparsed[0]!.items![0]!.description).toBe('关键转折点');
         });
 
-        it('22. migrates item-level lore comments to one node-level association on round-trip', () => {
+        it('22. preserves item-level lore comments inline on round-trip', () => {
             const rawContent = `## 2026-09-15 14:00\n\n- 结识主角 [[第2章]] <!-- wn-important --> <!-- lore: 张三, 李四 --> <!-- origin: 原文引用 -->\n\n---\n\n`;
             const entries = manager.parseEntries(rawContent);
             expect(entries).toHaveLength(1);
@@ -1015,30 +1015,36 @@ It has multiple lines.
             expect(item.chapter).toBe('第2章');
             expect(item.important).toBe(true);
             expect(item.origin).toBe('原文引用');
+            expect(item.lores).toEqual(['张三', '李四']);
             expect(entries[0]!.lores).toEqual(['张三', '李四']);
 
             const formatted = manager.formatEntry(entries[0]!);
             expect(formatted).toContain('<!-- wn-lore: 张三, 李四 -->');
             expect(formatted.match(/<!-- wn-lore:/g)).toHaveLength(1);
-            expect(formatted).not.toMatch(/^- .*<!-- wn-lore:/m);
+            expect(formatted).toMatch(/^- .*<!-- wn-lore: 张三, 李四 -->/m);
             expect(formatted).toContain('<!-- wn-important -->');
             expect(formatted).toContain('<!-- origin: 原文引用 -->');
             expect(formatted).toContain('[[第2章]]');
 
             const reparsed = manager.parseEntries(formatted);
             expect(reparsed[0]!.lores).toEqual(['张三', '李四']);
+            expect(reparsed[0]!.items![0]!.lores).toEqual(['张三', '李四']);
             expect(reparsed[0]!.items![0]!.description).toBe('结识主角');
             expect(reparsed[0]!.items![0]!.chapter).toBe('第2章');
             expect(reparsed[0]!.items![0]!.important).toBe(true);
             expect(reparsed[0]!.items![0]!.origin).toBe('原文引用');
 
-			const separatorEntry = {
-				...entries[0]!,
-				lores: ['王,小明', '南；北']
-			};
-			const separatorFormatted = manager.formatEntry(separatorEntry);
-			expect(separatorFormatted).toContain('<!-- wn-lore: ["\u738b,\u5c0f\u660e","\u5357\uff1b\u5317"] -->');
-			expect(manager.parseEntries(separatorFormatted)[0]!.lores).toEqual(['王,小明', '南；北']);
+            const separatorEntry: TimelineEntry = {
+                ...entries[0]!,
+                items: [{
+                    ...entries[0]!.items![0]!,
+                    lores: ['王,小明', '南；北']
+                }],
+                lores: ['王,小明', '南；北']
+            };
+            const separatorFormatted = manager.formatEntry(separatorEntry);
+            expect(separatorFormatted).toContain('<!-- wn-lore: ["\u738b,\u5c0f\u660e","\u5357\uff1b\u5317"] -->');
+            expect(manager.parseEntries(separatorFormatted)[0]!.items![0]!.lores).toEqual(['王,小明', '南；北']);
         });
 
         it('23. canonicalizes lore aliases and preserves unresolved lore names', () => {
@@ -1053,9 +1059,10 @@ It has multiple lines.
             const entries = manager.parseEntries(rawContent, 'Book 1');
             expect(entries).toHaveLength(1);
             expect(entries[0]!.lores).toEqual(['张三', '遗失名']);
+            expect(entries[0]!.items![0]!.lores).toEqual(['张三', '遗失名']);
         });
 
-        it('24. appendEntry keeps different lore associations in separate nodes', async () => {
+        it('24. appendEntry merges events with different lores into the same time node while keeping per-event lores distinct', async () => {
             let fileContent = `## 2026-09-17\n- 第一件事 [[第1章]] <!-- lore: 旧设定 -->\n\n**类型**：主线\n---\n`;
             mockApp.vault.process.mockImplementation(async (_file: any, cb: (c: string) => string) => {
                 fileContent = cb(fileContent);
@@ -1076,29 +1083,30 @@ It has multiple lines.
                     description: '第二件事',
                     chapter: '第2章',
                     important: true,
-                    origin: '引文'
+                    origin: '引文',
+                    lores: ['林动']
                 }]
             };
 
             await manager.appendEntry(entryToAppend, 'Book 1');
 
-            expect(fileContent).toContain('<!-- lore: 旧设定 -->');
+            expect(fileContent).toContain('<!-- wn-lore: 旧设定 -->');
             expect(fileContent).toContain('<!-- wn-lore: 林动 -->');
-            expect(fileContent.match(/<!-- wn-lore:|<!-- lore:/g)).toHaveLength(2);
+            expect(fileContent.match(/<!-- wn-lore:/g)).toHaveLength(2);
             expect(fileContent).toContain('<!-- wn-important -->');
             expect(fileContent).toContain('<!-- origin: 引文 -->');
             expect(fileContent).toContain('[[第2章]]');
 
             const parsed = manager.parseEntries(fileContent, 'Book 1');
-            expect(parsed).toHaveLength(2);
-            expect(parsed[0]!.items).toHaveLength(1);
-            expect(parsed[0]!.lores).toEqual(['旧设定']);
-            expect(parsed[1]!.lores).toEqual(['林动']);
-            expect(parsed[1]!.items![0]!.important).toBe(true);
-            expect(parsed[1]!.items![0]!.origin).toBe('引文');
+            expect(parsed).toHaveLength(1);
+            expect(parsed[0]!.items).toHaveLength(2);
+            expect(parsed[0]!.items![0]!.lores).toEqual(['旧设定']);
+            expect(parsed[0]!.items![1]!.lores).toEqual(['林动']);
+            expect(parsed[0]!.items![1]!.important).toBe(true);
+            expect(parsed[0]!.items![1]!.origin).toBe('引文');
         });
 
-        it('merges matching lore sets regardless of order and keeps distinct sets separate on edit', async () => {
+        it('merges same-time events with different lore sets into one node without cross-contaminating per-event lores', async () => {
             let fileContent = manager.formatEntry({ time: '同一天', type: '主线', lores: ['甲', '乙'], description: '旧事件', chapter: '', rawBlock: '' });
             mockApp.vault.process.mockImplementation(async (_file: any, cb: (c: string) => string) => { fileContent = cb(fileContent); return fileContent; });
             mockApp.vault.cachedRead.mockImplementation(async () => fileContent);
@@ -1106,20 +1114,16 @@ It has multiple lines.
             mockApp.vault.getAbstractFileByPath.mockReturnValue(file);
 
             await manager.appendEntry({ time: '同一天', type: '主线', lores: ['乙', '甲'], description: '新事件', chapter: '', rawBlock: '' }, 'Book 1');
-            expect(manager.parseEntries(fileContent, 'Book 1')).toHaveLength(1);
-
             await manager.appendEntry({ time: '同一天', type: '主线', lores: ['丙'], description: '第三件事', chapter: '', rawBlock: '' }, 'Book 1');
-            expect(manager.parseEntries(fileContent, 'Book 1')).toHaveLength(2);
-
-            const edited = manager.parseEntries(fileContent, 'Book 1')[1]!;
-            edited.lores = ['乙', '甲'];
-            await manager.updateEntry(1, edited, 'Book 1');
             const result = manager.parseEntries(fileContent, 'Book 1');
             expect(result).toHaveLength(1);
             expect(result[0]!.items).toHaveLength(3);
+            expect(result[0]!.items![0]!.lores).toEqual(['甲', '乙']);
+            expect(result[0]!.items![1]!.lores).toEqual(['乙', '甲']);
+            expect(result[0]!.items![2]!.lores).toEqual(['丙']);
         });
 
-        it('25. appendEntry keeps same-name nodes of different types separate', async () => {
+        it('25. appendEntry merges same-time events of different types and lores into one node and filters accurately', async () => {
             let fileContent = `## 2026-09-28\n\n**类型**：主线\n- 主线事件 [[第1章]]\n\n<!-- wn-lore: 设定A -->\n\n---\n`;
             mockApp.vault.process.mockImplementation(async (_file: any, cb: (c: string) => string) => {
                 fileContent = cb(fileContent);
@@ -1140,17 +1144,17 @@ It has multiple lines.
                     description: '支线事件',
                     chapter: '第2章',
                     important: true,
-                    origin: '支线原著'
+                    origin: '支线原著',
+                    type: '支线',
+                    lores: ['设定B']
                 }]
             };
 
             await manager.appendEntry(incomingEntry, 'Book 1');
 
-            // Each type owns its own node and child events.
             const h2Matches = fileContent.match(/## 2026-09-28/g);
-            expect(h2Matches).toHaveLength(2);
+            expect(h2Matches).toHaveLength(1);
 
-            // Both types should be persisted legibly above relevant events
             expect(fileContent).toContain('**类型**：主线');
             expect(fileContent).toContain('**类型**：支线');
             expect(fileContent).toContain('<!-- wn-lore: 设定A -->');
@@ -1159,30 +1163,33 @@ It has multiple lines.
             expect(fileContent).toContain('<!-- origin: 支线原著 -->');
 
             const parsed = manager.parseEntries(fileContent, 'Book 1');
-            expect(parsed).toHaveLength(2);
+            expect(parsed).toHaveLength(1);
             expect(parsed[0].time).toBe('2026-09-28');
-            expect(parsed[0].type).toBe('主线');
-            expect(parsed[1].type).toBe('支线');
-            expect(parsed[0].items).toHaveLength(1);
+            expect(parsed[0].items).toHaveLength(2);
             expect(parsed[0].items![0].description).toBe('主线事件');
-            expect(parsed[0].items![0].chapter).toBe('第1章');
-            expect(parsed[1].items![0].description).toBe('支线事件');
-            expect(parsed[1].items![0].chapter).toBe('第2章');
-            expect(parsed[1].items![0].important).toBe(true);
-            expect(parsed[1].items![0].origin).toBe('支线原著');
-            expect(parsed[0].lores).toEqual(['设定A']);
-            expect(parsed[1].lores).toEqual(['设定B']);
+            expect(parsed[0].items![0].type).toBe('主线');
+            expect(parsed[0].items![0].lores).toEqual(['设定A']);
+            expect(parsed[0].items![1].description).toBe('支线事件');
+            expect(parsed[0].items![1].type).toBe('支线');
+            expect(parsed[0].items![1].lores).toEqual(['设定B']);
+            expect(parsed[0].items![1].important).toBe(true);
+            expect(parsed[0].items![1].origin).toBe('支线原著');
+
+            // Combined type + lore filter must match on the same event item
+            expect(filterTimelineEntries(parsed, ['主线'], ['设定A'])).toHaveLength(1);
+            expect(filterTimelineEntries(parsed, ['支线'], ['设定B'])).toHaveLength(1);
+            expect(filterTimelineEntries(parsed, ['主线'], ['设定B'])).toHaveLength(0);
         });
 
-        it('26. parseEntries migrates a legacy bottom type to the node', () => {
+        it('26. parseEntries migrates a legacy bottom type to items and node', () => {
             const legacyContent = `## 2026-09-01\n- 旧事件一 [[第1章]]\n- 旧事件二 [[第2章]]\n\n**类型**：主线\n\n<!-- wn-lore: 宗门 -->\n\n---\n`;
             const parsed = manager.parseEntries(legacyContent, 'Book 1');
 
             expect(parsed).toHaveLength(1);
             expect(parsed[0].type).toBe('主线');
             expect(parsed[0].items).toHaveLength(2);
-            expect(parsed[0].items![0].type).toBeUndefined();
-            expect(parsed[0].items![1].type).toBeUndefined();
+            expect(parsed[0].items![0].type).toBe('主线');
+            expect(parsed[0].items![1].type).toBe('主线');
             expect(parsed[0].lores).toEqual(['宗门']);
 
             const formatted = manager.formatEntry(parsed[0]);
@@ -1192,11 +1199,12 @@ It has multiple lines.
             const reparsed = manager.parseEntries(formatted, 'Book 1');
             expect(reparsed).toHaveLength(1);
             expect(reparsed[0].type).toBe('主线');
+            expect(reparsed[0].items![0].type).toBe('主线');
             expect(reparsed[0].items![0].chapter).toBe('第1章');
             expect(reparsed[0].items![1].chapter).toBe('第2章');
         });
 
-        it('27. moveEventItem makes a moved card follow its target node type', async () => {
+        it('27. moveEventItem preserves a moved card own type inside the target node', async () => {
             const initialContent = `## 节点A\n**类型**：主线\n- 事件A1 [[第1章]]\n- 事件A2 [[第2章]]\n\n---\n\n## 节点B\n**类型**：支线\n- 事件B1 [[第3章]]\n\n---\n`;
             let fileContent = initialContent;
             mockApp.vault.process.mockImplementation(async (_file: any, cb: (c: string) => string) => {
@@ -1217,10 +1225,10 @@ It has multiple lines.
             expect(nodeA?.items).toHaveLength(1);
             expect(nodeA?.items![0].description).toBe('事件A2');
             expect(nodeB?.items).toHaveLength(2);
-            expect(nodeB?.type).toBe('支线');
             expect(nodeB?.items![0].description).toBe('事件B1');
+            expect(nodeB?.items![0].type).toBe('支线');
             expect(nodeB?.items![1].description).toBe('事件A1');
-            expect(nodeB?.items![1].type).toBeUndefined();
+            expect(nodeB?.items![1].type).toBe('主线');
         });
 
         it('locates the second same-name typed node in the source file', () => {
@@ -1229,15 +1237,28 @@ It has multiple lines.
             expect(manager.findEntryHeadingOffset(content, 1, 'Book 1')).toBe(content.indexOf('## 第一天', 1));
         });
 
-        it('splits interim mixed-type blocks into typed nodes without losing child events', () => {
-            const interim = '## 同名节点\n\n**类型**：主线\n- 主线事件\n\n**类型**：\n- 无类型事件\n\n**类型**：支线\n- 支线事件\n\n---\n';
-            const parsed = manager.parseEntries(interim, 'Book 1');
-            expect(parsed.map(entry => entry.type)).toEqual(['主线', '', '支线']);
-            expect(parsed.map(entry => entry.items?.[0].description)).toEqual(['主线事件', '无类型事件', '支线事件']);
-            expect(manager.parseEntries(parsed.map(entry => manager.formatEntry(entry)).join(''), 'Book 1').map(entry => entry.type)).toEqual(['主线', '', '支线']);
+        it('keeps mixed-type sections inside a single node and round-trips grouped type headers', () => {
+            const mixed = '## 同名节点\n\n**类型**：主线\n- 主线事件\n\n**类型**：\n- 无类型事件\n\n**类型**：支线\n- 支线事件\n\n---\n';
+            const parsed = manager.parseEntries(mixed, 'Book 1');
+            expect(parsed).toHaveLength(1);
+            expect(parsed[0].items?.map(item => ({ desc: item.description, type: item.type }))).toEqual([
+                { desc: '主线事件', type: '主线' },
+                { desc: '无类型事件', type: undefined },
+                { desc: '支线事件', type: '支线' }
+            ]);
+            const formatted = manager.formatEntry(parsed[0]);
+            const reparsed = manager.parseEntries(formatted, 'Book 1');
+            expect(reparsed).toHaveLength(1);
+            expect(reparsed[0].items?.map(item => ({ desc: item.description, type: item.type }))).toEqual([
+                { desc: '无类型事件', type: undefined },
+                { desc: '主线事件', type: '主线' },
+                { desc: '支线事件', type: '支线' }
+            ]);
+            expect(filterTimelineEntries(reparsed, ['支线'])).toHaveLength(1);
+            expect(filterTimelineEntries(reparsed, ['暗线'])).toHaveLength(0);
         });
 
-        it('keeps an untyped node separate from a same-name typed node', async () => {
+        it('merges an untyped or differently typed event into a same-name node with matching lores', async () => {
             let fileContent = '## 同名节点\n\n**类型**：主线\n- 原事件\n\n---\n';
             mockApp.vault.process.mockImplementation(async (_file: any, cb: (c: string) => string) => {
                 fileContent = cb(fileContent);
@@ -1247,12 +1268,57 @@ It has multiple lines.
             mockApp.vault.getAbstractFileByPath.mockReturnValue(Object.assign(new TFile(), { name: 'Timeline.md', path: 'Book 1/Timeline.md' }));
 
             await manager.appendEntry({ time: '同名节点', description: '无类型事件', chapter: '', rawBlock: '' }, 'Book 1');
+            await manager.appendEntry({ time: '同名节点', type: '支线', description: '支线事件', chapter: '', rawBlock: '' }, 'Book 1');
 
             const parsed = manager.parseEntries(fileContent, 'Book 1');
-            expect(parsed).toHaveLength(2);
-            expect(parsed.map(entry => entry.type)).toEqual(['主线', '']);
-            expect(parsed[0].items?.[0].description).toBe('原事件');
-            expect(parsed[1].items?.[0].description).toBe('无类型事件');
+            expect(parsed).toHaveLength(1);
+            expect(parsed[0].items?.map(item => ({ desc: item.description, type: item.type }))).toEqual([
+                { desc: '无类型事件', type: undefined },
+                { desc: '原事件', type: '主线' },
+                { desc: '支线事件', type: '支线' }
+            ]);
+        });
+
+        it('round-trips pending event types across add, update, place into node, and return to pending', async () => {
+            let fileContent = '## 第一天\n\n**类型**：主线\n\n- 既有事件 [[第1章]]\n\n---\n';
+            const timelineFile = Object.assign(new TFile(), { name: 'Timeline.md', path: 'Book 1/Timeline.md' });
+            mockApp.vault.getAbstractFileByPath.mockReturnValue(timelineFile);
+            mockApp.vault.cachedRead.mockImplementation(async () => fileContent);
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (content: string) => string) => {
+                fileContent = cb(fileContent);
+                return fileContent;
+            });
+
+            const { event: created } = await manager.addPendingEvent({ description: '待排支线', type: '支线', lores: ['林动'] }, 'Book 1');
+            expect(created.type).toBe('支线');
+            expect(created.lores).toEqual(['林动']);
+            expect(fileContent).toContain('**类型**：支线');
+            expect(fileContent).toContain('<!-- wn-lore: 林动 -->');
+
+            let pending = manager.parsePendingEvents(fileContent, 'Book 1');
+            expect(pending).toHaveLength(1);
+            expect(pending[0].type).toBe('支线');
+            expect(pending[0].lores).toEqual(['林动']);
+
+            await manager.updatePendingEvent(created.id, { type: '伏笔', lores: ['林动', '宗门'] }, 'Book 1', pending[0]);
+            pending = manager.parsePendingEvents(fileContent, 'Book 1');
+            expect(pending[0].type).toBe('伏笔');
+            expect(pending[0].lores).toEqual(['林动', '宗门']);
+
+            await manager.placePendingEventIntoNode(created.id, 0, undefined, 'Book 1', pending[0]);
+            const entries = manager.parseEntries(fileContent, 'Book 1');
+            expect(entries).toHaveLength(1);
+            expect(entries[0].items?.map(it => ({ desc: it.description, type: it.type, lores: it.lores }))).toEqual([
+                { desc: '既有事件', type: '主线', lores: undefined },
+                { desc: '待排支线', type: '伏笔', lores: ['林动', '宗门'] }
+            ]);
+
+            await manager.moveEventToPending(0, 1, 'Book 1', entries[0].items![1], entries[0]);
+            pending = manager.parsePendingEvents(fileContent, 'Book 1');
+            expect(pending).toHaveLength(1);
+            expect(pending[0].description).toBe('待排支线');
+            expect(pending[0].type).toBe('伏笔');
+            expect(pending[0].lores).toEqual(['林动', '宗门']);
         });
 
         it('targets the correct same-name node when moving an event and dropping a chapter', async () => {
@@ -3117,6 +3183,43 @@ timeline:
             expect(doc4.pendingEvents).toHaveLength(0);
             expect(doc4.entries[1].items).toHaveLength(1);
             expect(doc4.entries[1].items![0].origin).toBe('引用原文');
+            expect(harness.fmMap.get(harness.ch1.path)?.timeline).toBe('第2天');
+        });
+
+        it('creates a new anchored node from an existing scheduled event item atomically while preserving type, lores, and frontmatter', async () => {
+            const harness = makeVaultHarness(
+                '## 第1天\n\n**类型**：主线\n\n- 留守事件\n\n**类型**：支线\n\n- 独立支线 [[Chapter 1]] <!-- wn-lore: 宗门 -->\n\n---\n\n## 第3天\n\n- 后续事件\n\n---\n'
+            );
+            const doc1 = (await manager.loadDocument('Book 1'))!;
+            expect(doc1.entries).toHaveLength(2);
+            const movedItem = doc1.entries[0].items![1];
+
+            mockApp.vault.process.mockClear();
+            await manager.createNodeFromEventItem(
+                0,
+                1,
+                { time: '第2天' },
+                {
+                    afterEntryIndex: 0,
+                    expectedAfterEntry: doc1.entries[0],
+                    beforeEntryIndex: 1,
+                    expectedBeforeEntry: doc1.entries[1]
+                },
+                'Book 1',
+                movedItem,
+                doc1.entries[0]
+            );
+
+            expect(mockApp.vault.process).toHaveBeenCalledTimes(1);
+            const doc2 = (await manager.loadDocument('Book 1'))!;
+            expect(doc2.entries.map(e => e.time)).toEqual(['第1天', '第2天', '第3天']);
+            expect(doc2.entries[0].items?.map(it => it.description)).toEqual(['留守事件']);
+            expect(doc2.entries[1].items?.[0]).toMatchObject({
+                description: '独立支线',
+                chapter: 'Chapter 1',
+                type: '支线',
+                lores: ['宗门']
+            });
             expect(harness.fmMap.get(harness.ch1.path)?.timeline).toBe('第2天');
         });
     });

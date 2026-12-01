@@ -49,6 +49,8 @@ export class SaveStickyNoteModal extends Modal {
 	onSubmit: (fileName: string, folderPath: string) => void | Promise<void>;
 	fileNameInput!: HTMLInputElement;
 	folderPathInput!: HTMLInputElement;
+	private focusTimer: number | null = null;
+	private focusTimerWindow: Window | null = null;
 
 	constructor(app: App, onSubmit: (fileName: string, folderPath: string) => void | Promise<void>) {
 		super(app);
@@ -85,7 +87,10 @@ export class SaveStickyNoteModal extends Modal {
 				text.inputEl.addClass('webnovel-settings-input-full');
 				
 				// 自动选中文件名（不包括时间戳）
-				window.setTimeout(() => {
+				const ownerWin = contentEl.ownerDocument?.defaultView ?? window;
+				this.focusTimerWindow = ownerWin;
+				this.focusTimer = ownerWin.setTimeout(() => {
+					this.focusTimer = null;
 					const underscoreIndex = text.inputEl.value.indexOf('_');
 					if (underscoreIndex > 0) {
 						text.inputEl.setSelectionRange(0, underscoreIndex);
@@ -156,6 +161,11 @@ export class SaveStickyNoteModal extends Modal {
 	}
 
 	onClose() {
+		if (this.focusTimer !== null) {
+			(this.focusTimerWindow ?? window).clearTimeout(this.focusTimer);
+			this.focusTimer = null;
+			this.focusTimerWindow = null;
+		}
 		const { contentEl } = this;
 		contentEl.empty();
 	}
@@ -251,6 +261,8 @@ export class FloatingStickyNote extends Component {
 	private readingComponent: Component | null = null;
 	private contentRenderId: number = 0;
 	private toggleEditBtn: HTMLButtonElement | null = null;
+	private focusRafId: number | null = null;
+	private focusRafWindow: Window | null = null;
 
 	constructor(app: App, plugin: FloatingStickyNotePlugin, options: { file?: TFile, content?: string, title?: string, state?: StickyNoteState }) {
 		super();
@@ -351,6 +363,12 @@ export class FloatingStickyNote extends Component {
 			window.clearTimeout(this.resizeTimer);
 			this.resizeTimer = null;
 		}
+		if (this.focusRafId !== null) {
+			const rafWin = this.focusRafWindow ?? (typeof window !== 'undefined' ? window : null);
+			rafWin?.cancelAnimationFrame?.(this.focusRafId);
+			this.focusRafId = null;
+			this.focusRafWindow = null;
+		}
 		
 		if (this.containerEl) {
 			this.containerEl.remove();
@@ -380,13 +398,6 @@ export class FloatingStickyNote extends Component {
 		} else {
 			mainDoc.body.prepend(this.containerEl);
 		}
-
-		Logger.info('[WebNovel-Debug] 悬浮便签已载入 DOM:', {
-			id: this.state.id,
-			title: this.state.title,
-			zIndex: getComputedStyle(this.containerEl).zIndex,
-			parent: this.containerEl.parentElement?.tagName
-		});
 		
 		void (async () => {
 			if (this.state.filePath && !this.state.content) {
@@ -454,11 +465,6 @@ export class FloatingStickyNote extends Component {
 		this.textareaEl.addEventListener('keyup', stopPropagation);
 		this.textareaEl.addEventListener('keypress', stopPropagation);
 		
-		// 2. 避免在悬浮便签聚焦时误切活动 Leaf（防止从工作台面板切出）
-		this.textareaEl.addEventListener('focus', () => {
-			// 仅保持 DOM 原生焦点，不做任何 workspace.setActiveLeaf 的强制跳转
-		});
-		
 		// 阻止 mousedown 事件冒泡，防止触发标题栏的拖拽
 		this.textareaEl.addEventListener('mousedown', (e) => {
 			e.stopPropagation();
@@ -489,7 +495,7 @@ export class FloatingStickyNote extends Component {
 					if (this.state.filePath) {
 						const file = this.app.vault.getAbstractFileByPath(this.state.filePath);
 						if (file instanceof TFile) {
-							void this.app.vault.process(file, () => this.state.content || '' || "");
+							void this.app.vault.process(file, () => this.state.content || '');
 							this.lastSavedContent = this.state.content || ""; // 同步后更新“最后保存”内容
 						}
 					}
@@ -612,11 +618,23 @@ export class FloatingStickyNote extends Component {
 			this.saveState();
 			
 			// 确保编辑模式下焦点在 textarea
-			if (this.state.isEditing) {
-				// 使用 requestAnimationFrame 确保在下一帧设置焦点
-				window.requestAnimationFrame(() => {
-					this.textareaEl.focus();
-				});
+			if (this.state.isEditing && !this._isUnloaded) {
+				const ownerWin = this.containerEl?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
+				if (this.focusRafId !== null) {
+					(this.focusRafWindow ?? ownerWin)?.cancelAnimationFrame?.(this.focusRafId);
+					this.focusRafId = null;
+					this.focusRafWindow = null;
+				}
+				if (ownerWin && typeof ownerWin.requestAnimationFrame === 'function') {
+					this.focusRafWindow = ownerWin;
+					// 使用 requestAnimationFrame 确保在下一帧设置焦点
+					this.focusRafId = ownerWin.requestAnimationFrame(() => {
+						this.focusRafId = null;
+						this.focusRafWindow = null;
+						if (this._isUnloaded) return;
+						this.textareaEl.focus();
+					});
+				}
 			}
 		})();
 		};
@@ -704,7 +722,7 @@ export class FloatingStickyNote extends Component {
 							if (this.state.filePath) {
 								const file = this.app.vault.getAbstractFileByPath(this.state.filePath);
 								if (file instanceof TFile) {
-									await this.app.vault.process(file, () => this.state.content || '' || "");
+									await this.app.vault.process(file, () => this.state.content || '');
 									showPluginNotice(t('modal.note-saved'));
 								}
 								this.close();

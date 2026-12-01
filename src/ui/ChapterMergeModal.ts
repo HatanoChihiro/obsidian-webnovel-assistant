@@ -13,6 +13,9 @@ import { Logger } from '../utils/Logger';
  * 选中文本右键修改弹窗 (SelectionRevisionModal)
  */
 class SelectionRevisionModal extends Modal {
+	private focusTimer: number | null = null;
+	private focusTimerWindow: Window | null = null;
+
 	constructor(
 		app: App,
 		private originalText: string,
@@ -28,7 +31,7 @@ class SelectionRevisionModal extends Modal {
 		contentEl.addClass('wn-merge-selection-modal');
 
 		const header = contentEl.createDiv({ cls: 'wn-merge-modal-header' });
-		header.createDiv({ text: t('merge.chapterSelection-title'), cls: 'wn-merge-modal-title' });
+		header.createDiv({ text: t('merge.selection-title'), cls: 'wn-merge-modal-title' });
 
 		const body = contentEl.createDiv({ cls: 'wn-merge-selection-body' });
 
@@ -42,7 +45,7 @@ class SelectionRevisionModal extends Modal {
 		newInput.value = this.originalText;
 
 		// 3. 修稿思考备注
-		body.createEl('label', { text: '修稿思考 / 批注备注：', cls: 'wn-setting-label' });
+		body.createEl('label', { text: t('merge.revision-note-label'), cls: 'wn-setting-label' });
 		const noteInput = body.createEl('textarea', { cls: 'wn-merge-revision-note-textarea' });
 		noteInput.placeholder = t('merge.revision-note-placeholder');
 
@@ -62,13 +65,21 @@ class SelectionRevisionModal extends Modal {
 			}
 		};
 
-		window.setTimeout(() => {
+		const ownerWin = contentEl.ownerDocument?.defaultView ?? window;
+		this.focusTimerWindow = ownerWin;
+		this.focusTimer = ownerWin.setTimeout(() => {
+			this.focusTimer = null;
 			newInput.focus();
 			newInput.select();
 		}, 50);
 	}
 
 	onClose(): void {
+		if (this.focusTimer !== null) {
+			(this.focusTimerWindow ?? window).clearTimeout(this.focusTimer);
+			this.focusTimer = null;
+			this.focusTimerWindow = null;
+		}
 		this.contentEl.empty();
 	}
 }
@@ -488,7 +499,15 @@ export class ChapterMergeModal extends Modal {
 				else visible.delete(entry.target as HTMLElement);
 			}
 			const top = this.previewContainerEl.getBoundingClientRect().top;
-			const current = [...visible].sort((a, b) => Math.abs(a.getBoundingClientRect().top - top) - Math.abs(b.getBoundingClientRect().top - top))[0];
+			let current: HTMLElement | undefined;
+			let minDistance = Infinity;
+			for (const el of visible) {
+				const distance = Math.abs(el.getBoundingClientRect().top - top);
+				if (distance < minDistance) {
+					minDistance = distance;
+					current = el;
+				}
+			}
 			const path = current?.getAttribute('data-filepath');
 			if (path && path !== this.activeChapterFilePath) {
 				this.activeChapterFilePath = path;

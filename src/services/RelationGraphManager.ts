@@ -141,7 +141,7 @@ export function reconcileGraphData(current: GraphData, incoming: GraphData, widt
  * 同时支持中英文，确保国际化兼容
  */
 const RELATION_HEADING_KEYWORDS: ReadonlySet<string> = new Set([
-	'关系', '關係', 'relation', 'relations', 'relationships',
+	'关系', '關係', '関係', '関係性', 'relation', 'relations', 'relationships',
 ]);
 
 /**
@@ -337,12 +337,12 @@ export class RelationGraphManager {
 					// 额外支持从 Frontmatter 解析关系
 					const fm = fileCache.frontmatter;
 					if (fm) {
-						const rawRelations = (fm['relations'] ?? fm['关系'] ?? fm['關係']) as unknown;
+						const rawRelations = (fm['relations'] ?? fm['关系'] ?? fm['關係'] ?? fm['関係'] ?? fm['関係性']) as unknown;
 						if (Array.isArray(rawRelations)) {
 							for (const item of rawRelations) {
 								if (item && typeof item === 'object') {
 									const record = item as Record<string, unknown>;
-									const rawLabel = record['label'] ?? record['关系'] ?? record['關係'] ?? record['type'];
+									const rawLabel = record['label'] ?? record['关系'] ?? record['關係'] ?? record['関係'] ?? record['関係性'] ?? record['type'];
 									const rawTarget = record['target'] ?? record['目标'] ?? record['目標'] ?? record['name'];
 									const label = typeof rawLabel === 'string' || typeof rawLabel === 'number' ? String(rawLabel).trim() : '';
 									const targetRaw = typeof rawTarget === 'string' || typeof rawTarget === 'number' ? String(rawTarget).trim() : '';
@@ -421,11 +421,11 @@ export class RelationGraphManager {
 
 					// 查找 类型：主角、**类型**：主角 等
 					if (!nodeType) {
-						const typeMatch = chunk.match(/(?:\*\*|__)?(?:类型|類型|Type)(?:\*\*|__)?\s*[:：]\s*([^\n]+)/i);
+						const typeMatch = chunk.match(/(?:\*\*|__)?(?:类型|類型|分類|Type)(?:\*\*|__)?\s*[:：]\s*([^\n]+)/i);
 						if (typeMatch) {
 							const typeStr = typeMatch[1].trim();
 							nodeType = typeStr;
-							if (typeStr.includes('主角')) {
+							if (typeStr.includes('主角') || typeStr.includes('主人公')) {
 								isProtagonist = true;
 							}
 						}
@@ -472,10 +472,10 @@ export class RelationGraphManager {
 				// 1. 从 Frontmatter 解析
 				const fm = fileCache.frontmatter;
 				if (fm) {
-					const rawType = (fm['type'] ?? fm['类型'] ?? fm['類型']) as unknown;
+					const rawType = (fm['type'] ?? fm['类型'] ?? fm['類型'] ?? fm['分類']) as unknown;
 					if (typeof rawType === 'string' || typeof rawType === 'number') {
 						nodeType = String(rawType).trim();
-						if (nodeType.includes('主角')) isProtagonist = true;
+						if (nodeType.includes('主角') || nodeType.includes('主人公')) isProtagonist = true;
 					}
 					const rawFmAliases = (fm['aliases'] ?? fm['alias'] ?? fm['别名'] ?? fm['別名']) as unknown;
 					if (Array.isArray(rawFmAliases)) {
@@ -499,11 +499,11 @@ export class RelationGraphManager {
 				for (const chunk of lines) {
 					if (!chunk) continue;
 					if (!nodeType) {
-						const typeMatch = chunk.match(/(?:\*\*|__)?(?:类型|類型|Type)(?:\*\*|__)?\s*[:：]\s*([^\n]+)/i);
+						const typeMatch = chunk.match(/(?:\*\*|__)?(?:类型|類型|分類|Type)(?:\*\*|__)?\s*[:：]\s*([^\n]+)/i);
 						if (typeMatch) {
 							const typeStr = typeMatch[1].trim();
 							nodeType = typeStr;
-							if (typeStr.includes('主角')) {
+							if (typeStr.includes('主角') || typeStr.includes('主人公')) {
 								isProtagonist = true;
 							}
 						}
@@ -601,7 +601,7 @@ export class RelationGraphManager {
 				}
 			}
 
-			const labelMatch = trimmed.match(/^(?:\*\*|__)?(?:关系|人物关系|關係|人物關係|Relations?)(?:\*\*|__)?\s*[:：]?\s*$/i);
+			const labelMatch = trimmed.match(/^(?:\*\*|__)?(?:关系|人物关系|關係|人物關係|関係性?|人物関係|Relations?)(?:\*\*|__)?\s*[:：]?\s*$/i);
 			if (labelMatch) {
 				const relStart = lineIdx + 1;
 				let relEnd = sectionEnd;

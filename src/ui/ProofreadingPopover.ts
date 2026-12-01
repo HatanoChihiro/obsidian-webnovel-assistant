@@ -142,7 +142,7 @@ export class ProofreadingPopover extends Component {
 	private showTimeout: number | null = null;
 	private closeTimeout: number | null = null;
 	private globalClickTimeout: number | null = null;
-	private rafId: number | null = null;
+	private disconnectObserver: MutationObserver | null = null;
 	private isShowing = false;
 	private isDisposed = false;
 	private immediate: boolean = false;
@@ -200,23 +200,23 @@ export class ProofreadingPopover extends Component {
 			}, 0);
 		}
 
-		this.scheduleConnectedCheck();
-	}
-
-	private scheduleConnectedCheck(): void {
-		if (this.isDisposed) return;
-		this.rafId = this.ownerWindow.requestAnimationFrame(this.checkConnected);
-	}
-
-	private checkConnected = (): void => {
-		this.rafId = null;
-		if (this.isDisposed) return;
-		if (!this.targetEl.isConnected) {
-			this.hide();
-			return;
+		const MutationObserverCtor = (this.ownerWindow as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver ?? (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
+		if (MutationObserverCtor) {
+			this.disconnectObserver = new MutationObserverCtor(records => {
+				if (!records.some(record => record.removedNodes.length > 0)) return;
+				if (!this.targetEl.isConnected) this.hide();
+				else this.observeTargetAncestors(true);
+			});
+			this.observeTargetAncestors();
 		}
-		this.scheduleConnectedCheck();
-	};
+	}
+
+	private observeTargetAncestors(reset: boolean = false): void {
+		if (reset) this.disconnectObserver?.disconnect();
+		for (let parent = this.targetEl.parentNode; parent; parent = parent.parentNode) {
+			this.disconnectObserver?.observe(parent, { childList: true });
+		}
+	}
 
 	private onMouseEnterTarget = () => {
 		if (this.closeTimeout !== null) {
@@ -486,10 +486,8 @@ export class ProofreadingPopover extends Component {
 		if (this.isDisposed && !this.isShowing && !this.popoverEl && !this.onHideCallback) {
 			return;
 		}
-		if (this.rafId !== null) {
-			this.ownerWindow.cancelAnimationFrame(this.rafId);
-			this.rafId = null;
-		}
+		this.disconnectObserver?.disconnect();
+		this.disconnectObserver = null;
 		if (ProofreadingPopover.activePopoversByDoc.get(this.ownerDocument) === this) {
 			ProofreadingPopover.activePopoversByDoc.delete(this.ownerDocument);
 		}
@@ -510,10 +508,8 @@ export class ProofreadingPopover extends Component {
 
 	override onunload(): void {
 		this.isDisposed = true;
-		if (this.rafId !== null) {
-			this.ownerWindow.cancelAnimationFrame(this.rafId);
-			this.rafId = null;
-		}
+		this.disconnectObserver?.disconnect();
+		this.disconnectObserver = null;
 		if (ProofreadingPopover.activePopoversByDoc.get(this.ownerDocument) === this) {
 			ProofreadingPopover.activePopoversByDoc.delete(this.ownerDocument);
 		}

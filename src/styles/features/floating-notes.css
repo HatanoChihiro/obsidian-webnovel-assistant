@@ -5,7 +5,6 @@
 
 /* Sticky Notes */
 
-body.webnovel-notes-hidden .wn-floating-sticky-note,
 body.webnovel-notes-hidden .wn-my-floating-sticky-note,
 body.webnovel-modal-active .wn-my-floating-sticky-note {
 	display: none;

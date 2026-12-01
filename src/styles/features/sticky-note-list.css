@@ -1,6 +1,7 @@
 /* ========== Sticky Note Lists ========== */
 
 .webnovel-immersive-sticky-container .webnovel-immersive-toolbar {
+	justify-content: flex-end;
 	opacity: 0;
 	pointer-events: none;
 	transition: opacity 0.2s ease;
@@ -74,10 +75,6 @@
 	opacity: 1;
 	stroke: currentColor;
 	stroke-width: 1.75;
-}
-
-.webnovel-immersive-sticky-container .webnovel-immersive-toolbar {
-	justify-content: flex-end;
 }
 
 .webnovel-immersive-sticky-container .wn-immersive-sticky-dock {

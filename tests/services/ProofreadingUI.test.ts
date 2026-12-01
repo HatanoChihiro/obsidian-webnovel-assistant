@@ -920,20 +920,31 @@ describe('ProofreadingManager prepareDictionaryForEditing, isFileInsideDictionar
 			};
 		}
 
-		it('ends lifecycle, cancels RAF/listeners, and fires onHide once on pre-show mouseleave', () => {
+		it('ends lifecycle, disconnects ancestor observer/listeners without RAF polling, and fires onHide once on pre-show mouseleave', () => {
 			vi.useFakeTimers();
 			try {
 				const host = createPopoverHost();
+				const observe = vi.fn();
+				const disconnect = vi.fn();
+				let observerCallback: MutationCallback | null = null;
+				Object.assign(host.ownerWindow, {
+					MutationObserver: class {
+						constructor(cb: MutationCallback) { observerCallback = cb; }
+						observe = observe;
+						disconnect = disconnect;
+					}
+				});
 				const onHide = vi.fn();
 				new ProofreadingPopover(host.targetEl, host.diag, host.view, host.plugin, false, onHide);
 
-				expect(host.activeRafs.size).toBe(1);
+				expect(host.activeRafs.size).toBe(0);
+				expect(host.ownerWindow.requestAnimationFrame).not.toHaveBeenCalled();
+				expect(observe).toHaveBeenCalled();
+				expect(observerCallback).not.toBeNull();
 				host.hoveredEls.delete(host.targetEl);
 				host.targetEl.dispatchEvent('mouseleave');
 
-				expect(host.activeRafs.size).toBe(0);
-				host.flushRafFrames(10);
-				expect(host.ownerWindow.requestAnimationFrame).toHaveBeenCalledTimes(1);
+				expect(disconnect).toHaveBeenCalledTimes(1);
 				expect(host.createDivSpy).not.toHaveBeenCalled();
 				expect(host.targetEl.removeEventListener).toHaveBeenCalledWith('mouseleave', expect.any(Function));
 				expect(host.targetEl.removeEventListener).toHaveBeenCalledWith('mouseenter', expect.any(Function));
@@ -941,6 +952,35 @@ describe('ProofreadingManager prepareDictionaryForEditing, isFileInsideDictionar
 
 				vi.advanceTimersByTime(500);
 				expect(host.createDivSpy).not.toHaveBeenCalled();
+				expect(onHide).toHaveBeenCalledTimes(1);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('auto-hides when ancestor MutationObserver detects target detachment', () => {
+			vi.useFakeTimers();
+			try {
+				const host = createPopoverHost();
+				const observe = vi.fn();
+				const disconnect = vi.fn();
+				let observerCallback: MutationCallback | undefined;
+				Object.assign(host.ownerWindow, {
+					MutationObserver: class {
+						constructor(cb: MutationCallback) { observerCallback = cb; }
+						observe = observe;
+						disconnect = disconnect;
+					}
+				});
+				const onHide = vi.fn();
+				new ProofreadingPopover(host.targetEl, host.diag, host.view, host.plugin, true, onHide);
+				expect(host.createDivSpy).toHaveBeenCalledTimes(1);
+
+				host.targetEl.isConnected = false;
+				const triggerObserver = observerCallback as MutationCallback | undefined;
+				triggerObserver?.([{ removedNodes: [host.targetEl] } as unknown as MutationRecord], {} as MutationObserver);
+
+				expect(disconnect).toHaveBeenCalledTimes(1);
 				expect(onHide).toHaveBeenCalledTimes(1);
 			} finally {
 				vi.useRealTimers();

@@ -15,13 +15,6 @@ import type { StatisticsManager } from '../services/StatisticsManager';
 
 const TIMER_KEYS: readonly MobileDashboardStatKey[] = ['totalTime', 'focusTime', 'slackTime', 'sessionSpeed', 'currentTime'];
 
-export interface MobileFloatingStatsState {
-	x: number;
-	y: number;
-	isDocked?: boolean;
-	dockEdge?: 'left' | 'right';
-}
-
 export type MobileFloatingStatsSettings = Pick<
 	AccurateCountSettings,
 	'mobileFloatingStatsState'

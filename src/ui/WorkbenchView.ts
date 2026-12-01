@@ -7,13 +7,14 @@ import type { TaskSettings } from '../types/task';
 import { ChapterSorter } from '../services/ChapterSorter';
 import { getCurrentBookContext, findBookRoot, getLatestChapterFolderPath, type CurrentBookContextPlugin } from '../utils/path';
 import { getDeterministicChapterDisplayOrder, sortNovelFoldersForSwitchMenu } from '../utils/chapterDisplayOrder';
+import { collectTimelineTypeOptions } from '../utils/timelineColors';
 import { t } from '../i18n';
 import { getNovelStatusText, getNovelInfoLabel } from '../i18n/data-keys';
 import { CorkboardGridRenderer, type CorkboardGridPlugin } from './components/CorkboardGridRenderer';
 import { ChapterCard } from './components/ChapterCard';
 import { TimelineBoardRenderer, type TimelineBoardPlugin, type TimelineBoardTimelineManager } from './components/TimelineBoardRenderer';
-import { clearTrajectoryViewport } from './components/TrajectoryBoardRenderer';
-import type { PendingTimelineEvent, TimelineEntry } from '../services/TimelineManager';
+import { clearTrajectoryViewport, type TrajectoryLaneMode } from './components/TrajectoryBoardRenderer';
+import { getTimelineEntryLores, type PendingTimelineEvent, type TimelineEntry } from '../services/TimelineManager';
 import {
 	LoreBoardRenderer,
 	type LoreBoardPlugin,
@@ -197,9 +198,12 @@ class NewChapterModal extends Modal {
         inputEl.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') btn.click();
         });
-        window.setTimeout(() => {
-            inputEl.focus();
-            inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+        const modalWin = inputEl.ownerDocument?.defaultView ?? window;
+        modalWin.setTimeout(() => {
+            if (inputEl.isConnected !== false) {
+                inputEl.focus();
+                inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+            }
         }, 50);
     }
     onClose() { this.contentEl.empty(); }
@@ -387,6 +391,8 @@ export class WorkbenchView extends ItemView {
     private isJourneyDescending: boolean = true;
     private isTimelineSidebarCollapsed: boolean = false;
     private isTimelineTrajectoryMode: boolean = false;
+    private trajectoryLaneMode: TrajectoryLaneMode = 'lore';
+    private showTrajectoryChapterSummary: boolean = false;
     private pendingTimelineQuickAddFocus: boolean = false;
     private timelinePendingInputDraft: string = '';
     private static nextInstanceId: number = 1;
@@ -975,12 +981,23 @@ export class WorkbenchView extends ItemView {
         const bookPathAtStart = this.currentBookPath;
         const renderIdAtStart = this.currentRenderId;
 
+        let cardElMap: Map<string, HTMLElement> | null = null;
+        if (pathsToProcess.length > 1) {
+            cardElMap = new Map<string, HTMLElement>();
+            const cards = this.container.querySelectorAll('.wn-corkboard-card');
+            for (let i = 0; i < cards.length; i++) {
+                const card = cards[i] as HTMLElement;
+                const dp = card.getAttribute('data-path');
+                if (dp) cardElMap.set(dp, card);
+            }
+        }
+
         for (const filePath of pathsToProcess) {
             if (this.isClosed || this.currentBookPath !== bookPathAtStart || this.currentRenderId !== renderIdAtStart) {
                 return;
             }
 
-            const oldCard = this.findCardElement(filePath);
+            const oldCard = cardElMap ? (cardElMap.get(filePath) ?? null) : this.findCardElement(filePath);
             if (!oldCard) {
                 void this.reloadBoard();
                 return;
@@ -1023,6 +1040,9 @@ export class WorkbenchView extends ItemView {
                 newCard.addClass('is-volume-collapsed');
             }
             oldCard.replaceWith(newCard);
+            if (cardElMap) {
+                cardElMap.set(filePath, newCard);
+            }
         }
     }
 
@@ -1295,7 +1315,8 @@ export class WorkbenchView extends ItemView {
             } catch (e) {
                 showPluginNotice(t('workbench.rename-failed', { error: String(e) }) || ('重命名失败: ' + String(e)));
             } finally {
-                window.setTimeout(() => { this.isSavingMetadata = false; }, 500);
+                const win = this.containerEl.ownerDocument?.defaultView ?? window;
+                this.setTrackedTimeout(win, () => { this.isSavingMetadata = false; }, 500);
             }
         };
 
@@ -2217,7 +2238,8 @@ export class WorkbenchView extends ItemView {
                         showPluginNotice((t('corkboard.new-chapter-success')) + title);
                         // 留在工作台，仅刷新面板
                         void this.reloadBoard();
-                        window.setTimeout(() => {
+                        const win = this.containerEl.ownerDocument?.defaultView ?? window;
+                        this.setTrackedTimeout(win, () => {
                             this.isSavingMetadata = false;
                         }, 1500); // 避免 metadataCache changed 事件引发的二次刷新跳动
                     }).catch(e => {
@@ -2300,10 +2322,11 @@ export class WorkbenchView extends ItemView {
             const allEntries = loadedTimelineEntries || [];
 
             // 1. Type Filter (multi-select)
-            const typeOptions = [...new Set([
-                ...(this.plugin.settings.timeline?.defaultTypes || []),
-				...allEntries.map(e => e.type).filter((type): type is string => Boolean(type))
-            ])];
+            const typeOptions = collectTimelineTypeOptions(
+                this.plugin.settings.timeline?.defaultTypes || [],
+                allEntries,
+                loadedPendingEvents
+            );
 
             if (typeOptions.length > 0) {
                 new MultiSelectFilterRow({
@@ -2323,7 +2346,10 @@ export class WorkbenchView extends ItemView {
             // 2. Lore Filter (multi-select)
             const loreOptionsSet = new Set<string>();
             allEntries.forEach(e => {
-                if (e.lores) e.lores.forEach(l => loreOptionsSet.add(l));
+                getTimelineEntryLores(e).forEach(l => loreOptionsSet.add(l));
+            });
+            loadedPendingEvents.forEach(p => {
+                (p.lores || []).forEach(l => loreOptionsSet.add(l));
             });
             const loreOptions = Array.from(loreOptionsSet);
 
@@ -2483,6 +2509,17 @@ export class WorkbenchView extends ItemView {
                         void this.reloadBoard();
                     },
                     isTrajectoryMode: this.isTimelineTrajectoryMode,
+                    trajectoryLaneMode: this.trajectoryLaneMode,
+                    onToggleTrajectoryLaneMode: () => {
+                        this.trajectoryLaneMode = this.trajectoryLaneMode === 'lore' ? 'type' : 'lore';
+                        clearTrajectoryViewport(this.leaf, { preserveFullscreen: true });
+                        void this.reloadBoard();
+                    },
+                    showTrajectoryChapterSummary: this.showTrajectoryChapterSummary,
+                    onToggleTrajectoryChapterSummary: () => {
+                        this.showTrajectoryChapterSummary = !this.showTrajectoryChapterSummary;
+                        void this.reloadBoard();
+                    },
                     isSidebarCollapsed: this.isTimelineSidebarCollapsed,
                     onToggleSidebarCollapse: () => {
                         this.isTimelineSidebarCollapsed = !this.isTimelineSidebarCollapsed;

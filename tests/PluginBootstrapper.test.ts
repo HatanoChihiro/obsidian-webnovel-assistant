@@ -458,23 +458,12 @@ describe('PluginBootstrapper', () => {
 				expect(mockCacheManager.buildFolderCache).not.toHaveBeenCalled();
 			});
 
-			it('should register layout-change event and trigger debounced refreshFolderCounts', () => {
+			it('should not register duplicate layout-change event (handled by shared folder-refresh)', () => {
 				mockPlugin.settings.showExplorerCounts = true;
 				const bootstrapper = new PluginBootstrapper(mockPlugin, registry);
 				bootstrapper.setupMobileFeatures();
 
-				expect(mockPlugin.registerEvent).toHaveBeenCalled();
-				const layoutChangeHandlers = workspaceEventHandlers['layout-change'];
-				expect(layoutChangeHandlers).toBeDefined();
-				expect(layoutChangeHandlers.length).toBeGreaterThan(0);
-
-				layoutChangeHandlers[0]();
-				expect(mockAdaptiveDebounceManager.debounceFixed).toHaveBeenCalledWith(
-					'mobile-folder-refresh',
-					expect.any(Function),
-					300
-				);
-				expect(mockPlugin.refreshFolderCounts).toHaveBeenCalled();
+				expect(workspaceEventHandlers['layout-change']).toBeUndefined();
 			});
 
 			it('enables the mobile patcher without compiling chapter rules again', () => {
@@ -545,21 +534,12 @@ describe('PluginBootstrapper', () => {
 				expect(workspaceEventHandlers['layout-change']).toBeUndefined();
 			});
 
-			it('should register layout-change event with tablet-folder-refresh debounce key', () => {
+			it('should not register duplicate layout-change event (handled by shared folder-refresh)', () => {
 				mockPlugin.settings.showExplorerCounts = true;
 				const bootstrapper = new PluginBootstrapper(mockPlugin, registry);
 				bootstrapper.setupTabletFeatures();
 
-				const layoutChangeHandlers = workspaceEventHandlers['layout-change'];
-				expect(layoutChangeHandlers).toBeDefined();
-
-				layoutChangeHandlers[0]();
-				expect(mockAdaptiveDebounceManager.debounceFixed).toHaveBeenCalledWith(
-					'tablet-folder-refresh',
-					expect.any(Function),
-					300
-				);
-				expect(mockPlugin.refreshFolderCounts).toHaveBeenCalled();
+				expect(workspaceEventHandlers['layout-change']).toBeUndefined();
 			});
 		});
 

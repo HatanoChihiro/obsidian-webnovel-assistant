@@ -66,7 +66,7 @@
 
 .wn-lore-board-mini-card {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 6px;
 	background: var(--background-primary);
 	border: 1px solid var(--background-modifier-border);
@@ -74,13 +74,60 @@
 	padding: 4px 8px;
 	cursor: pointer;
 	font-size: 0.85em;
-	transition: all 0.2s ease;
+	transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 
 .wn-lore-board-mini-card:hover {
 	background: var(--background-modifier-hover);
 	border-color: var(--text-accent);
+}
+
+
+.wn-lore-board-mini-card.is-first-appearance {
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+	background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-primary));
+	box-shadow: inset 3px 0 0 var(--interactive-accent);
+	padding-left: 9px;
+}
+
+
+.wn-lore-board-mini-card.is-peak-appearance {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+
+
+.wn-lore-board-mini-card.is-first-appearance.is-peak-appearance {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	box-shadow:
+		inset 3px 0 0 var(--interactive-accent),
+		0 0 0 1px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+	padding-left: 9px;
+}
+
+
+.wn-lore-board-mini-card.is-first-appearance:hover,
+.wn-lore-board-mini-card.is-peak-appearance:hover {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+}
+
+
+.wn-lore-board-mini-card-marker {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	color: var(--text-accent);
+	opacity: 0.9;
+}
+
+
+.wn-lore-board-mini-card-marker svg {
+	width: 12px;
+	height: 12px;
 }
 
 
@@ -101,19 +148,6 @@ body.is-phone .wn-lore-board-layout-table .wn-lore-board-mini-card-title {
 body.is-phone .wn-lore-board-layout-table .wn-lore-board-mini-card-count {
 	font-size: calc(1em - 1px);
 }
-
-
-/* ==========================================================================
-   通用空状态提示
-   ========================================================================== */
-
-/* WorkbenchView 时间线/设定看板的空状态提示 */
-
-/* ==========================================================================
-   工作台（WorkbenchView）标题按钮容器
-   ========================================================================== */
-
-/* 头部按钮横向排列，样式已由 CSS 类管理，无需内联 setCssProps */
 
 .wn-lore-board-group-left {
 	display: flex;

@@ -1,6 +1,6 @@
 import type { ParsedForeshadowingEntry } from '../src/types/foreshadowing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TFile, TFolder } from 'obsidian';
+import { Platform, TFile, TFolder } from 'obsidian';
 import { ImmersiveChapterListView, type ImmersiveChapterListViewPlugin } from '../src/ui/ImmersiveChapterListView';
 import { MockElement } from './mocks/MockElement';
 
@@ -58,7 +58,10 @@ vi.mock('obsidian', () => {
 		TFile: MockTFile,
 		TFolder: MockTFolder,
 		Vault: MockVault,
-		Platform: { isMobile: false }
+		Platform: { isMobile: false },
+		setIcon: vi.fn(),
+		setTooltip: vi.fn(),
+		Notice: vi.fn()
 	};
 });
 
@@ -874,6 +877,140 @@ describe('ImmersiveChapterListView context', () => {
 				expect(onMobileDirectoryChapterSelected).toHaveBeenCalledTimes(1);
 			} finally {
 				Platform.isMobile = originalIsMobile;
+				createDivSpy.mockRestore();
+			}
+		});
+
+		it('dims filtered-out chapters in manuscript mode, blocks single-click, allows right-click reference, and toggles persistent override on desktop dblclick and mobile long-press', async () => {
+			findBookRootMock.mockReturnValue('Novels/Alpha');
+			const volHidden = createTestFolder('VolHidden', 'Novels/Alpha/VolHidden');
+			const volVisible = createTestFolder('VolVisible', 'Novels/Alpha/VolVisible');
+			const chHidden = createTestFile('第1章.md', 'Novels/Alpha/VolHidden/第1章.md');
+			const chActiveHidden = createTestFile('第2章.md', 'Novels/Alpha/VolVisible/第2章.md');
+			const chVisible = createTestFile('第3章.md', 'Novels/Alpha/VolVisible/第3章.md');
+
+			Object.assign(chHidden, { parent: volHidden });
+			Object.assign(volHidden, { parent: novelFolder, children: [chHidden] });
+			Object.assign(chActiveHidden, { parent: volVisible });
+			Object.assign(chVisible, { parent: volVisible });
+			Object.assign(volVisible, { parent: novelFolder, children: [chActiveHidden, chVisible] });
+			Object.assign(novelFolder, { children: [volHidden, volVisible] });
+
+			mainLeaf.view.file = chActiveHidden;
+			const navigateManuscriptChapter = vi.fn().mockResolvedValue(undefined);
+			const handleManuscriptVisibleStatusesChanged = vi.fn();
+			const openReferenceFile = vi.fn().mockResolvedValue(undefined);
+			const toggleChapterManuscriptOverride = vi.fn(async (file: TFile) => {
+				if (file.path === chHidden.path) {
+					return { action: 'included' as const, override: 'include' as const, visible: true };
+				}
+				return { action: 'excluded' as const, override: 'exclude' as const, visible: false };
+			});
+
+			const refLeaf = {
+				app,
+				containerEl: { classList: { add: vi.fn(), contains: (cls: string) => cls === 'wn-immersive-reference-view' } },
+				view: { getViewType: () => 'markdown', file: null }
+			};
+			app.workspace.iterateAllLeaves = callback => {
+				callback(mainLeaf);
+				callback(refLeaf as unknown as MockLeaf);
+			};
+
+			Object.assign(plugin.settings, {
+				immersive: { manuscriptModeEnabled: true, manuscriptVisibleStatuses: ['draft'] }
+			});
+			Object.assign(plugin, {
+				immersiveManuscriptManager: {
+					isEligibleManuscriptChapter: () => true,
+					isChapterVisibleInManuscript: (file: TFile | null, activePath?: string | null) => {
+						if (!file) return false;
+						if (activePath && file.path === activePath) return true;
+						return file.path === chVisible.path;
+					},
+					getChapterManuscriptOverride: (file: TFile | string | null) => {
+						const path = typeof file === 'string' ? file : file?.path;
+						return path === chVisible.path ? 'include' : undefined;
+					},
+					toggleChapterManuscriptOverride
+				},
+				immersiveModeManager: {
+					isManuscriptModeActive: () => true,
+					navigateManuscriptChapter,
+					handleManuscriptVisibleStatusesChanged,
+					openReferenceFile,
+					registerImmersiveLeaf: vi.fn()
+				}
+			});
+
+			const originalCreateDiv = MockElement.prototype.createDiv;
+			const createDivSpy = vi.spyOn(MockElement.prototype, 'createDiv').mockImplementation(function (this: MockElement, opts) {
+				return Object.assign(originalCreateDiv.call(this, opts), { dataset: {} });
+			});
+			try {
+				const container = new MockElement();
+				Object.assign(view, { containerEl: container });
+				await view.refresh();
+
+				const items = container.querySelectorAll('.wn-immersive-chapter-item') as Array<MockElement & { dataset?: Record<string, string> }>;
+				// All eligible chapters remain shown in directory
+				expect(items.map(item => item.dataset?.path)).toEqual([chHidden.path, chActiveHidden.path, chVisible.path]);
+				expect(items[0].classList.contains('is-manuscript-filtered')).toBe(true);
+				expect(items[1].classList.contains('is-manuscript-filtered')).toBe(false);
+				expect(items[2].classList.contains('is-manuscript-pinned')).toBe(true);
+
+				// Single-click on dimmed chapter is ignored
+				items[0].dispatchEvent('click', { preventDefault: vi.fn() });
+				expect(navigateManuscriptChapter).not.toHaveBeenCalled();
+
+				// Right-click on dimmed chapter still opens it as reference
+				items[0].dispatchEvent('contextmenu', { preventDefault: vi.fn() });
+				expect(openReferenceFile).toHaveBeenCalledWith(chHidden, refLeaf);
+
+				// Double-click on dimmed chapter toggles persistent include override and opens it
+				items[0].dispatchEvent('dblclick', { preventDefault: vi.fn(), stopPropagation: vi.fn() });
+				await vi.waitFor(() => {
+					expect(toggleChapterManuscriptOverride).toHaveBeenCalledWith(chHidden);
+					expect(handleManuscriptVisibleStatusesChanged).toHaveBeenCalledTimes(1);
+					expect(navigateManuscriptChapter).toHaveBeenCalledWith(chHidden);
+				});
+
+				// Double-click on visible chapter toggles persistent exclude override without navigating
+				navigateManuscriptChapter.mockClear();
+				items[2].dispatchEvent('dblclick', { preventDefault: vi.fn(), stopPropagation: vi.fn() });
+				await vi.waitFor(() => {
+					expect(toggleChapterManuscriptOverride).toHaveBeenCalledWith(chVisible);
+					expect(handleManuscriptVisibleStatusesChanged).toHaveBeenCalledTimes(2);
+				});
+				expect(navigateManuscriptChapter).not.toHaveBeenCalled();
+
+				// Mobile long-press triggers override toggle without opening reference
+				vi.useFakeTimers();
+				const originalIsMobile = Platform.isMobile;
+				Platform.isMobile = true;
+				try {
+					toggleChapterManuscriptOverride.mockClear();
+					const mobileContainer = new MockElement();
+					Object.assign(mobileContainer, {
+						ownerDocument: {
+							defaultView: {
+								setTimeout: globalThis.setTimeout.bind(globalThis),
+								clearTimeout: globalThis.clearTimeout.bind(globalThis),
+								requestAnimationFrame: (cb: () => void) => cb()
+							}
+						}
+					});
+					Object.assign(view, { containerEl: mobileContainer });
+					await view.refresh();
+					const mobileItems = mobileContainer.querySelectorAll('.wn-immersive-chapter-item') as Array<MockElement & { dataset?: Record<string, string> }>;
+					mobileItems[2].dispatchEvent('pointerdown', { button: 0, clientX: 10, clientY: 10 });
+					await vi.advanceTimersByTimeAsync(520);
+					expect(toggleChapterManuscriptOverride).toHaveBeenCalledWith(chVisible);
+				} finally {
+					Platform.isMobile = originalIsMobile;
+					vi.useRealTimers();
+				}
+			} finally {
 				createDivSpy.mockRestore();
 			}
 		});

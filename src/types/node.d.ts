@@ -4,19 +4,13 @@
  */
 
 declare module 'fs' {
-    export function existsSync(path: string): boolean;
     export function writeFileSync(path: string, data: string | Uint8Array, options?: { encoding?: string; mode?: number; flag?: string } | string | null): void;
-    export function mkdirSync(path: string, options?: { recursive?: boolean; mode?: number | string }): string | undefined;
-    export function unlinkSync(path: string): void;
-    export function readFile(path: string, encoding: string, callback: (err: Error | null, data: string) => void): void;
-    export function rmdirSync(path: string, options?: { recursive?: boolean }): void;
     export function readFileSync(path: string, options?: { encoding?: string; flag?: string } | string | null): string | Uint8Array;
 }
 
 declare module 'path' {
     export function join(...paths: string[]): string;
     export function dirname(path: string): string;
-    export function extname(path: string): string;
     export function basename(path: string, ext?: string): string;
 }
 

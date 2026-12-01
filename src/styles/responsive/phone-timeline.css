@@ -39,9 +39,9 @@ body.is-phone .wn-timeline-item-row {
 
 body.is-phone .wn-timeline-item-desc-shell {
 	left: 8px;
-	width: 7.5em;
-	min-width: 7.5em;
-	max-width: 7.5em;
+	width: 10.5em;
+	min-width: 10.5em;
+	max-width: 10.5em;
 	height: 100%;
 	min-height: 100%;
 	max-height: 100%;
@@ -56,11 +56,27 @@ body.is-phone .wn-timeline-pending-card {
 
 
 body.is-phone .wn-timeline-item-desc {
-	padding: 0.375em var(--wn-timeline-item-action-space, 20px) 0.375em 0.375em;
+	padding: 0.375em var(--wn-timeline-item-action-space, 20px) 0.25em 0.375em;
 	font-size: var(--wn-phone-font-body);
 	line-height: 1.3;
-	flex-shrink: 0;
 	box-sizing: border-box;
+}
+
+body.is-phone .wn-timeline-item-desc-shell .wn-timeline-item-type-row,
+body.is-phone .wn-timeline-pending-card .wn-timeline-item-type-row {
+	padding: 2px 6px 4px 8px;
+	gap: 3px;
+}
+
+body.is-phone .wn-timeline-item-type-row button.wn-timeline-item-type-badge,
+body.is-phone .wn-timeline-item-type-row button.wn-timeline-pending-type-badge {
+	padding: 1px 6px;
+	margin: 0;
+	font-size: var(--wn-phone-font-meta);
+	line-height: 1.35;
+	flex: 0 0 auto;
+	width: auto;
+	min-width: max-content;
 }
 
 body.is-phone .wn-timeline-item-actions {
@@ -99,13 +115,13 @@ body.is-phone .wn-timeline-add-node-row::before {
 
 
 body.is-phone .wn-timeline-gap .wn-timeline-cards-container {
-	margin-left: 7.5em;
+	margin-left: 10.5em;
 	min-height: 0;
 }
 
 
 body.is-phone .wn-timeline-cards-container {
-	margin-left: 7.5em;
+	margin-left: 10.5em;
 	display: flex;
 	flex-wrap: nowrap;
 	overflow-x: auto;
@@ -287,7 +303,7 @@ body.is-phone .wn-timeline-waterfall-sidebar .wn-corkboard-grid {
 }
 
 
-body.is-phone .wn-timeline-waterfall-sidebar .wn-corkboard-grid .wn-corkboard-card {
+body.is-phone .wn-timeline-waterfall-sidebar .wn-corkboard-grid .wn-corkboard-card:not(.is-volume-collapsed) {
 	width: 100%;
 	min-width: 0;
 	max-width: 100%;

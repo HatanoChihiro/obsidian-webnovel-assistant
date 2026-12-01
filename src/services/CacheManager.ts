@@ -673,24 +673,33 @@ export class CacheManager {
 				.filter(file => this.isEligibleForTotalWordCount(file));
 
 			let filesToRefresh = workspaceFiles;
+			let hasRemovedEntries = false;
 			if (loaded) {
 				const currentPaths = new Set(workspaceFiles.map(file => file.path));
 				for (const [path, entry] of this.cache) {
-					if (!entry.isFolder && !currentPaths.has(path)) this.invalidateCache(path, vault);
+					if (!entry.isFolder && !currentPaths.has(path)) {
+						this.invalidateCache(path, vault);
+						hasRemovedEntries = true;
+					}
 				}
 				filesToRefresh = workspaceFiles.filter(file => !this.isFileCacheCurrent(file));
 			}
 
-			const notice = loaded ? undefined : showPluginNotice(t("notice.building-explorer-cache"), 0);
-			try {
-				await this.processFileReadBatch(filesToRefresh, vault, content => this.plugin.calculateAccurateWords(content), epoch);
-			} finally {
-				notice?.hide();
+			const hasChanges = !loaded || hasRemovedEntries || filesToRefresh.length > 0;
+			if (filesToRefresh.length > 0) {
+				const notice = loaded ? undefined : showPluginNotice(t("notice.building-explorer-cache"), 0);
+				try {
+					await this.processFileReadBatch(filesToRefresh, vault, content => this.plugin.calculateAccurateWords(content), epoch);
+				} finally {
+					notice?.hide();
+				}
 			}
 			if (!this.isBuildCurrent(epoch)) return;
-			if (loaded) this.rebuildFolderEntries();
-			await this.saveCache();
-			if (!this.isBuildCurrent(epoch)) return;
+			if (hasChanges) {
+				if (loaded) this.rebuildFolderEntries();
+				await this.saveCache();
+				if (!this.isBuildCurrent(epoch)) return;
+			}
 
 			if (isMobile()) {
 				const timer = window.setTimeout(() => {

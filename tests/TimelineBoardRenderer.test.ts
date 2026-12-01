@@ -1,11 +1,11 @@
 import { configurePluginNotices } from '../src/services/PluginNoticeService';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TimelineBoardRenderer, type TimelineBoardOptions, type TimelineBoardPlugin } from '../src/ui/components/TimelineBoardRenderer';
 import { TimelineManager, type TimelineEntry } from '../src/services/TimelineManager';
 import { TimelineEditModal } from '../src/ui/TimelineEditModal';
 import { CorkboardGridRenderer } from '../src/ui/components/CorkboardGridRenderer';
 import { ChapterSorter } from '../src/services/ChapterSorter';
-import { setIcon, setTooltip, Notice, type App, type Component, type TFile } from 'obsidian';
+import { Component, setIcon, setTooltip, Notice, type App, type TFile } from 'obsidian';
 
 const { MockFile } = vi.hoisted(() => {
 	class HoistedMockFile {
@@ -412,9 +412,16 @@ vi.mock('obsidian', () => ({
 		}
 	},
 	Component: class {
+		private cleanups: Array<() => void> = [];
 		load = vi.fn();
-		unload = vi.fn();
-		register = vi.fn();
+		unload = vi.fn(() => {
+			while (this.cleanups.length > 0) {
+				this.cleanups.pop()?.();
+			}
+		});
+		register = vi.fn((cb: () => void) => {
+			this.cleanups.push(cb);
+		});
 		registerDomEvent = vi.fn();
 		addChild = vi.fn();
 		removeChild = vi.fn();
@@ -442,8 +449,11 @@ describe('TimelineBoardRenderer', () => {
 	let mockApp: App;
 	let mockPlugin: TimelineBoardPlugin;
 	let container: MockElement;
+	let ownerComponent: Component;
 
 	beforeEach(() => {
+		ownerComponent = new Component();
+		ownerComponent.load();
 		vi.clearAllMocks();
 		animationFrameCallbacks = [];
 		menuInstances.length = 0;
@@ -519,6 +529,10 @@ describe('TimelineBoardRenderer', () => {
 		vi.stubGlobal('MutationObserver', MockMutationObserver);
 	});
 
+	afterEach(() => {
+		ownerComponent.unload();
+	});
+
 	it('should render unscheduled sort toggle button with correct attributes and sort chapters deterministically in ascending mode', async () => {
 		const v1c1 = createMockFile('第1章.md', 'NovelA/第一卷/第1章.md');
 		const v1c2 = createMockFile('第2章.md', 'NovelA/第一卷/第2章.md');
@@ -527,6 +541,7 @@ describe('TimelineBoardRenderer', () => {
 		const toggleSpy = vi.fn();
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -597,6 +612,7 @@ describe('TimelineBoardRenderer', () => {
 		const v2c1 = createMockFile('第1章.md', 'NovelA/第二卷/第1章.md');
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -635,6 +651,7 @@ describe('TimelineBoardRenderer', () => {
 		const toggleSortSpy = vi.fn();
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -731,6 +748,7 @@ describe('TimelineBoardRenderer', () => {
 		const v1c1 = createMockFile('第1章.md', 'NovelA/第一卷/第1章.md');
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -759,6 +777,7 @@ describe('TimelineBoardRenderer', () => {
 		const v1c1 = createMockFile('第1章.md', 'NovelA/第一卷/第1章.md');
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -783,6 +802,7 @@ describe('TimelineBoardRenderer', () => {
 		container.mockIsPhone = true;
 		const toggleCollapse = vi.fn();
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -820,6 +840,7 @@ describe('TimelineBoardRenderer', () => {
 
 	it('should maintain same-node description element as sole scroll owner without creating nested textarea during event inline edit', async () => {
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -877,6 +898,7 @@ describe('TimelineBoardRenderer', () => {
 		};
 
 		await TimelineBoardRenderer.render({
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -931,6 +953,7 @@ describe('TimelineBoardRenderer', () => {
 
 	it('should preserve fixed-size overflow-y container without temporary minHeight or nested scroll owner', async () => {
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -974,6 +997,7 @@ describe('TimelineBoardRenderer', () => {
 		const multiLineDesc = '第一行事件记录\n第二行事件细节\n第三行关键转折点';
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -1038,6 +1062,7 @@ describe('TimelineBoardRenderer', () => {
 
 	it('should map scroll to maximum bottom when entering inline edit mode from display bottom', async () => {
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -1082,6 +1107,7 @@ describe('TimelineBoardRenderer', () => {
 
 	it('should preserve and clamp previous scrollTop when entering inline edit mode from middle scroll position', async () => {
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -1126,6 +1152,7 @@ describe('TimelineBoardRenderer', () => {
 
 	it('renders the important star before delete in the timeline event action rail', async () => {
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -1159,10 +1186,12 @@ describe('TimelineBoardRenderer', () => {
 		expect(descEl.hasClass('wn-card-is-important')).toBe(true);
 		expect(actionRail.parentElement).toBe(descShell);
 		expect(descEl.querySelector('.wn-timeline-item-actions')).toBeNull();
-		expect(actionRail.children).toHaveLength(2);
+		expect(actionRail.children).toHaveLength(3);
 		expect(actionRail.children[0].hasClass('wn-card-importance-btn')).toBe(true);
 		expect(actionRail.children[0].hasClass('is-important')).toBe(true);
 		expect(actionRail.children[1].hasClass('wn-timeline-item-delete-btn')).toBe(true);
+		expect(actionRail.children[2].hasClass('wn-timeline-item-type-btn')).toBe(true);
+		expect(descShell.querySelector('.wn-timeline-item-type-row')?.querySelector('.wn-timeline-item-lore-btn')).not.toBeNull();
 	});
 
 	it('should construct chapter reference index exactly once for multiple references during render', async () => {
@@ -1173,6 +1202,7 @@ describe('TimelineBoardRenderer', () => {
 		const v2c1 = createMockFile('第1章.md', 'NovelA/第二卷/第1章.md');
 
 		const options: TimelineBoardOptions = {
+			ownerComponent,
 			app: mockApp,
 			plugin: {
 				...mockPlugin,
@@ -1231,6 +1261,7 @@ describe('TimelineBoardRenderer', () => {
 		}]);
 
 		await TimelineBoardRenderer.render({
+			ownerComponent,
 			app: mockApp,
 			plugin: mockPlugin,
 			container: container as unknown as HTMLElement,
@@ -1250,7 +1281,7 @@ describe('TimelineBoardRenderer', () => {
 		expect(rows[1].getAttribute('data-item-index')).toBe('1');
 		expect(rows[0].textContent).toContain('甲事件');
 		expect(rows[1].textContent).toContain('乙事件');
-		const loreBadges = container.querySelector('.wn-timeline-node-lore-badges');
+		const loreBadges = container.querySelector('.wn-timeline-item-lore-badges');
 		expect(loreBadges).not.toBeNull();
 		expect(loreBadges?.querySelectorAll('.wn-badge-lore')).toHaveLength(1);
 	});
@@ -1263,6 +1294,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1304,6 +1336,7 @@ describe('TimelineBoardRenderer', () => {
 			const updateEntrySpy = vi.fn().mockResolvedValue('');
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1363,6 +1396,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1405,6 +1439,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1444,6 +1479,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1477,6 +1513,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1550,6 +1587,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1595,6 +1633,7 @@ describe('TimelineBoardRenderer', () => {
 			} as unknown as Map<string, import('../src/types/foreshadowing').ParsedForeshadowingEntry[]>;
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1651,6 +1690,7 @@ describe('TimelineBoardRenderer', () => {
 			const renderWithOptions = async (filter: readonly string[] = [], isDescending = false, loreFilter?: string[]) => {
 				const c = new MockElement();
 				await TimelineBoardRenderer.render({
+					ownerComponent,
 					app: mockApp,
 					plugin: {
 						...mockPlugin,
@@ -1738,6 +1778,7 @@ describe('TimelineBoardRenderer', () => {
 			(CorkboardGridRenderer.render as ReturnType<typeof vi.fn>).mockClear();
 			const c = new MockElement();
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1781,6 +1822,7 @@ describe('TimelineBoardRenderer', () => {
 			});
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1847,6 +1889,7 @@ describe('TimelineBoardRenderer', () => {
 			};
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1911,6 +1954,7 @@ describe('TimelineBoardRenderer', () => {
 			});
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -1958,6 +2002,7 @@ describe('TimelineBoardRenderer', () => {
 			const reloadBoardSpy = vi.fn();
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -2002,6 +2047,7 @@ describe('TimelineBoardRenderer', () => {
 			const reloadBoardSpy = vi.fn();
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -2055,6 +2101,7 @@ describe('TimelineBoardRenderer', () => {
 			(mockApp.vault.getAbstractFileByPath as ReturnType<typeof vi.fn>).mockReturnValue(chapterFile);
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -2123,6 +2170,7 @@ describe('TimelineBoardRenderer', () => {
 			(mockApp.vault.getAbstractFileByPath as ReturnType<typeof vi.fn>).mockReturnValue(chapterFile);
 
 			const options: TimelineBoardOptions = {
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -2253,6 +2301,7 @@ describe('TimelineBoardRenderer', () => {
 			const onSaveStateChangeSpy = vi.fn();
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: integrationApp,
 				plugin: {
 					...integrationPlugin,
@@ -2323,6 +2372,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2397,6 +2447,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2422,7 +2473,7 @@ describe('TimelineBoardRenderer', () => {
 			const timeInput = modalContent.querySelector('.wn-timeline-form-input') as unknown as MockElement;
 			expect(timeInput?.value).toBe('永和元年夏');
 
-			const typeSelect = modalContent.querySelector('.wn-timeline-node-type-select') as unknown as MockElement;
+			const typeSelect = modalContent.querySelector('.wn-timeline-event-type-select') as unknown as MockElement;
 			expect(typeSelect?.value).toBe('主线');
 
 			const eventBlocks = modalContent.querySelectorAll('.webnovel-modal-event-block');
@@ -2458,6 +2509,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2515,6 +2567,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2561,6 +2614,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2621,6 +2675,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2678,6 +2733,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2736,6 +2792,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2799,6 +2856,7 @@ describe('TimelineBoardRenderer', () => {
 			lastOpenedModal = null;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2856,6 +2914,7 @@ describe('TimelineBoardRenderer', () => {
 			const reloadBoardSpy = vi.fn();
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2924,6 +2983,7 @@ describe('TimelineBoardRenderer', () => {
 			(mockPlugin.timelineManager.deleteEntry as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce('');
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -2984,6 +3044,7 @@ describe('TimelineBoardRenderer', () => {
 			const onSaveStateChangeSpy = vi.fn();
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -3092,6 +3153,7 @@ describe('TimelineBoardRenderer', () => {
 			const onSaveStateChangeSpy = vi.fn();
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -3130,6 +3192,7 @@ describe('TimelineBoardRenderer', () => {
 			};
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: mockPlugin,
 				container: container as unknown as HTMLElement,
@@ -3167,6 +3230,7 @@ describe('TimelineBoardRenderer', () => {
 			} as unknown as TimelineBoardPlugin;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: pluginWithPending,
 				container: container as unknown as HTMLElement,
@@ -3192,24 +3256,32 @@ describe('TimelineBoardRenderer', () => {
 			expect(addPendingEventSpy).not.toHaveBeenCalled();
 			quickInput.dispatchEvent('compositionend');
 
-			// Failure preserves input and does not reload
+			// Failure preserves input and does not reload (confirm untyped in meta modal)
 			quickInput.dispatchEvent('keydown', { key: 'Enter', isComposing: false, preventDefault: vi.fn() });
+			expect(lastOpenedModal).not.toBeNull();
+			lastOpenedModal!.contentEl.querySelector('.wn-timeline-type-picker-chip.is-untyped')?.click();
+			lastOpenedModal!.contentEl.querySelector('.wn-timeline-type-picker-confirm-btn')?.click();
 			await vi.waitFor(() => expect(addPendingEventSpy).toHaveBeenCalledTimes(1));
 			expect(quickInput.value).toBe('灵感事件');
 			expect(reloadBoardSpy).not.toHaveBeenCalled();
 
-			// Retry succeeds
+			// Retry succeeds via custom type in meta modal
 			shouldFail = false;
 			quickAddButton.click();
+			const customInput = lastOpenedModal!.contentEl.querySelector('.wn-timeline-type-picker-input') as unknown as MockElement;
+			customInput.value = '支线';
+			lastOpenedModal!.contentEl.querySelector('.wn-timeline-type-picker-confirm-btn')?.click();
 			await vi.waitFor(() => expect(reloadBoardSpy).toHaveBeenCalledTimes(1));
 			expect(quickInput.value).toBe('');
-			expect(addPendingEventSpy).toHaveBeenLastCalledWith({ description: '灵感事件' }, 'FictionalBook');
+			expect(addPendingEventSpy).toHaveBeenLastCalledWith({ description: '灵感事件', type: '支线', lores: undefined }, 'FictionalBook');
 
 			quickInput.dispatchEvent('keydown', { key: 'Enter', isComposing: false, preventDefault: vi.fn() });
 			expect(addPendingEventSpy).toHaveBeenCalledTimes(2);
 			quickAddButton.click();
+			lastOpenedModal!.contentEl.querySelector('.wn-timeline-type-picker-chip.is-untyped')?.click();
+			lastOpenedModal!.contentEl.querySelector('.wn-timeline-type-picker-confirm-btn')?.click();
 			await vi.waitFor(() => expect(reloadBoardSpy).toHaveBeenCalledTimes(2));
-			expect(addPendingEventSpy).toHaveBeenLastCalledWith({ description: '' }, 'FictionalBook');
+			expect(addPendingEventSpy).toHaveBeenLastCalledWith({ description: '', type: undefined, lores: undefined }, 'FictionalBook');
 		});
 
 		it('expands inline new-node form on inter-node pending drop with filtered anchors and time-pending checkbox, and supports Esc cancel', async () => {
@@ -3223,6 +3295,7 @@ describe('TimelineBoardRenderer', () => {
 			const pendingCard = { id: 'pe_drop', description: '跨筛选拖放事件', chapter: '' };
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -3309,6 +3382,7 @@ describe('TimelineBoardRenderer', () => {
 			} as TimelineEntry;
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -3358,6 +3432,7 @@ describe('TimelineBoardRenderer', () => {
 			];
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -3487,6 +3562,7 @@ describe('TimelineBoardRenderer', () => {
 
 			// Ascending + filtered: displayEntries = [entries[0], entries[2]]
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,
@@ -3574,6 +3650,7 @@ describe('TimelineBoardRenderer', () => {
 			onSaveStateChangeSpy.mockClear();
 
 			await TimelineBoardRenderer.render({
+				ownerComponent,
 				app: mockApp,
 				plugin: {
 					...mockPlugin,

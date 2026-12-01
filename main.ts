@@ -254,23 +254,36 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 
 
 	/**
-	 * 从独立文件加载便签数据，并在桌面端显示浮动便签
+	 * 从独立文件加载便签数据，桌面端 DOM 创建延后至 onLayoutReady
 	 */
 	public async loadFloatingNotes() {
 		// 所有平台都需要先加载便签数据，移动端/平板端由侧面板使用这些数据。
-		const notes = await this.stickyNoteManager.loadNotes();
+		await this.stickyNoteManager.loadNotes();
 		if (this.isUnloading) return;
 
 		// 仅在桌面端创建浮动便签，移动端/平板端不渲染悬浮便签。
 		if (!isDesktop()) return;
 
+		if (this.isLayoutReady) {
+			this.mountFloatingNotes();
+		}
+	}
+
+	/**
+	 * 在桌面端挂载悬浮便签 DOM（由 onLayoutReady 调用，具幂等防重复挂载守卫）
+	 */
+	public mountFloatingNotes(): void {
+		if (this.isUnloading || !isDesktop()) return;
+
+		const notes = this.stickyNoteManager.getNotes();
 		// 清除可能残留的便签 DOM（如插件上次未正常卸载）
-		activeDocument.body.querySelectorAll('.wn-my-floating-sticky-note').forEach(el => el.remove());
-		this.app.workspace.containerEl?.querySelectorAll('.wn-my-floating-sticky-note').forEach(el => el.remove());
-		this.activeNotes = [];
+		if (this.activeNotes.length === 0) {
+			activeDocument.body.querySelectorAll('.wn-my-floating-sticky-note').forEach(el => el.remove());
+			this.app.workspace.containerEl?.querySelectorAll('.wn-my-floating-sticky-note').forEach(el => el.remove());
+		}
 
 		for (const noteState of notes) {
-			// 避免重复加载
+			// 避免重复挂载
 			if (this.activeNotes.some(n => n.state.id === noteState.id)) continue;
 
 			const newNote = new FloatingStickyNote(this.app, this, { state: noteState });

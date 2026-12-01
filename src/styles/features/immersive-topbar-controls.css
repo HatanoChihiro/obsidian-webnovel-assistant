@@ -29,6 +29,7 @@
 	cursor: pointer;
 }
 
+.wn-immersive-top-bar-center .wn-immersive-manuscript-settings-btn,
 .wn-immersive-top-bar-center .wn-immersive-typewriter-settings-btn {
 	background: transparent;
 	border: none;
@@ -43,10 +44,12 @@
 	line-height: 1;
 }
 
+.wn-immersive-top-bar-center .wn-immersive-manuscript-settings-btn:hover,
 .wn-immersive-top-bar-center .wn-immersive-typewriter-settings-btn:hover {
 	color: var(--text-normal);
 }
 
+.wn-immersive-top-bar-center .wn-immersive-manuscript-settings-btn.is-hidden,
 .wn-immersive-top-bar-center .wn-immersive-typewriter-settings-btn.is-hidden {
 	display: none;
 }

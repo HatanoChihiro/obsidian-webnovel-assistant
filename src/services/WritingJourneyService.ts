@@ -37,6 +37,7 @@ export class WritingJourneyService {
 
 	/** 启动/重新加载时的既有文件快照，避免 Vault 回放 create 事件时误记为新章节 */
 	private baselinePaths = new Set<string>();
+	private hasInitializedBaseline = false;
 
 	/** 元数据索引就绪状态，未就绪前仅收集/抑制事件，不向作品信息写入记录 */
 	private isReady = false;
@@ -56,16 +57,19 @@ export class WritingJourneyService {
 		this.handledCreates.clear();
 		this.handledRenames.clear();
 		this.baselinePaths.clear();
+		this.hasInitializedBaseline = false;
 		this.isReady = false;
 	}
 
 	/**
 	 * 标记元数据索引已就绪，并刷新既有文件快照（幂等操作）
 	 */
-	public markReady(): void {
+	public markReady(skipBaselineRefresh = false): void {
 		if (this.isReady) return;
 		this.isReady = true;
-		this.initializeStartupBaseline();
+		if (!skipBaselineRefresh && !this.hasInitializedBaseline) {
+			this.initializeStartupBaseline();
+		}
 	}
 
 	/**
@@ -73,9 +77,9 @@ export class WritingJourneyService {
 	 * 仅当当前 Markdown 文件快照非空且每个文件均已拥有非空元数据缓存时返回 true；
 	 * 文件列表为空或存在任意未缓存文件时返回 false，等待 public metadataCache 'resolved' 事件。
 	 */
-	public checkInitialMetadataReadiness(): boolean {
+	public checkInitialMetadataReadiness(preloadedFiles?: readonly TFile[]): boolean {
 		if (!this.app.metadataCache) return true;
-		const files = this.plugin.getVaultMarkdownFiles();
+		const files = preloadedFiles ?? this.plugin.getVaultMarkdownFiles();
 		if (files.length === 0) {
 			return false;
 		}
@@ -92,6 +96,7 @@ export class WritingJourneyService {
 	 */
 	public initializeStartupBaseline(initialPaths?: Iterable<string>): void {
 		this.baselinePaths.clear();
+		this.hasInitializedBaseline = true;
 		if (initialPaths) {
 			for (const path of initialPaths) {
 				if (path) this.baselinePaths.add(path);

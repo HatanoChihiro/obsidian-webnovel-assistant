@@ -22,6 +22,10 @@ export class ForeshadowingManager {
 		private plugin: WebNovelAssistantPlugin
 	) {}
 
+	async destroy(): Promise<void> {
+		await this.writer.flush();
+	}
+
 	/**
 	 * 获取伏笔文件路径（与来源文件同文件夹）
 	 * 获取伏笔文件路径（新建时使用当前语言的文件名）
@@ -362,7 +366,7 @@ export class ForeshadowingManager {
 				if (!isFound) return content;
 
 				let newText = matchedText;
-				const statusPattern = /(\*\*(?:状态|狀態|Status)\*\*：)(未回收|pending|Pending|Unresolved)/;
+				const statusPattern = /(\*\*(?:状态|狀態|ステータス|Status)\*\*：)(未回收|未回収|pending|Pending|Unresolved)/;
 				if (statusPattern.test(newText)) {
 					found = true;
 					newText = newText.replace(statusPattern, (match, p1) => {
@@ -392,7 +396,7 @@ export class ForeshadowingManager {
 				if (!isFound) return content;
 
 				let newText = matchedText;
-				const statusPattern = /(\*\*(?:状态|狀態|Status)\*\*：)(已废弃|已廢棄|deprecated|Deprecated|Abandoned)/;
+				const statusPattern = /(\*\*(?:状态|狀態|ステータス|Status)\*\*：)(已废弃|已廢棄|破棄済み|deprecated|Deprecated|Abandoned)/;
 				if (statusPattern.test(newText)) {
 					found = true;
 					newText = newText.replace(statusPattern, (match, p1) => {

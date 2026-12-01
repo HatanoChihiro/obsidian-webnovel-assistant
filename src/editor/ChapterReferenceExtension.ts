@@ -15,6 +15,8 @@ import { LoreHoverPopover } from '../ui/LoreHoverPopover';
 import { isMobile, isLorePopoverEnabled } from '../utils/platform';
 
 export const forceReferenceUpdate = StateEffect.define<null>();
+const debouncedReferenceUpdate = StateEffect.define<null>();
+const REFERENCE_DOC_CHANGE_DEBOUNCE_MS = 180;
 
 export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssistantPlugin): Extension {
 	const referencePlugin = ViewPlugin.fromClass(class {
@@ -39,8 +41,11 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		private refreshMicrotaskQueued = false;
 		private touch: { x: number; y: number; time: number } | null = null;
 		private suppressClickUntil = 0;
+		private debounceTimer: number | null = null;
+		private ownerWindow: Window | null;
 
 		constructor(private view: EditorView) {
+			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.unsubscribe = plugin.chapterReferenceService.onRefresh(() => {
 				if (this.destroyed) return;
 				if (this.shouldDeferRefresh()) {
@@ -50,6 +55,12 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 				view.dispatch({ effects: forceReferenceUpdate.of(null) });
 			});
 			this.render(view, true);
+		}
+		private clearDebounce(): void {
+			if (this.debounceTimer !== null) {
+				this.ownerWindow?.clearTimeout(this.debounceTimer);
+				this.debounceTimer = null;
+			}
 		}
 		private shouldDeferRefresh(): boolean {
 			return Boolean(
@@ -76,8 +87,29 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		}
 		update(update: ViewUpdate): void {
 			const force = update.transactions.some(transaction => transaction.effects.some(effect => effect.is(forceReferenceUpdate)));
+			const debounced = update.transactions.some(transaction => transaction.effects.some(effect => effect.is(debouncedReferenceUpdate)));
+			const fileChanged = this.getFile(update.view)?.path !== this.path;
 			if (force || update.docChanged) this.closePopover();
-			if (force || update.docChanged || update.viewportChanged || this.getFile(update.view)?.path !== this.path) this.render(update.view, force);
+			if (force || debounced || update.viewportChanged || fileChanged) {
+				this.clearDebounce();
+				this.render(update.view, force);
+				return;
+			}
+			if (update.docChanged) {
+				if (update.changes) {
+					this.decorations = this.decorations.map(update.changes);
+				}
+				this.clearDebounce();
+				if (this.ownerWindow) {
+					this.debounceTimer = this.ownerWindow.setTimeout(() => {
+						this.debounceTimer = null;
+						if (this.destroyed) return;
+						this.view.dispatch({ effects: debouncedReferenceUpdate.of(null) });
+					}, REFERENCE_DOC_CHANGE_DEBOUNCE_MS);
+				} else {
+					this.render(update.view, false);
+				}
+			}
 		}
 		private render(view: EditorView, force = false): void {
 			const file = this.getFile(view);
@@ -142,8 +174,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					this.clusters = matchCompiledChapterReferences(this.normalizedDoc, this.quotePlan, view.visibleRanges);
 				}
 			}
-			const ranges = this.clusters.filter(cluster => view.visibleRanges.some(range => cluster.from < range.to && cluster.to > range.from));
-			this.decorations = Decoration.set(ranges.map(cluster => {
+			this.decorations = Decoration.set(this.clusters.map(cluster => {
 				const kinds = new Set(cluster.items.map(item => item.type));
 				const kind = kinds.size > 1 ? 'merged' : cluster.items[0].type;
 				return Decoration.mark({ class: 'wn-reference-match wn-reference-' + kind,
@@ -248,7 +279,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 			const target = this.resolveTarget(event);
 			if (target && Date.now() >= this.suppressClickUntil && event.detail < 2 && target.ownerDocument.getSelection()?.isCollapsed !== false) this.open(target, true);
 		}
-		destroy(): void { this.destroyed = true; this.request++; this.touch = null; this.unsubscribe?.(); this.closePopover(); this.clearMatchCaches(); }
+		destroy(): void { this.destroyed = true; this.clearDebounce(); this.request++; this.touch = null; this.unsubscribe?.(); this.closePopover(); this.clearMatchCaches(); }
 	}, {
 		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {

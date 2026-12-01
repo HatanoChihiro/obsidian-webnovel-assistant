@@ -7,7 +7,7 @@ import { ForeshadowingInputModal, type ForeshadowingInputModalPlugin } from '../
 
 describe('QuickMergeSelectors', () => {
 		describe('TimelineFormComponent existing node selector', () => {
-		it('stores the selected type on a same-name node and leaves child events untyped', () => {
+		it('stores the selected type on child events inside a same-name node', () => {
 			const container = new MockElement('container');
 			const onSubmit = vi.fn();
 			new TimelineFormComponent({
@@ -17,16 +17,16 @@ describe('QuickMergeSelectors', () => {
 				folderPath: 'Book 1', initialEntry: { time: '同名节点', description: '子事件' },
 				typeOptions: ['主线', '支线'], existingNodes: ['同名节点'], onCancel: vi.fn(), onSubmit
 			}).render();
-			const typeSelect = container.querySelector('.wn-timeline-node-type-select');
+			const typeSelect = container.querySelector('.wn-timeline-event-type-select');
 			expect(typeSelect).not.toBeNull();
 			typeSelect!.value = '支线';
 			const save = container.querySelector('.mod-cta');
 			save?.onclick?.();
 			expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ time: '同名节点', type: '支线' }));
-			expect(onSubmit.mock.calls[0][0].items[0].type).toBeUndefined();
+			expect(onSubmit.mock.calls[0][0].items[0].type).toBe('支线');
 		});
 
-		it('labels same-name existing nodes with their types and restores the selected type', () => {
+		it('deduplicates same-name existing nodes with matching lores and allows picking per-event type', () => {
 			const container = new MockElement('container');
 			new TimelineFormComponent({
 				container: container as unknown as HTMLElement,
@@ -37,13 +37,13 @@ describe('QuickMergeSelectors', () => {
 				onCancel: vi.fn(), onSubmit: vi.fn()
 			}).render();
 			const nodeSelect = container.querySelector('.wn-timeline-node-select')!;
+			expect(nodeSelect.children).toHaveLength(2);
 			expect(nodeSelect.children[1].textContent).toBe('[主线] [未关联设定] 第一天');
-			expect(nodeSelect.children[2].textContent).toBe('[支线] [未关联设定] 第一天');
-			nodeSelect.value = nodeSelect.children[2].value;
-			nodeSelect.dispatchEvent('change');
-			expect(container.querySelector('.wn-timeline-node-type-select')?.value).toBe('支线');
+			const eventTypeSelect = container.querySelector('.wn-timeline-event-type-select')!;
+			eventTypeSelect.value = '支线';
+			expect(eventTypeSelect.value).toBe('支线');
 		});
-		it('distinguishes same-name same-type lore sets and restores all selected lore', () => {
+		it('deduplicates same-name existing nodes and submits per-event lores', () => {
 			const container = new MockElement('container');
 			const onSubmit = vi.fn();
 			new TimelineFormComponent({
@@ -51,6 +51,7 @@ describe('QuickMergeSelectors', () => {
 				app: { vault: { getAbstractFileByPath: () => null } } as unknown as App,
 				context: { settings: { timeline: { defaultTypes: ['主线'] } }, getVaultMarkdownFiles: () => [], characterManager: { getCharactersForBook: () => ['甲', '乙', '丙'] } } as unknown as TimelineFormContext,
 				folderPath: 'Book 1', typeOptions: ['主线'],
+				initialEntry: { time: '第一天', type: '主线', lores: ['甲', '乙'], description: '事件一' },
 				existingNodes: [
 					{ time: '第一天', type: '主线', lores: ['甲', '乙'] },
 					{ time: '第一天', type: '主线', lores: ['丙'] }
@@ -58,12 +59,10 @@ describe('QuickMergeSelectors', () => {
 				onCancel: vi.fn(), onSubmit
 			}).render();
 			const nodeSelect = container.querySelector('.wn-timeline-node-select')!;
-			expect(nodeSelect.children).toHaveLength(3);
-			expect(nodeSelect.children[1].textContent).toContain('[甲, 乙]');
-			expect(nodeSelect.children[2].textContent).toContain('[丙]');
-			nodeSelect.value = nodeSelect.children[1].value;
-			nodeSelect.dispatchEvent('change');
+			expect(nodeSelect.children).toHaveLength(2);
 			expect(container.querySelectorAll('.wn-timeline-lore-select').map(select => select.value)).toEqual(['甲', '乙']);
+			const eventTypeSelect = container.querySelector('.wn-timeline-event-type-select')!;
+			eventTypeSelect.value = '主线';
 			container.querySelector('.mod-cta')?.onclick?.();
 			expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ time: '第一天', type: '主线', lores: ['甲', '乙'] }));
 		});

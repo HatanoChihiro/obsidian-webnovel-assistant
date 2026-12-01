@@ -2,7 +2,7 @@
 
 Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web novel writing.
 
-> This guide covers the current 4.1.0 feature set and requires Obsidian 1.8.7 or later. Features marked “4.1.0” require that version; see [Releases](https://github.com/HatanoChihiro/obsidian-webnovel-assistant/releases) for published versions and installation files.
+> This guide covers the current 4.2.2 feature set and requires Obsidian 1.8.7 or later. See [Releases](https://github.com/HatanoChihiro/obsidian-webnovel-assistant/releases) for published versions and installation files.
 
 ## 📚 Table of Contents
 
@@ -24,7 +24,7 @@ Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web 
   - [Writing Workbench](#writing-workbench)
     - [Writing Journey](#writing-journey)
   - [Immersive Writing Mode](#immersive-writing-mode)
-    - [Manuscript Mode (4.1.0, Desktop)](#manuscript-mode-410-desktop)
+    - [Manuscript Mode](#manuscript-mode)
 - [Advanced Features](#advanced-features)
   - [Creative Homepage](#creative-homepage)
   - [Smart Chapter Creation](#smart-chapter-creation)
@@ -524,11 +524,11 @@ Use the links after each panel title to jump to its detailed feature documentati
    - Badges at the bottom display **Lore** and **Foreshadowing** appearing in the current chapter; click to preview.
    - **Supports Multi-Template Selection**: Configure multiple template files in settings to select on demand when creating chapters.
 2. **Timeline Panel** (see [Timeline Management](#timeline-management)):
-   - Displays novel events in a vertical timeline flow; supports dragging chapters to timeline nodes and dragging event cards to reorder.
-   - Provides a collapsible unassociated-chapter panel and highlighted association lines. The list supports ascending/descending order while preserving the same volume order used by All Chapters and Chapter Overview.
+   - Displays novel events in a vertical timeline flow and horizontal lore trajectory; supports two-way dragging with Pending Events, multi-type grouping per node, per-event lore links, whole-node editing/deletion, and unified type colors.
+   - Provides a collapsible sidebar with Pending Events and Unassociated Chapters plus highlighted association lines. Unassociated Chapters supports ascending/descending order while preserving the same volume order used by All Chapters and Chapter Overview.
 3. **Lore Panel** (see [Lore Quick Reference](#lore-quick-reference), [Lore Graph](#lore-graph), and [Lore Overview](#lore-overview)):
    - Supports switching between **Table View**, **Card View**, and **Full Lore Graph View**.
-   - Automatically tracks appearance counts and chapters; supports double-clicking graph nodes to jump directly to the Markdown document.
+   - Automatically tracks appearance counts and chapters; Table View orders appearing chapters by actual chapter order and highlights first-appearance and most-frequent chapters with accent borders and indicators; double-clicking graph nodes jumps directly to the Markdown document.
 4. **Foreshadowing Board Panel** (see [Foreshadowing Management](#foreshadowing-management)):
    - Dedicated management view for all plot threads and foreshadowing entries.
    - Categorized into 3 collapsible sections: `Pending` (including Unresolved and Progressive Stage entries), `Resolved`, and `Deprecated`.
@@ -591,18 +591,19 @@ Use the links after each panel title to jump to its detailed feature documentati
 - **Center Offset and Unfocused Line Opacity**: Fine-tune the active line's vertical position and the dimming strength of surrounding text.
 - **Slot Layout**: In settings under Immersive Mode, assign chapter list, chapter status, foreshadowing, timeline, notes, reference, chapter overview, or lore overview panels to the four regions.
 - **Auto-Hide Properties Panel**: When enabled, the Markdown properties panel at the top is automatically hidden in immersive mode.
-- **Top Dashboard Data Toggles**: Independently show or hide total time, focus time, slack time, chapter goal, daily goal, task goal, and session net words.
+- **Top Dashboard Data Toggles**: Independently show or hide total time, focus time, slack time, chapter goal, daily goal, task goal, session net words, session speed, and current time (all nine stats); desktop also provides independent visibility toggles for typewriter and manuscript controls.
 - **Note Typography & Style**: Note font sizes and display styles are now centrally managed under **Writing Tools** settings.
 
-#### Manuscript Mode (4.1.0)
+#### Manuscript Mode
 
-1. Turn on **Enable manuscript mode** under **Settings → Immersive Mode** (off by default). Open a non-excluded Markdown chapter that matches a chapter naming rule or lies in a strict-mode exception directory, then enter Immersive Mode. Manuscript mode always requires chapter eligibility; disabling strict chapter mode does not make it include all ordinary documents.
+1. Turn on **Enable manuscript mode** under **Settings → Immersive Mode** (off by default), or toggle it directly from the desktop immersive top bar or mobile quick settings. Open a non-excluded Markdown chapter that matches a chapter naming rule or lies in a strict-mode exception directory, then enter Immersive Mode. Manuscript mode always requires chapter eligibility; disabling strict chapter mode does not make it include all ordinary documents.
 2. Chapters appear in the work's chapter order in one continuous view. The active chapter uses Obsidian's native editor; other chapters load previews as needed. Scrolling or dragging the scrollbar lets you read other chapters without automatically changing the editing target.
-3. Click a chapter title to edit from its start, or click a passage to continue at that position. You can also switch from the chapter list or run **Go to Previous Chapter** and **Go to Next Chapter (Create if Missing)**. The current chapter is saved before switching. A failed save cancels the switch and preserves edits.
-4. Cursor and reading positions are remembered per work and restored when returning. This view keeps chapter files separate. Read Novel Info, timelines, lore, and other supporting documents in the reference pane; opening a non-chapter in the main editor returns to an eligible chapter.
-5. Disable **Enable Manuscript Mode** to return to single-chapter immersive editing. On phones and tablets, you can toggle manuscript mode from the top bar’s quick settings.
+3. **Chapter status filtering & per-chapter overrides**: When manuscript mode is enabled, choose which chapter statuses appear in the manuscript flow from plugin settings or the immersive quick settings panel (the desktop top-bar manuscript gear or mobile quick settings). At least one status must remain selected, and the active chapter is always shown. Unchecked or excluded inactive chapters remain visible but dimmed and non-clickable in the immersive chapter list; desktop users can still right-click them to open as reference, and double-click on desktop (or long-press on mobile) to persistently include or exclude individual chapters regardless of status filters (repeat to reset).
+4. Click a chapter title to edit from its start, or click a passage to continue at that position. You can also switch from the chapter list or run **Go to Previous Chapter** and **Go to Next Chapter (Create if Missing)**. The current chapter is saved before switching. A failed save cancels the switch and preserves edits.
+5. Cursor and reading positions are remembered per work and restored when returning. This view keeps chapter files separate. Read Novel Info, timelines, lore, and other supporting documents in the reference pane; opening a non-chapter in the main editor returns to an eligible chapter.
+6. Disable **Enable Manuscript Mode** to return to single-chapter immersive editing.
 
-#### Chapter Status Auxiliary Panel (4.1.0, Desktop)
+#### Chapter Status Auxiliary Panel (Desktop)
 
 Add **Chapter Status** to any of the four regions in the immersive layout editor. It follows the main editing chapter and shows status, synopsis, foreshadowing, timeline, and lore; click the status badge to change the chapter status. Focusing a reference document or another auxiliary panel does not change the chapter it follows.
 
@@ -623,7 +624,7 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 #### Overview
 - **Full-Width Dashboard**: 2-row x 2-column grid layout that breaks through Obsidian's content width limit, filling the entire editor viewport
 - **Dynamic Greeting**: Automatically changes based on time of day (Good morning, Good afternoon, It's late, etc.), displaying total word count (actual workspace count) and today's new words
-- **Work Overview**: At a glance view of In Progress (with time-limited task progress), In Draft, On Hold, and Completed works
+- **Work Overview**: At a glance view of In Progress (with time-limited task progress), In Draft, On Hold, and Completed works; drafting, paused, and completed works without a series display an **Unassigned** badge
 - **Data Panel**: Right column displays efficiency overview, 365-day heatmap, and 30-day trend
 - **Narrow Screen Adaptation**: Automatically switches to single-column layout when editor width is < 1200px
 - **Quick Create**: The "+ Create New Work" button on the right side of the greeting area opens a dialog to fill in metadata and automatically creates a folder and work info file
@@ -817,7 +818,7 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 
 #### Related Settings
 - **Foreshadowing File Name**: Default `Foreshadowing`, customizable
-- **Enable Foreshadowing Hover Cards**: Off by default; displays background highlights and cards for linked original text. Disabling hides both. Enabled lore cards take priority where annotations overlap.
+- **Enable Foreshadowing Hover Cards**: Off by default; displays background highlights and cards for linked original text (including quick star/unstar toggling). Disabling hides both. Enabled lore cards take priority where annotations overlap.
 - **Default Tags**: Preset common tags (default: Character, Plot, Worldbuilding, Item, Clue)
 
 ---
@@ -825,9 +826,11 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 ### Timeline Management
 
 #### Overview
-- **Timeline Records**: Records the story's chronological progression
-- **Type Categories**: Main plot, side plot, flashback, etc.
-- **Chapter Association**: Records which chapter an event occurs in
+- **Timeline Records**: Records the story's chronological progression, supporting multiple event types grouped inside a single time node
+- **Type Categories & Unified Colors**: Main plot, side plot, flashback, foreshadowing, hidden plot, and custom types share a unified accent color palette across the waterfall board, Pending Events, horizontal trajectory, and sidebar
+- **Pending Events & Time TBD Nodes**: Keep unscheduled plot points in Pending Events (with blank cards and stars), drag events in either direction between Pending Events and the timeline, or create **Time TBD** nodes and fill in their times later
+- **Chapter Association**: Records which chapter an event occurs in, isolating duplicate chapter names across volumes
+- **Per-Event Lore Associations**: Link multiple characters, locations, or other lore entries independently to each event (with legacy node-level compatibility)
 - **Quick Add**: Add events quickly from selected text
 
 #### How to Use
@@ -836,28 +839,25 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 **Method 1: From Selected Text**
 1. Select text describing an event
 2. Right-click → `Add to Timeline`
-3. Enter the time and type. Use **Link Chapter** to associate chapters with an event and **Link Lore Entry** to associate lore with the time node.
+3. Enter the time and type, or pick an existing time node to append. Use **Link Chapter** to associate chapters with an event and **Link Lore Entry** to link lore to the event.
 4. Use the minus buttons to remove links, then click Save.
 
-**Method 2: In the Timeline Panel**
-1. Open the Timeline panel
-2. Click **Add Event**
-3. Fill in the information
-4. Click save
+**Method 2: In the Timeline Panel or Pending Events**
+1. Open the Timeline panel and click **Add Event**, or add an event / blank card in the Workbench timeline's **Pending Events** panel.
+2. The Pending Events modal lets you choose or create an event type and select multiple lore entries via a searchable picker in one step.
+3. Save to add the card; drag cards from Pending Events onto timeline nodes, or drag timeline events back into Pending Events.
 
-##### Viewing the Timeline
-1. Click the left Ribbon icon (clock icon)
-2. Or command palette → `Toggle Timeline Panel`
-3. The panel displays all events
-4. In both the sidebar and Workbench, select multiple **types** and **linked lore entries**. Each row matches any selected option, and the two rows apply together. Click an option again to deselect it; **All Types** or **All Lore** clears only its own row. Sidebar and Workbench selections are independent and clear when switching works. Switching between Waterfall and Trajectory keeps the Workbench selections.
-5. Click an event card title to open the timeline file and precisely locate and highlight that entry. The Writing Workbench timeline board supports the same navigation.
-6. The Workbench Timeline Board's **Unassociated Chapters** area supports ascending/descending order and preserves the same volume order used by All Chapters and Chapter Overview.
-
-Use a vertical time node's edit button to update the node and its events together in a dialog, then confirm to save.
+##### Viewing and Managing the Timeline
+1. Click the left Ribbon icon (clock icon) or run **Toggle Timeline Panel**; switch to the **Timeline** tab in the Workbench for full board management.
+2. In both the sidebar and Workbench, select multiple **types** and **linked lore entries**. Each row matches any selected option, and the two rows apply together. Click an option again to deselect it; **All Types** or **All Lore** clears only its own row. Sidebar and Workbench selections are independent and clear when switching works. Switching between Waterfall and Trajectory keeps the Workbench selections.
+3. Click an event card title to open the timeline file and precisely locate and highlight that entry. The Writing Workbench timeline board supports the same navigation.
+4. The Workbench timeline sidebar contains **Pending Events** and **Unassociated Chapters** (scrolling independently), and can be collapsed on phones and tablets to give the main timeline more room. **Unassociated Chapters** supports ascending/descending order and preserves the same volume order used by All Chapters and Chapter Overview.
+5. Each waterfall event card displays its type badge, linked lore badges, and a persistent lore edit button at the bottom: click the type badge to switch types quickly, and hover or click a lore badge to preview the entry.
+6. Node-level actions: press and hold a node's dot to drag the entire node and its events together; click the edit button on a vertical node to update the node and its events in one dialog; delete an entire node while keeping its linked chapter files intact.
 
 ##### Horizontal Lore Trajectory
 
-Select **Trajectory** in the Workbench timeline to view events across time nodes and lore lanes. Click a description to edit, press Enter for a new line, and click outside to save while keeping the canvas position and zoom. Copies of the same event across lore lanes update together.
+Select **Trajectory** in the Workbench timeline to view events across time nodes and per-event lore lanes. Click a description to edit, press Enter for a new line, and click outside to save while keeping the canvas position and zoom. Copies of the same event across lore lanes update together. Event cards linked to chapters include an inline chapter summary toggle so you can expand the chapter synopsis on demand.
 
 - **Navigation**: On desktop, drag blank space to pan, use the wheel to zoom, and double-click blank space to restore 100%. On phones and tablets, drag non-editing areas with one finger to pan and pinch with two fingers to zoom. Tap a description to edit or a chapter name to open it.
 - **Fullscreen (phones and tablets only)**: Use the expand button at the top right of the trajectory to view and edit across the application window. Portrait devices show a landscape layout. Use the exit button or Escape to return while keeping the viewport.
@@ -869,23 +869,29 @@ Select **Trajectory** in the Workbench timeline to view events across time nodes
 ```markdown
 ## Day 1
 
-- The protagonist leaves home and embarks on an adventure [[Chapter 1]]
-
 **Type**：Main
+
+- The protagonist leaves home and embarks on an adventure [[Chapter 1]] <!-- wn-lore: Protagonist -->
+
+**Type**：Subplot
+
+- The tavern keeper receives a sealed letter [[Chapter 1]] <!-- wn-lore: Tavern Keeper -->
 
 ---
 
 ## Day 3
 
-- The protagonist meets a mysterious old man at the tavern [[Chapter 5]]
+**Type**：Main
 
-**Type**：Subplot
+- The protagonist meets a mysterious old man at the tavern [[Chapter 5]] <!-- wn-lore: Protagonist, Mysterious Old Man -->
 ```
+
+> A single time node can contain multiple `**Type**` groups for different event types. `<!-- wn-lore: ... -->` comments are managed by the plugin to store per-event lore associations without altering node headings or being treated as chapter links. Legacy block-level `<!-- wn-lore: ... -->` comments remain supported as a fallback.
 
 #### Related Settings
 - **Timeline File Name**: Default `Timeline`, customizable
 - **Common Types**: The default choices are Main, Subplot, Flashback, Foreshadowing, and Hidden. Separate types with commas or spaces and use one word per type.
-- **Enable Timeline Hover Cards**: Off by default; enables background highlights and cards for linked original text. Disabling hides both.
+- **Enable Timeline Hover Cards**: Off by default; enables background highlights and cards for linked original text (including quick star/unstar toggling). Disabling hides both.
 
 ---
 
@@ -1198,7 +1204,7 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 
 Select **Replay Mode** to browse loaded versions in save-time order. Play/pause, previous/next version, seeking, and **1x / 3x / 5x** speed are supported, with changes brought into view. Replay shows differences between retained versions, not individual keystrokes or a complete writing history.
 
-#### Exporting and Restoring (4.1.0)
+#### Exporting and Restoring
 
 - Pause and wait for the selected version to finish loading before using **Export This Version** or **Restore This Version**.
 - **Export** creates a separate Markdown file in the target chapter's directory, named with a timestamp and full chapter name. Existing filenames are avoided. It includes the complete snapshot and YAML without changing the current chapter.
@@ -1393,9 +1399,9 @@ This list matches the commands currently registered by the plugin. Commands mark
 - **Open Creative Homepage**
 - **Workbench: Clear Search Filter**
 
-##### Typewriter, Immersive Mode, and Typography (Immersive Mode is desktop only)
+##### Typewriter, Immersive Mode, and Typography
 - **Toggle Full-Screen Immersive Writing Mode**
-- **Immersive mode: Toggle auxiliary regions**
+- **Immersive mode: Toggle auxiliary regions** (desktop only)
 - **Toggle Ordinary Editor Typewriter Scrolling**
 - **Quick Typography Adjustment**
 - **Quickly Adjust Body Font Size: Increase**
@@ -1460,18 +1466,18 @@ The plugin provides full feature integration across **Desktop** and **Mobile (Ph
 - **Continuous Manuscript and Auxiliary Panels**: Use manuscript and chapter status panels in Immersive Mode; snapshots, Writing Journey, and the Sticky Note List are also accessible outside it.
 
 ### Mobile (Phone & Tablet)
-- **Unified Functionality**: Phones and tablets share full mobile capabilities, including the full workbench suite, mobile floating stats widget (with focus timer and edge docking/collapse), quick lookup cards, and one-click full document copy command.
+- **Unified Functionality**: Phones and tablets share full mobile capabilities, including the full workbench suite, streamlined immersive & manuscript writing mode (with system status-bar hiding, left cutout clearance, and chapter status filtering), the mobile floating stats widget (with 9 configurable stats, focus timer, and edge docking/collapse), quick lookup cards, and the one-click full document copy command.
 - **Responsive Layout Adaptation**:
-  - **Phone**: Compact layouts, touch browsing, wrapping controls, and fullscreen lore trajectories.
+  - **Phone**: Compact layouts, touch browsing, wrapping controls, collapsible timeline sidebar, and fullscreen lore trajectories.
   - **Tablet**: Wider layouts with additional grid columns and sidebar space.
-- **Platform Limitations**: Immersive Writing Mode, OBS Streaming Overlay (requires local HTTP server), and multi-window desktop floating notes are desktop-exclusive.
+- **Platform Limitations**: Desktop four-region immersive auxiliary layouts and reference panes, OBS Streaming Overlay (requires local HTTP server), and multi-window desktop floating notes are desktop-exclusive.
 
 ---
 
 ## FAQ
 
 ### Q: How do I exit Immersive Writing Mode?
-A: Immersive Writing Mode is desktop-only. Move the pointer to the extreme top-right corner to reveal the semi-hidden **Exit Immersive Mode** button, then click it. You can also open the Command Palette and run **Toggle Full-Screen Immersive Writing Mode** again. Assigning this command under **Settings → Hotkeys** in advance is recommended. The plugin locks `Esc` so the system does not leave fullscreen without fully restoring the immersive layout, so `Esc` is not the normal exit method.
+A: On **desktop**, move the pointer to the extreme top-right corner to reveal the semi-hidden **Exit Immersive Mode** button, then click it. You can also open the Command Palette and run **Toggle Full-Screen Immersive Writing Mode** again (assigning a hotkey under **Settings → Hotkeys** is recommended). The plugin locks `Esc` so the system does not leave fullscreen without fully restoring the immersive layout, so `Esc` is not the normal exit method. On **phones and tablets**, tap the exit button on the right side of the top bar to exit and restore the system status bar.
 
 ### Q: Why does first-line indentation seem to stop working when a paragraph starts with spaces?
 A: In Editing Mode, existing leading spaces or tabs may trigger Obsidian's wrapped-line alignment and interact with the plugin's first-line indent. This can shift the whole paragraph to the right or make the first-line indent less noticeable.
@@ -1557,10 +1563,10 @@ A:
 
 ### Q: What is the difference between Mobile and Desktop features?
 A:
-- **Unified Core Features**: Mobile devices (both phones and tablets) support the Creative Homepage, Writing Workbench (Chapters, Timeline, Lore, Task boards), focus timing, and foreshadowing tracking.
-- **Mobile Helpers**: The floating statistics/timer widget supports edge docking and collapse. **Copy Document Pure Text** is available on all platforms and is especially useful for long documents on mobile.
+- **Unified Core Features**: Mobile devices (both phones and tablets) support the Creative Homepage, Writing Workbench (Chapters, Timeline, Lore, Task, and Writing Journey boards), streamlined immersive & manuscript writing mode, focus timing, and foreshadowing tracking.
+- **Mobile Helpers**: The floating statistics/timer widget supports 9 configurable stats, edge docking, and collapse. **Copy Document Pure Text** is available on all platforms and is especially useful for long documents on mobile.
 - **Device-Specific UI**: Phone and tablet views automatically adapt layout and touch gestures to fit screen sizes.
-- **Desktop-Only Features**: Immersive Writing Mode (full-screen typewriter focus mode), OBS Streaming Overlay (HTTP server), and multi-window floating notes remain desktop-exclusive due to mobile touch interaction and OS sandbox restrictions.
+- **Desktop-Only Features**: Desktop four-region immersive auxiliary layouts and reference panes, OBS Streaming Overlay (HTTP server), and multi-window floating notes remain desktop-exclusive due to mobile touch interaction and OS sandbox restrictions.
 
 ### Q: Will reinstalling or deleting the plugin lose my writing history and sticky note data?
 A:
@@ -1627,8 +1633,8 @@ A:
 
 ## Related Documentation
 
-- [OBS Overlay CSS Guide](OBS_OVERLAY_CSS_GUIDE.md)
-- [README](../README.md)
+- [OBS Overlay CSS Guide](OBS_OVERLAY_CSS_GUIDE_EN.md)
+- [README](../README.md#english)
 
 ---
 

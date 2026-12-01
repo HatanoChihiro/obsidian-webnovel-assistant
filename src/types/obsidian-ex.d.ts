@@ -30,6 +30,7 @@ declare module 'obsidian' {
         on(name: 'webnovel:file-word-count-updated', callback: (file: TFile, count: number) => void): EventRef;
         on(name: 'webnovel:tasks-changed', callback: (folderPath?: string) => void): EventRef;
         on(name: 'webnovel:immersive-reference-ready', callback: () => void): EventRef;
+        on(name: 'webnovel:manuscript-filter-changed', callback: () => void): EventRef;
         on(name: 'webnovel-workbench-book-changed', callback: (bookPath: string) => void): EventRef;
         on(name: 'webnovel-workbench-boards-changed', callback: () => void): EventRef;
         on(name: 'webnovel-workbench-lore-updated', callback: () => void): EventRef;
@@ -44,6 +45,7 @@ declare module 'obsidian' {
         trigger(name: 'webnovel:file-word-count-updated', file: TFile, count: number): void;
         trigger(name: 'webnovel:tasks-changed', folderPath?: string): void;
         trigger(name: 'webnovel:immersive-reference-ready'): void;
+        trigger(name: 'webnovel:manuscript-filter-changed'): void;
         trigger(name: 'webnovel-workbench-book-changed', bookPath: string): void;
         trigger(name: 'webnovel-workbench-boards-changed'): void;
         trigger(name: 'webnovel-workbench-lore-updated'): void;

@@ -6,9 +6,9 @@ import zhCNJson from './zh-CN.json';
  * 提供翻译函数 t() 和语言切换能力
  */
 
-export type Locale = 'zh-CN' | 'en' | 'zh-TW';
+export type Locale = 'zh-CN' | 'en' | 'zh-TW' | 'ja';
 
-const SUPPORTED_LOCALES: readonly Locale[] = ['zh-CN', 'en', 'zh-TW'];
+const SUPPORTED_LOCALES: readonly Locale[] = ['zh-CN', 'en', 'zh-TW', 'ja'];
 
 /** 类型守卫：校验 string 是否为合法 Locale */
 function isLocale(value: string): value is Locale {
@@ -69,9 +69,11 @@ async function loadTranslations(locale: Locale): Promise<Record<string, string>>
 				return (await import('./en.json')).default;
 			case 'zh-TW':
 				return (await import('./zh-TW.json')).default;
+			case 'ja':
+				return (await import('./ja.json')).default;
 			case 'zh-CN':
 			default:
-				return (await import('./zh-CN.json')).default;
+				return zhCNJson;
 		}
 	} catch (err) {
 		Logger.error(`[i18n] Failed to load translations for ${locale}:`, err);
@@ -87,6 +89,7 @@ function toSupportedLocale(lang: string | null | undefined): Locale | null {
 	const lower = lang.toLowerCase();
 	if (lower.startsWith('zh-tw') || lower.startsWith('zh-hant')) return 'zh-TW';
 	if (lower.startsWith('zh')) return 'zh-CN';
+	if (lower.startsWith('ja')) return 'ja';
 	if (lower.startsWith('en')) return 'en';
 	return null;
 }

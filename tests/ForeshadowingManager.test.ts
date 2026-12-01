@@ -643,5 +643,27 @@ describe('ForeshadowingManager', () => {
             expect(entries[0].recoveryLogs![0].quote).toBe('树根下挖出半截青铜钥匙');
             expect(entries[0].recoveryLogs![1].quote).toBeUndefined();
         });
+
+        it('awaits pending writer operations on destroy()', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const targetFile = Object.assign(new TFile(), { name: '伏笔.md', path: 'Book 1/伏笔.md', basename: '伏笔', extension: 'md' });
+            let releaseWrite!: () => void;
+            let writeFinished = false;
+            mockApp.vault.process.mockImplementationOnce(async () => {
+                await new Promise<void>(resolve => { releaseWrite = resolve; });
+                writeFinished = true;
+            });
+
+            const pendingToggle = manager.toggleImportance(targetFile, 'desc');
+            const destroyPromise = manager.destroy();
+
+            await Promise.resolve();
+            expect(writeFinished).toBe(false);
+
+            releaseWrite();
+            await destroyPromise;
+            await pendingToggle;
+            expect(writeFinished).toBe(true);
+        });
     });
 });

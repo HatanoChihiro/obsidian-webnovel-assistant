@@ -1,6 +1,5 @@
 .wn-stats-heat-inputs-wrapper,
-.wn-stats-heat-date-field,
-.wn-stats-heat-actions-wrapper {
+.wn-stats-heat-date-field {
 	display: flex;
 	align-items: center;
 	gap: 8px;
