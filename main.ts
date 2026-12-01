@@ -48,7 +48,7 @@ import type { ViewManager } from './src/core/ViewManager';
 import type { MenuManager } from './src/core/MenuManager';
 import { selectionCountTooltipExtension } from './src/editor/SelectionCountTooltip';
 import type { Extension } from '@codemirror/state';
-import { createWordCountGutter, forceWordCountGutterUpdate } from './src/editor/WordCountGutter';
+import { createWordCountGutter, createWordCountInlineReminder, forceWordCountGutterUpdate } from './src/editor/WordCountGutter';
 import type { WorkerManager } from './src/services/WorkerManager';
 import type { MarkdownPostProcessor } from './src/services/MarkdownPostProcessor';
 import type { FileEventManager } from './src/services/FileEventManager';
@@ -380,15 +380,19 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 	}
 
 	public registerWordCountGutter(): void {
-		if (isDesktop() && this.settings.enableWordCountGutter) {
-			this.wordCountExtensionHolder.push(createWordCountGutter(this));
+		if (this.settings.enableWordCountGutter) {
+			this.wordCountExtensionHolder.push(
+				isDesktop() ? createWordCountGutter(this) : createWordCountInlineReminder(this)
+			);
 		}
 		this.registerEditorExtension(this.wordCountExtensionHolder);
 
 		this.registerEvent(this.app.workspace.on('webnovel:word-count-gutter-settings-changed', () => {
 			this.wordCountExtensionHolder.length = 0;
-			if (isDesktop() && this.settings.enableWordCountGutter) {
-				this.wordCountExtensionHolder.push(createWordCountGutter(this));
+			if (this.settings.enableWordCountGutter) {
+				this.wordCountExtensionHolder.push(
+					isDesktop() ? createWordCountGutter(this) : createWordCountInlineReminder(this)
+				);
 			}
 			this.app.workspace.updateOptions();
 

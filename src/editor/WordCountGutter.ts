@@ -1,7 +1,7 @@
-import type { Extension, RangeSet, EditorState } from '@codemirror/state';
+import type { Extension, RangeSet, EditorState, Transaction } from '@codemirror/state';
 import { StateField, RangeSetBuilder, StateEffect } from '@codemirror/state';
-import type { EditorView, ViewUpdate } from '@codemirror/view';
-import { GutterMarker, gutter, ViewPlugin } from '@codemirror/view';
+import type { DecorationSet, ViewUpdate } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, gutter, ViewPlugin } from '@codemirror/view';
 import type { TFile } from 'obsidian';
 import { editorInfoField } from 'obsidian';
 import type { AccurateCountSettings } from '../types/settings';
@@ -25,7 +25,8 @@ class WordCountMarker extends GutterMarker {
 
 	toDOM(view: EditorView) {
 		const doc = view?.dom?.ownerDocument ?? activeDocument;
-		const wrapper = doc.createDiv({ cls: 'webnovel-word-count-marker-wrapper' });
+		const wrapper = doc.createDocumentFragment().createDiv({ cls: 'webnovel-word-count-marker-wrapper' });
+		wrapper.remove();
 		wrapper.appendChild(doc.createTextNode('\u200B'));
 		wrapper.createSpan({
 			cls: 'webnovel-word-count-marker',
@@ -47,15 +48,18 @@ function getFileFromState(state: EditorState): TFile | null {
 	}
 }
 
+export interface WordCountMilestone {
+	lineFrom: number;
+	count: number;
+}
+
 export const forceWordCountGutterUpdate = StateEffect.define<null>();
 
-function computeMarkers(state: EditorState, plugin: WordCountGutterPlugin): RangeSet<WordCountMarker> {
-	const builder = new RangeSetBuilder<WordCountMarker>();
-
-	if (!plugin.settings.enableWordCountGutter) return builder.finish();
+export function computeWordCountMilestones(state: EditorState, plugin: WordCountGutterPlugin): WordCountMilestone[] {
+	if (!plugin.settings.enableWordCountGutter) return [];
 
 	const file = getFileFromState(state);
-	if (!file || !plugin.cacheManager.isEligibleForWordCount(file)) return builder.finish();
+	if (!file || !plugin.cacheManager.isEligibleForWordCount(file)) return [];
 
 	const interval = plugin.settings.wordCountInterval || 2000;
 	const doc = state.doc;
@@ -64,6 +68,7 @@ function computeMarkers(state: EditorState, plugin: WordCountGutterPlugin): Rang
 	// 使用全局精确逐行拆解算法（自动切除 Frontmatter 与代码块，消除跨行统计偏差）
 	const wordsPerLine = plugin.wordCounter.calculateWordsPerLine(docText, plugin.settings.wordCountMethod, plugin.settings.includeFootnotes);
 
+	const milestones: WordCountMilestone[] = [];
 	let currentTotal = 0;
 	let nextTarget = interval;
 
@@ -74,11 +79,51 @@ function computeMarkers(state: EditorState, plugin: WordCountGutterPlugin): Rang
 		if (currentTotal >= nextTarget && lineWords > 0) {
 			const reachedTarget = Math.floor(currentTotal / interval) * interval;
 			const line = doc.line(i);
-			builder.add(line.from, line.from, new WordCountMarker(reachedTarget));
+			milestones.push({ lineFrom: line.from, count: reachedTarget });
 			nextTarget = reachedTarget + interval;
 		}
 	}
 
+	return milestones;
+}
+
+function computeMarkers(state: EditorState, plugin: WordCountGutterPlugin): RangeSet<WordCountMarker> {
+	const builder = new RangeSetBuilder<WordCountMarker>();
+	for (const milestone of computeWordCountMilestones(state, plugin)) {
+		builder.add(milestone.lineFrom, milestone.lineFrom, new WordCountMarker(milestone.count));
+	}
+	return builder.finish();
+}
+
+function computeInlineDecorations(state: EditorState, plugin: WordCountGutterPlugin): DecorationSet {
+	const builder = new RangeSetBuilder<Decoration>();
+	for (const milestone of computeWordCountMilestones(state, plugin)) {
+		builder.add(
+			milestone.lineFrom,
+			milestone.lineFrom,
+			Decoration.line({
+				class: 'wn-word-count-inline-line',
+				attributes: {
+					'data-wn-word-count': milestone.count + t('gutter.word-count'),
+				},
+			})
+		);
+	}
+	return builder.finish();
+}
+
+function mapLineDecorations(value: DecorationSet, tr: Transaction): DecorationSet {
+	const mapped = value.map(tr.changes);
+	const builder = new RangeSetBuilder<Decoration>();
+	const doc = tr.state.doc;
+	let lastLineFrom = -1;
+	for (const cursor = mapped.iter(); cursor.value; cursor.next()) {
+		if (cursor.from > doc.length) continue;
+		const lineStart = doc.lineAt(cursor.from).from;
+		if (cursor.from !== lineStart || lineStart === lastLineFrom) continue;
+		builder.add(lineStart, lineStart, cursor.value);
+		lastLineFrom = lineStart;
+	}
 	return builder.finish();
 }
 
@@ -190,6 +235,122 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 		wordCountStateField,
 		wordCountGutter,
 		wordCountWorkspacePlugin
+	];
+}
+
+export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Extension {
+	const inlineDecorationField = StateField.define<DecorationSet>({
+		create(state) {
+			return computeInlineDecorations(state, plugin);
+		},
+		update(value, tr) {
+			let forceUpdate = false;
+			for (const e of tr.effects) {
+				if (e.is(forceWordCountGutterUpdate)) {
+					forceUpdate = true;
+				}
+			}
+			if (!forceUpdate) return tr.docChanged ? mapLineDecorations(value, tr) : value;
+			return computeInlineDecorations(tr.state, plugin);
+		},
+		provide: (field) => EditorView.decorations.from(field),
+	});
+
+	const inlineWorkspacePlugin = ViewPlugin.fromClass(class {
+		private debounceTimer: number | null = null;
+		private ownerWindow: Window | null;
+		private viewDom: HTMLElement | null;
+		private lastFilePath: string | null = null;
+		private pendingRecountAfterComposition = false;
+
+		constructor(view: EditorView) {
+			this.viewDom = view.dom ?? null;
+			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
+			this.lastFilePath = getFileFromView(view)?.path ?? null;
+			this.updateClass(view);
+		}
+
+		private clearDebounce(): void {
+			if (this.debounceTimer !== null) {
+				this.ownerWindow?.clearTimeout(this.debounceTimer);
+				this.debounceTimer = null;
+			}
+		}
+
+		public scheduleRecount(view: EditorView): void {
+			this.clearDebounce();
+			if (!this.ownerWindow) return;
+			this.debounceTimer = this.ownerWindow.setTimeout(() => {
+				this.debounceTimer = null;
+				if (view.composing) {
+					this.pendingRecountAfterComposition = true;
+					return;
+				}
+				view.dispatch({
+					effects: forceWordCountGutterUpdate.of(null)
+				});
+			}, 150);
+		}
+
+		public handleCompositionEnd(view: EditorView): void {
+			if (!this.pendingRecountAfterComposition) return;
+			this.pendingRecountAfterComposition = false;
+			this.scheduleRecount(view);
+		}
+
+		update(update: ViewUpdate) {
+			const hasForceEffect = update.transactions.some(tr =>
+				tr.effects.some(e => e.is(forceWordCountGutterUpdate))
+			);
+			const currentFilePath = getFileFromView(update.view)?.path ?? null;
+			const fileChanged = currentFilePath !== this.lastFilePath;
+			if (update.docChanged || update.viewportChanged || update.focusChanged || fileChanged || hasForceEffect) {
+				this.lastFilePath = currentFilePath;
+				this.updateClass(update.view);
+			}
+
+			if (update.docChanged) {
+				if (update.view.composing) {
+					this.pendingRecountAfterComposition = true;
+					this.clearDebounce();
+				} else {
+					this.pendingRecountAfterComposition = false;
+					this.scheduleRecount(update.view);
+				}
+			} else if (this.pendingRecountAfterComposition && !update.view.composing) {
+				this.pendingRecountAfterComposition = false;
+				this.scheduleRecount(update.view);
+			}
+		}
+
+		destroy() {
+			this.clearDebounce();
+			this.viewDom?.classList.remove('wn-word-count-inline-active');
+		}
+
+		updateClass(view: EditorView) {
+			if (!plugin.settings.enableWordCountGutter) {
+				view.dom.classList.remove('wn-word-count-inline-active');
+				return;
+			}
+			const file = getFileFromView(view);
+			if (file && plugin.cacheManager.isEligibleForWordCount(file)) {
+				view.dom.classList.add('wn-word-count-inline-active');
+			} else {
+				view.dom.classList.remove('wn-word-count-inline-active');
+			}
+		}
+	}, {
+		eventHandlers: {
+			compositionend(_event, view) {
+				this.handleCompositionEnd(view);
+			}
+		}
+	});
+
+	return [
+		inlineDecorationField,
+		inlineWorkspacePlugin
 	];
 }
 

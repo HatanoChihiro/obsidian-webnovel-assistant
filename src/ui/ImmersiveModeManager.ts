@@ -957,6 +957,7 @@ export class ImmersiveModeManager {
 					if (!mounted) {
 						throw new Error('Failed to mount manuscript controller');
 					}
+					this.refreshImmersiveChapterListViews();
 				}
 
 				if (this.plugin.settings.immersive.pomodoroEnabled) {
@@ -1055,6 +1056,7 @@ export class ImmersiveModeManager {
 				if (!mounted) {
 					throw new Error('Failed to mount manuscript controller');
 				}
+				this.refreshImmersiveChapterListViews();
 			}
 
 			if (this.plugin.settings.immersive.pomodoroEnabled) {

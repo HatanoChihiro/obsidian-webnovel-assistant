@@ -1410,6 +1410,7 @@ describe('ImmersiveManuscriptController & Lifecycle Integration', () => {
 	});
 
 	it('ImmersiveModeManager restores last valid manuscript chapter when entering from non-chapter, fails safely when none exist, blocks external non-chapter file-open while allowing references, and awaits pending teardown on destroy', async () => {
+		manuscriptManager['plugin'].settings.enableStrictChapterMode = true;
 		const ch1 = createFile('Books/StarSea/第1章.md', '第一章');
 		const ch2 = createFile('Books/StarSea/第2章.md', '第二章');
 		const outline = createFile('Books/StarSea/大纲.md', '大纲');
@@ -1443,15 +1444,30 @@ describe('ImmersiveManuscriptController & Lifecycle Integration', () => {
 			saveSettings: vi.fn().mockResolvedValue(undefined)
 		};
 
+		const chapterListRefreshStates: boolean[] = [];
+		const chapterListLeaf = {
+			view: {
+				getViewType: () => 'immersive-chapter-list-view',
+				refresh: vi.fn(() => {
+					chapterListRefreshStates.push(immManager.isManuscriptModeActive());
+				})
+			}
+		} as unknown as WorkspaceLeaf;
+
 		vi.mocked(mockApp.workspace.getActiveViewOfType).mockReturnValue(host.view);
-		vi.mocked(mockApp.workspace.getLeavesOfType).mockImplementation((type: string) => type === 'markdown' ? [host.leaf] : []);
+		vi.mocked(mockApp.workspace.getLeavesOfType).mockImplementation((type: string) => {
+			if (type === 'markdown') return [host.leaf];
+			if (type === 'immersive-chapter-list-view') return [chapterListLeaf];
+			return [];
+		});
 		vi.mocked(mockApp.workspace.iterateAllLeaves).mockImplementation((cb: (leaf: WorkspaceLeaf) => void) => cb(host.leaf));
 
 		const immManager = new ImmersiveModeManager(mockApp, immPlugin as never);
 
-		// 1. Entering from non-chapter automatically restores ch2
+		// 1. Entering from non-chapter automatically restores ch2 and refreshes chapter list after manuscript mode activates
 		await immManager.toggleImmersiveMode();
 		expect(immManager.isManuscriptModeActive()).toBe(true);
+		expect(chapterListRefreshStates).toContain(true);
 		expect(host.view.file).toBe(ch2);
 		expect(host.sourceViewEl.parentElement?.classList.contains('wn-manuscript-editor-slot')).toBe(true);
 
@@ -1527,6 +1543,7 @@ describe('ImmersiveManuscriptController & Lifecycle Integration', () => {
 	});
 
 	it('prevents reconcile exit deadlock, blocks remount after prepareShutdownCleanup, and serializes/rolls back setting toggles', async () => {
+		manuscriptManager['plugin'].settings.enableStrictChapterMode = true;
 		const ch1 = createFile('Books/StarSea/第1章.md', '第一章内容');
 		const outline = createFile('Books/StarSea/大纲.md', '大纲');
 		const host = createFakeMarkdownLeaf(outline);

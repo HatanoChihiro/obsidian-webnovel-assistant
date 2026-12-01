@@ -220,6 +220,21 @@ project.getSourceFiles().forEach(sourceFile => {
 			}
 		}
 
+		// 6d1. Check for Document.createDiv / createSpan / createEl / createSvg
+		// Node.prototype.create* appends to `this`, which throws HierarchyRequestError on Document.
+		if (
+			propAccess.getName() === 'createDiv' ||
+			propAccess.getName() === 'createSpan' ||
+			propAccess.getName() === 'createEl' ||
+			propAccess.getName() === 'createSvg'
+		) {
+			const receiverExpr = propAccess.getExpression();
+			if (isDocumentType(receiverExpr.getType())) {
+				console.error(`❌ [Error] Calling '${receiverExpr.getText()}.${propAccess.getName()}()' on a Document appends to Document and throws HierarchyRequestError. Use a DocumentFragment (e.g. doc.createDocumentFragment().createDiv(...)) or an HTMLElement container instead in ${filePath}:${propAccess.getStartLineNumber()}`);
+				hasErrors = true;
+			}
+		}
+
 		// 6d2. Check for Document.execCommand (dot access)
 		if (propAccess.getName() === 'execCommand') {
 			const receiverExpr = propAccess.getExpression();

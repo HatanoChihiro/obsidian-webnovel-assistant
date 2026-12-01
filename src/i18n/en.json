@@ -261,7 +261,7 @@
 	"setting.show-explorer-counts": "Show Word Counts in File Explorer",
 	"setting.show-explorer-counts-desc": "Display aggregated word counts in the sidebar file tree.",
 	"setting.word-count-gutter": "Real-Time Word Count Markers",
-	"setting.word-count-gutter-desc": "When enabled, cumulative word count markers are displayed in the left gutter area at the configured interval.",
+	"setting.word-count-gutter-desc": "When enabled, cumulative word count markers are displayed at the configured interval (in the left gutter on desktop, and at the end of the paragraph on phones and tablets).",
 	"setting.word-count-interval": "Word Count Marker Interval",
 	"setting.word-count-interval-desc": "Set how many words between each gutter marker.",
 	"setting.writing-goals": "Writing Goals",

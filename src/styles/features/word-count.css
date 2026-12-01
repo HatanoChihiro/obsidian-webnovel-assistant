@@ -83,6 +83,29 @@ body .markdown-source-view.mod-cm6 .cm-editor.webnovel-show-gutter .cm-scroller 
 	/* Remove margin-top, hand over completely to flex-center for auto scheduling */
 }
 
+/* Mobile / Tablet end-of-paragraph word count reminder (pure CSS ::after, zero DOM intrusion) */
+
+body .markdown-source-view.mod-cm6 .cm-editor.wn-word-count-inline-active .cm-line.wn-word-count-inline-line::after {
+	content: attr(data-wn-word-count);
+	display: inline-block;
+	margin-left: 0.9em;
+	padding: 0 5px;
+	border-radius: 999px;
+	font-size: 0.65em;
+	line-height: 1.25;
+	font-family: var(--font-interface);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	color: color-mix(in srgb, var(--interactive-accent) 82%, var(--text-muted));
+	background-color: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+	vertical-align: 0.12em;
+	white-space: nowrap;
+	pointer-events: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
 /* Heatmap color scale - Accent color gradient */
 
 /* Heat Negative */

@@ -151,7 +151,7 @@ describe('ImmersiveManuscriptManager', () => {
 		};
 	});
 
-	it('rejects ordinary non-chapter docs even when global enableStrictChapterMode is false, while accepting named chapters and strict exceptions', () => {
+	it('respects enableStrictChapterMode while always rejecting outside-workspace and functional docs', () => {
 		const manager = new ImmersiveManuscriptManager(mockApp, mockPlugin);
 
 		const chapter1 = createFile('Novels/BookAlpha/第1章 启程.md');
@@ -171,12 +171,14 @@ describe('ImmersiveManuscriptManager', () => {
 		const homepageDoc = createFile('创作主页.md');
 		const functionalInException = createFile('Novels/BookAlpha/番外/时间线.md');
 
+		// When enableStrictChapterMode is false, ordinary workspace docs are eligible
+		mockPlugin.settings.enableStrictChapterMode = false;
 		expect(manager.isEligibleManuscriptChapter(chapter1)).toBe(true);
 		expect(manager.isEligibleManuscriptChapter(chapterEn)).toBe(true);
 		expect(manager.isEligibleManuscriptChapter(exceptionExtra)).toBe(true);
+		expect(manager.isEligibleManuscriptChapter(ordinaryOutline)).toBe(true);
+		expect(manager.isEligibleManuscriptChapter(ordinaryNotes)).toBe(true);
 
-		expect(manager.isEligibleManuscriptChapter(ordinaryOutline)).toBe(false);
-		expect(manager.isEligibleManuscriptChapter(ordinaryNotes)).toBe(false);
 		expect(manager.isEligibleManuscriptChapter(outsideWs)).toBe(false);
 		expect(manager.isEligibleManuscriptChapter(loreDoc)).toBe(false);
 		expect(manager.isEligibleManuscriptChapter(timelineDoc)).toBe(false);
@@ -188,10 +190,20 @@ describe('ImmersiveManuscriptManager', () => {
 		expect(manager.isEligibleManuscriptChapter(functionalInException)).toBe(false);
 		expect(manager.isEligibleManuscriptChapter(null)).toBe(false);
 
+		// When enableStrictChapterMode is true, only chapter-named files and strict exceptions are eligible
+		mockPlugin.settings.enableStrictChapterMode = true;
+		expect(manager.isEligibleManuscriptChapter(chapter1)).toBe(true);
+		expect(manager.isEligibleManuscriptChapter(chapterEn)).toBe(true);
+		expect(manager.isEligibleManuscriptChapter(exceptionExtra)).toBe(true);
+		expect(manager.isEligibleManuscriptChapter(ordinaryOutline)).toBe(false);
+		expect(manager.isEligibleManuscriptChapter(ordinaryNotes)).toBe(false);
+		expect(manager.isEligibleManuscriptChapter(functionalInException)).toBe(false);
+
 		manager.destroy();
 	});
 
 	it('orders multi-volume chapters deterministically and preserves duplicate basenames across volumes', () => {
+		mockPlugin.settings.enableStrictChapterMode = true;
 		const manager = new ImmersiveManuscriptManager(mockApp, mockPlugin);
 
 		const v2c10 = createFile('Novels/BookAlpha/第二卷/第10章 终局.md');
@@ -225,6 +237,7 @@ describe('ImmersiveManuscriptManager', () => {
 	});
 
 	it('restores last valid manuscript position automatically when entering from a non-chapter, without scanning the vault', async () => {
+		mockPlugin.settings.enableStrictChapterMode = true;
 		const manager = new ImmersiveManuscriptManager(mockApp, mockPlugin);
 
 		const ch1 = createFile('Novels/BookAlpha/第1章.md');
@@ -319,6 +332,7 @@ describe('ImmersiveManuscriptManager', () => {
 	});
 
 	it('prefers remembered global position over another book first-chapter fallback and avoids root recursion', async () => {
+		mockPlugin.settings.enableStrictChapterMode = true;
 		const manager = new ImmersiveManuscriptManager(mockApp, mockPlugin);
 
 		const alphaC1 = createFile('Novels/BookAlpha/第1章.md');
@@ -452,8 +466,8 @@ describe('ImmersiveManuscriptManager', () => {
 		]);
 
 		// Cold fallback prefers first visible chapter (ch2) over hidden ch1
-		const outline = createFile('Novels/BookAlpha/大纲.md');
-		expect(manager.resolveEntryTarget(outline)?.file.path).toBe(ch2.path);
+		const loreDoc = createFile('Novels/BookAlpha/设定/主角.md');
+		expect(manager.resolveEntryTarget(loreDoc)?.file.path).toBe(ch2.path);
 
 		manager.destroy();
 	});

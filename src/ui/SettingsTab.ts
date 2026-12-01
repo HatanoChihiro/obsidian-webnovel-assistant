@@ -1017,34 +1017,32 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}));
 
-		if (isDesktop()) {
-			new Setting(containerEl)
-				.setName(t('setting.word-count-gutter'))
-				.setDesc(t('setting.word-count-gutter-desc'))
-				.addToggle(toggle => toggle
-					.setValue(this.plugin.settings.enableWordCountGutter)
-					.onChange(async (value) => {
-						this.plugin.settings.enableWordCountGutter = value;
-						await this.plugin.saveSettings();
-						this.app.workspace.trigger('webnovel:word-count-gutter-settings-changed');
-						this.renderSettings(); // 刷新界面以显示/隐藏间隔输入框
-					}));
+		new Setting(containerEl)
+			.setName(t('setting.word-count-gutter'))
+			.setDesc(t('setting.word-count-gutter-desc'))
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.enableWordCountGutter)
+				.onChange(async (value) => {
+					this.plugin.settings.enableWordCountGutter = value;
+					await this.plugin.saveSettings();
+					this.app.workspace.trigger('webnovel:word-count-gutter-settings-changed');
+					this.renderSettings(); // 刷新界面以显示/隐藏间隔输入框
+				}));
 
-			if (this.plugin.settings.enableWordCountGutter) {
-				new Setting(containerEl)
-					.setName(t('setting.word-count-interval'))
-					.setDesc(t('setting.word-count-interval-desc'))
-					.addText(text => text
-						.setValue((this.plugin.settings.wordCountInterval || 2000).toString())
-						.onChange(async (v) => {
-							const p = parseInt(v, 10);
-							if (!isNaN(p) && p > 0) {
-								this.plugin.settings.wordCountInterval = p;
-								await this.plugin.saveSettings();
-								this.app.workspace.trigger('webnovel:word-count-gutter-settings-changed');
-							}
-						}));
-			}
+		if (this.plugin.settings.enableWordCountGutter) {
+			new Setting(containerEl)
+				.setName(t('setting.word-count-interval'))
+				.setDesc(t('setting.word-count-interval-desc'))
+				.addText(text => text
+					.setValue((this.plugin.settings.wordCountInterval || 2000).toString())
+					.onChange(async (v) => {
+						const p = parseInt(v, 10);
+						if (!isNaN(p) && p > 0) {
+							this.plugin.settings.wordCountInterval = p;
+							await this.plugin.saveSettings();
+							this.app.workspace.trigger('webnovel:word-count-gutter-settings-changed');
+						}
+					}));
 		}
 
 		new Setting(containerEl).setName(t('setting.writing-goals')).setHeading();

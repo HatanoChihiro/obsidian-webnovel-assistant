@@ -1,3 +1,27 @@
+## 🛠 v4.2.3
+
+### 新增功能
+
+- **移动端与平板端字数实时提醒**：复用「字数实时提醒」开关与字数间隔设置，在手机和平板端以轻量化段尾徽章样式实时显示当前累计字数，不侵入编辑器正文节点，不影响输入与中文输入法体验。
+
+### Bug 修复
+
+- 修复开启「字数实时提醒」后编辑器左侧行号区域不显示累计字数标签的问题。
+- 修复未开启「严格章节模式」时，沉浸原稿模式仍只识别符合章节命名规则文件的问题。
+- 修复开启原稿模式并进入沉浸模式时，章节列表偶尔先显示作品下全部文件、切换章节后才隐藏非章节文件的问题。
+
+### English Changelog
+
+#### New Features
+
+- **Mobile & tablet real-time word count markers**: Reuses the Real-Time Word Count Markers toggle and interval setting to display lightweight, non-intrusive cumulative word count badges at the end of milestone paragraphs on phones and tablets without interfering with text editing or IME composition.
+
+#### Bug Fixes
+
+- Fixed cumulative word count markers not appearing in the editor's left gutter when Real-Time Word Count Markers is enabled.
+- Fixed immersive manuscript mode still restricting eligible files to chapter naming rules when Strict Chapter Mode is disabled.
+- Fixed the immersive chapter list occasionally showing all files in the book when entering immersive mode with manuscript mode enabled until switching chapters.
+
 ## 🛠 v4.2.2
 
 ### 新增功能

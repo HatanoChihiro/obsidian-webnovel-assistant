@@ -263,7 +263,7 @@
 	"setting.show-explorer-counts": "表示ファイル一覧文字数",
 	"setting.show-explorer-counts-desc": "サイドバーのファイル一覧に、文字数の合計を表示します。",
 	"setting.word-count-gutter": "文字数リアルタイム通知",
-	"setting.word-count-gutter-desc": "有効にすると、エディター左側の行番号欄に、設定した間隔で現在行までの累計文字数を表示します。",
+	"setting.word-count-gutter-desc": "有効にすると、設定した間隔で累計文字数をリアルタイム表示します（デスクトップでは左側の行番号欄、モバイル・タブレットでは段落末に表示）。",
 	"setting.word-count-interval": "文字数の通知間隔",
 	"setting.word-count-interval-desc": "エディター左側に文字数を表示する間隔を設定します。",
 	"setting.writing-goals": "執筆目標",

@@ -263,7 +263,7 @@
 	"setting.show-explorer-counts": "显示文件列表字数",
 	"setting.show-explorer-counts-desc": "在侧边栏文件树中显示汇总字数。",
 	"setting.word-count-gutter": "字数实时提醒",
-	"setting.word-count-gutter-desc": "开启后，将在编辑器的左侧行号区域，按照设定的字数间隔实时显示当前行的累计字数。",
+	"setting.word-count-gutter-desc": "开启后，将按照设定的字数间隔实时显示当前累计字数（桌面端显示在左侧行号区，移动端与平板显示在段尾）。",
 	"setting.word-count-interval": "字数提醒间隔",
 	"setting.word-count-interval-desc": "设置每隔多少字在左侧显示一次提示标签。",
 	"setting.writing-goals": "写作目标",

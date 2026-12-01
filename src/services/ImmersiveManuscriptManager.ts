@@ -19,6 +19,7 @@ export type ImmersiveManuscriptManagerSettings = Pick<
 	AccurateCountSettings,
 	| 'immersive'
 	| 'workspaceFolders'
+	| 'enableStrictChapterMode'
 	| 'strictChapterExceptions'
 	| 'loreFolderName'
 	| 'timeline'
@@ -323,7 +324,9 @@ export class ImmersiveManuscriptManager implements Destroyable {
 
 	/**
 	 * 校验文件是否允许作为沉浸原稿模式主编辑区章节：
-	 * 仅接受符合章节命名规则或位于显式严格例外目录的章节文档，并无条件排除功能文档与设定/词典。
+	 * 无条件排除工作区外文件、功能文档与设定/词典；
+	 * 开启严格章节模式时仅接受符合章节命名规则或位于显式严格例外目录的文档，
+	 * 未开启严格章节模式时接受工作区内的全部普通 Markdown 文档。
 	 */
 	public isEligibleManuscriptChapter(file: TFile | null): boolean {
 		if (!(file instanceof TFile) || file.extension !== 'md') return false;
@@ -332,7 +335,11 @@ export class ImmersiveManuscriptManager implements Destroyable {
 
 		if (this.isFunctionalOrExcludedFile(file)) return false;
 
-		return ChapterSorter.isChapterFile(file.name) || this.isInsideStrictException(file);
+		if (this.plugin.settings.enableStrictChapterMode) {
+			return ChapterSorter.isChapterFile(file.name) || this.isInsideStrictException(file);
+		}
+
+		return true;
 	}
 
 	private isInsideWorkspace(file: TFile): boolean {
@@ -370,7 +377,7 @@ export class ImmersiveManuscriptManager implements Destroyable {
 			settings: {
 				homepagePath: this.plugin.settings.homepagePath || '创作主页.md',
 				loreFolderName: this.plugin.settings.loreFolderName,
-				enableStrictChapterMode: true,
+				enableStrictChapterMode: Boolean(this.plugin.settings.enableStrictChapterMode),
 				customSortOrder: this.plugin.settings.customSortOrder || {}
 			},
 			getVaultMarkdownFiles: () => [],
