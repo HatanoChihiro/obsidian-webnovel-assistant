@@ -277,8 +277,11 @@ describe('Traditional Chinese locale support', () => {
 		};
 		const formatted = manager.formatEntry(entry);
 
-		expect(formatted).toContain('**類型**：主線');
+		expect(formatted).toContain('<!-- wn-type: 主線 -->');
 		expect(manager.parseEntries(formatted)[0].type).toBe('主線');
+		// Legacy Traditional Chinese section-header format remains backward-compatible
+		const legacyParsed = manager.parseEntries('## 第一天\n\n**類型**：主線\n\n- 找到線索 [[第一章]]\n\n---\n');
+		expect(legacyParsed[0].type).toBe('主線');
 	});
 
 	it('uses Chinese dictionary paths and templates in Traditional Chinese', async () => {

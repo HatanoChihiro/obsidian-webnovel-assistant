@@ -25,9 +25,14 @@ class WordCountMarker extends GutterMarker {
 
 	toDOM(view: EditorView) {
 		const doc = view?.dom?.ownerDocument ?? activeDocument;
-		const wrapper = doc.createDocumentFragment().createDiv({ cls: 'webnovel-word-count-marker-wrapper' });
-		wrapper.remove();
-		wrapper.appendChild(doc.createTextNode('\u200B'));
+		const ownerWin = doc.defaultView as (Window & { createDiv?: typeof createDiv }) | null;
+		const wrapper = typeof ownerWin?.createDiv === 'function'
+			? ownerWin.createDiv({ cls: 'webnovel-word-count-marker-wrapper' })
+			: createDiv({ cls: 'webnovel-word-count-marker-wrapper' });
+		if (wrapper.ownerDocument !== doc && typeof doc.adoptNode === 'function') {
+			doc.adoptNode(wrapper);
+		}
+		wrapper.appendText('\u200B');
 		wrapper.createSpan({
 			cls: 'webnovel-word-count-marker',
 			text: this.count + t('gutter.word-count'),
@@ -42,10 +47,63 @@ class WordCountMarker extends GutterMarker {
 
 function getFileFromState(state: EditorState): TFile | null {
 	try {
-		return state.field(editorInfoField).file || null;
+		return state.field(editorInfoField, false)?.file || null;
 	} catch {
 		return null;
 	}
+}
+
+interface WordCountTargetState {
+	filePath: string | null;
+	eligible: boolean;
+}
+
+function getWordCountTargetState(state: EditorState, plugin: WordCountGutterPlugin): WordCountTargetState {
+	if (!plugin.settings.enableWordCountGutter) {
+		return { filePath: null, eligible: false };
+	}
+	const file = getFileFromState(state);
+	if (!file) {
+		return { filePath: null, eligible: false };
+	}
+	return {
+		filePath: file.path,
+		eligible: plugin.cacheManager.isEligibleForWordCount(file),
+	};
+}
+
+function isSameWordCountTarget(a: WordCountTargetState, b: WordCountTargetState): boolean {
+	return a.filePath === b.filePath && a.eligible === b.eligible;
+}
+
+function createWordCountMetaField(plugin: WordCountGutterPlugin): StateField<WordCountTargetState> {
+	return StateField.define<WordCountTargetState>({
+		create(state) {
+			return getWordCountTargetState(state, plugin);
+		},
+		update(value, tr) {
+			const next = getWordCountTargetState(tr.state, plugin);
+			return isSameWordCountTarget(value, next) ? value : next;
+		},
+	});
+}
+
+function shouldRecomputeOnTransaction(
+	tr: Transaction,
+	metaField: StateField<WordCountTargetState>,
+	plugin: WordCountGutterPlugin
+): boolean {
+	for (const e of tr.effects) {
+		if (e.is(forceWordCountGutterUpdate)) {
+			return true;
+		}
+	}
+	if (tr.docChanged && tr.startState.doc.length === 0 && tr.state.doc.length > 0) {
+		return true;
+	}
+	const prevTarget = tr.startState.field(metaField, false);
+	const nextTarget = getWordCountTargetState(tr.state, plugin);
+	return !prevTarget || !isSameWordCountTarget(prevTarget, nextTarget);
 }
 
 export interface WordCountMilestone {
@@ -128,18 +186,16 @@ function mapLineDecorations(value: DecorationSet, tr: Transaction): DecorationSe
 }
 
 export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension {
+	const wordCountMetaField = createWordCountMetaField(plugin);
+
 	const wordCountStateField = StateField.define<RangeSet<WordCountMarker>>({
 		create(state) {
 			return computeMarkers(state, plugin);
 		},
 		update(value, tr) {
-			let forceUpdate = false;
-			for (const e of tr.effects) {
-				if (e.is(forceWordCountGutterUpdate)) {
-					forceUpdate = true;
-				}
+			if (!shouldRecomputeOnTransaction(tr, wordCountMetaField, plugin)) {
+				return tr.docChanged ? value.map(tr.changes) : value;
 			}
-			if (!forceUpdate) return tr.docChanged ? value.map(tr.changes) : value;
 			return computeMarkers(tr.state, plugin);
 		}
 	});
@@ -155,11 +211,14 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 		private debounceTimer: number | null = null;
 		private ownerWindow: Window | null;
 		private lastFilePath: string | null = null;
+		private destroyed = false;
+		private syncQueued = false;
 
 		constructor(view: EditorView) {
 			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.lastFilePath = getFileFromView(view)?.path ?? null;
 			this.updateClass(view);
+			this.syncIfStale(view);
 		}
 
 		private clearDebounce(): void {
@@ -167,6 +226,26 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 				this.ownerWindow?.clearTimeout(this.debounceTimer);
 				this.debounceTimer = null;
 			}
+		}
+
+		private syncIfStale(view: EditorView): void {
+			if (this.destroyed || this.syncQueued) return;
+			const meta = view.state.field(wordCountMetaField, false);
+			if (!meta) return;
+			const current = getWordCountTargetState(view.state, plugin);
+			if (isSameWordCountTarget(meta, current)) return;
+			this.syncQueued = true;
+			queueMicrotask(() => {
+				this.syncQueued = false;
+				if (this.destroyed) return;
+				const latestMeta = view.state.field(wordCountMetaField, false);
+				if (!latestMeta) return;
+				const latestTarget = getWordCountTargetState(view.state, plugin);
+				if (isSameWordCountTarget(latestMeta, latestTarget)) return;
+				view.dispatch({
+					effects: forceWordCountGutterUpdate.of(null)
+				});
+			});
 		}
 
 		update(update: ViewUpdate) {
@@ -179,12 +258,14 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 				this.lastFilePath = currentFilePath;
 				this.updateClass(update.view);
 			}
+			this.syncIfStale(update.view);
 
 			if (update.docChanged) {
 				this.clearDebounce();
 				if (this.ownerWindow) {
 					this.debounceTimer = this.ownerWindow.setTimeout(() => {
 						this.debounceTimer = null;
+						if (this.destroyed) return;
 						update.view.dispatch({
 							effects: forceWordCountGutterUpdate.of(null)
 						});
@@ -194,6 +275,7 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 		}
 
 		destroy() {
+			this.destroyed = true;
 			this.clearDebounce();
 		}
 
@@ -234,23 +316,22 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 	return [
 		wordCountStateField,
 		wordCountGutter,
-		wordCountWorkspacePlugin
+		wordCountWorkspacePlugin,
+		wordCountMetaField
 	];
 }
 
 export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Extension {
+	const wordCountMetaField = createWordCountMetaField(plugin);
+
 	const inlineDecorationField = StateField.define<DecorationSet>({
 		create(state) {
 			return computeInlineDecorations(state, plugin);
 		},
 		update(value, tr) {
-			let forceUpdate = false;
-			for (const e of tr.effects) {
-				if (e.is(forceWordCountGutterUpdate)) {
-					forceUpdate = true;
-				}
+			if (!shouldRecomputeOnTransaction(tr, wordCountMetaField, plugin)) {
+				return tr.docChanged ? mapLineDecorations(value, tr) : value;
 			}
-			if (!forceUpdate) return tr.docChanged ? mapLineDecorations(value, tr) : value;
 			return computeInlineDecorations(tr.state, plugin);
 		},
 		provide: (field) => EditorView.decorations.from(field),
@@ -262,12 +343,15 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 		private viewDom: HTMLElement | null;
 		private lastFilePath: string | null = null;
 		private pendingRecountAfterComposition = false;
+		private destroyed = false;
+		private syncQueued = false;
 
 		constructor(view: EditorView) {
 			this.viewDom = view.dom ?? null;
 			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.lastFilePath = getFileFromView(view)?.path ?? null;
 			this.updateClass(view);
+			this.syncIfStale(view);
 		}
 
 		private clearDebounce(): void {
@@ -277,11 +361,32 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 			}
 		}
 
+		private syncIfStale(view: EditorView): void {
+			if (this.destroyed || this.syncQueued) return;
+			const meta = view.state.field(wordCountMetaField, false);
+			if (!meta) return;
+			const current = getWordCountTargetState(view.state, plugin);
+			if (isSameWordCountTarget(meta, current)) return;
+			this.syncQueued = true;
+			queueMicrotask(() => {
+				this.syncQueued = false;
+				if (this.destroyed) return;
+				const latestMeta = view.state.field(wordCountMetaField, false);
+				if (!latestMeta) return;
+				const latestTarget = getWordCountTargetState(view.state, plugin);
+				if (isSameWordCountTarget(latestMeta, latestTarget)) return;
+				view.dispatch({
+					effects: forceWordCountGutterUpdate.of(null)
+				});
+			});
+		}
+
 		public scheduleRecount(view: EditorView): void {
 			this.clearDebounce();
 			if (!this.ownerWindow) return;
 			this.debounceTimer = this.ownerWindow.setTimeout(() => {
 				this.debounceTimer = null;
+				if (this.destroyed) return;
 				if (view.composing) {
 					this.pendingRecountAfterComposition = true;
 					return;
@@ -308,6 +413,7 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 				this.lastFilePath = currentFilePath;
 				this.updateClass(update.view);
 			}
+			this.syncIfStale(update.view);
 
 			if (update.docChanged) {
 				if (update.view.composing) {
@@ -324,6 +430,7 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 		}
 
 		destroy() {
+			this.destroyed = true;
 			this.clearDebounce();
 			this.viewDom?.classList.remove('wn-word-count-inline-active');
 		}
@@ -350,16 +457,19 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 
 	return [
 		inlineDecorationField,
-		inlineWorkspacePlugin
+		inlineWorkspacePlugin,
+		wordCountMetaField
 	];
 }
 
 function getFileFromView(view: EditorView): TFile | null {
 	try {
-		return view.state.field(editorInfoField).file || null;
+		const file = view.state.field(editorInfoField, false)?.file || null;
+		if (file) return file;
 	} catch {
-		const v = view as unknown as { file?: TFile };
-		if (v.file) return v.file;
-		return null;
+		// Fall through to legacy view.file fallback
 	}
+	const v = view as unknown as { file?: TFile };
+	if (v.file) return v.file;
+	return null;
 }

@@ -30,7 +30,8 @@
 .wn-trajectory-lane-header,
 .wn-trajectory-cell,
 .wn-trajectory-divider,
-.wn-trajectory-lane-bg {
+.wn-trajectory-lane-bg,
+.wn-trajectory-span-bar {
 	grid-row: var(--traj-row);
 	grid-column: var(--traj-col);
 }
@@ -171,6 +172,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	border-bottom: none;
 }
 
 .wn-trajectory-event {
@@ -517,4 +519,115 @@ body:not(.is-phone):not(.is-tablet) .wn-trajectory-expand-btn {
 .wn-trajectory-fullscreen-shell.is-rotated-90 > .wn-trajectory-exit-btn {
 	top: max(12px, env(safe-area-inset-right, 12px));
 	right: max(12px, env(safe-area-inset-bottom, 12px));
+}
+
+
+/* Major event span track (topmost row) & spanning lane cards */
+.wn-trajectory-lane-header.is-span {
+	flex-direction: column;
+	justify-content: center;
+	gap: 4px;
+	background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-secondary));
+	color: var(--text-normal);
+	font-size: 0.85em;
+	text-align: center;
+}
+
+.wn-trajectory-lane-bg.is-span {
+	min-height: 40px;
+	background: color-mix(in srgb, var(--interactive-accent) 3%, var(--background-primary));
+}
+
+.wn-trajectory-divider.is-span-divider {
+	height: 2px;
+	background: var(--background-modifier-border);
+}
+
+.wn-trajectory-span-bar {
+	--wn-trajectory-span-accent: var(--wn-trajectory-type-color, var(--text-muted));
+	position: relative;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 6px 8px;
+	padding: 5px 10px;
+	border: 1px solid color-mix(in srgb, var(--wn-trajectory-span-accent) 45%, var(--background-modifier-border));
+	border-left: 4px solid var(--wn-trajectory-span-accent);
+	border-radius: var(--radius-s);
+	background: color-mix(in srgb, var(--wn-trajectory-span-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+	line-height: 1.3;
+	min-width: 0;
+	box-sizing: border-box;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.wn-trajectory-span-bar[role='button'] {
+	cursor: pointer;
+}
+
+.wn-trajectory-span-bar[role='button']:hover {
+	background: color-mix(in srgb, var(--wn-trajectory-span-accent) 22%, var(--background-primary));
+	border-color: var(--wn-trajectory-span-accent);
+}
+
+.wn-trajectory-span-bar.is-clipped-start {
+	border-left-style: dashed;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+.wn-trajectory-span-bar.is-clipped-end {
+	border-right-style: dashed;
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+.wn-trajectory-span-title {
+	font-weight: 600;
+	flex-shrink: 0;
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-trajectory-span-desc {
+	min-width: 0;
+	flex: 1 1 auto;
+	color: var(--text-muted);
+	font-size: 0.9em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-trajectory-span-range {
+	margin-left: auto;
+	flex-shrink: 0;
+	color: var(--text-muted);
+	font-size: 0.85em;
+	white-space: nowrap;
+}
+
+.wn-trajectory-cell.is-spanning {
+	padding: 12px 8px 4px;
+	min-height: 44px;
+}
+
+.wn-trajectory-event.is-spanning {
+	background: color-mix(in srgb, var(--wn-trajectory-type-color, var(--text-muted)) 10%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--wn-trajectory-type-color, var(--text-muted)) 45%, var(--background-modifier-border));
+	border-left-width: 4px;
+}
+
+.wn-trajectory-event.is-spanning.is-clipped-start {
+	border-left-style: dashed;
+}
+
+.wn-trajectory-event.is-spanning.is-clipped-end {
+	border-right-style: dashed;
 }

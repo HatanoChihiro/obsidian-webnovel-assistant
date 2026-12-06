@@ -327,7 +327,7 @@
 .wn-mini-chart-container {
 	display: grid;
 	grid-template-columns: repeat(7, minmax(0, 1fr));
-	align-items: baseline;
+	align-items: stretch;
 	gap: clamp(2px, 2%, 6px);
 	cursor: pointer;
 	height: 80px;
@@ -341,10 +341,20 @@
 	align-items: center;
 	justify-content: flex-end;
 	height: 100%;
+	min-height: 0;
 	min-width: 0;
 	width: 100%;
 	max-width: 48px;
 	justify-self: center;
+}
+
+.wn-mini-chart-bar-track {
+	flex: 1 1 0;
+	min-height: 0;
+	width: 100%;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
 }
 
 .wn-mini-chart-bar {

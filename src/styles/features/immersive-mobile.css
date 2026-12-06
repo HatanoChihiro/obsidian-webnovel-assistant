@@ -288,6 +288,10 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 
 /* Floating auxiliary panel */
 .wn-immersive-mobile-aux-panel {
+	--header-height: 0px;
+	--view-bottom-spacing: 0px;
+	--mobile-navbar-height: 0px;
+	--safe-area-inset-bottom: 0px;
 	position: fixed;
 	z-index: calc(var(--layer-popover, 30) - 3);
 	display: flex;
@@ -430,6 +434,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 }
 
 /* Hosted workspace leaf inside mobile overlay or floating panel */
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf,
 body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-immersive-mobile-hosted-leaf {
 	display: flex;
 	flex-direction: column;
@@ -437,21 +442,103 @@ body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-imme
 	height: 100%;
 	padding: 0;
 	margin: 0;
+	mask-image: none;
+	-webkit-mask-image: none;
 }
 
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .workspace-leaf-content,
 body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-immersive-mobile-hosted-leaf .workspace-leaf-content {
 	height: 100%;
+	padding-bottom: 0;
 	border: none;
 	border-radius: 0;
 	box-shadow: none;
+	mask-image: none;
+	-webkit-mask-image: none;
 }
 
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .view-content,
 body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-immersive-mobile-hosted-leaf .view-content {
+	height: 100%;
 	padding-top: 8px;
+	padding-bottom: 0;
+	mask-image: none;
+	-webkit-mask-image: none;
 }
 
-body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .view-content {
-	padding-top: 40px;
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .view-content.webnovel-immersive-sticky-container,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .view-content.wn-sticky-note-list-view {
+	padding: 0;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .view-content {
+	padding-top: 0;
+	padding-bottom: 0;
+	mask-image: none;
+	-webkit-mask-image: none;
+}
+
+/* Float sticky-note and reference toolbars in the top-right corner so they do not reserve a full header row */
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-list-toolbar,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .wn-immersive-ref-toolbar {
+	position: absolute;
+	top: 6px;
+	left: auto;
+	right: 6px;
+	z-index: var(--layer-popover, 15);
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	pointer-events: none;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-list-toolbar .wn-sticky-note-toolbar-button.clickable-icon,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .wn-immersive-ref-toolbar .clickable-icon {
+	pointer-events: auto;
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	min-height: 28px;
+	padding: 0;
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	background-color: color-mix(in srgb, var(--background-primary) 72%, transparent);
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 75%, transparent);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+	backdrop-filter: blur(4px);
+	opacity: 0.78;
+	transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-list-toolbar .wn-sticky-note-toolbar-button.clickable-icon:hover,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-list-toolbar .wn-sticky-note-toolbar-button.clickable-icon:active,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-list-toolbar .wn-sticky-note-toolbar-button.clickable-icon:focus-visible,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .wn-immersive-ref-toolbar .clickable-icon:hover,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .wn-immersive-ref-toolbar .clickable-icon:active,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .wn-immersive-ref-toolbar .clickable-icon:focus-visible {
+	opacity: 1;
+	color: var(--text-normal);
+	background-color: color-mix(in srgb, var(--background-primary) 92%, transparent);
+	border-color: var(--interactive-accent);
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .markdown-reading-view,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .markdown-preview-view {
+	mask-image: none;
+	-webkit-mask-image: none;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .markdown-preview-view {
+	padding: 4px 12px 8px;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .markdown-preview-sizer {
+	padding-bottom: 0;
+	min-height: 0;
 }
 
 .wn-immersive-mobile-ref-empty,

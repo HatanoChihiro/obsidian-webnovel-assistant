@@ -597,9 +597,8 @@ export class MobileImmersiveController {
 		if (selected.length === 0) return;
 
 		const statsManager = this.host.plugin.statisticsManager;
-		const speed = typeof statsManager.getSessionSpeed === 'function'
-			? statsManager.getSessionSpeed()
-			: (statsManager.getCoreStats().sessionSpeed ?? 0);
+		const speed = statsManager.getSessionSpeed?.()
+			?? (statsManager.getCoreStats().sessionSpeed ?? 0);
 
 		const timerValues = formatMobileTimerValues({
 			focusMs: this.host.plugin.focusMs,
@@ -1465,15 +1464,9 @@ export class MobileImmersiveController {
 		if (!mainLeaf || !mainView?.editor) return;
 		const pos = { line: Math.max(0, line), ch: 0 };
 		this.host.app.workspace.setActiveLeaf(mainLeaf, { focus: true });
-		if (typeof mainView.editor.setCursor === 'function') {
-			mainView.editor.setCursor(pos);
-		}
-		if (typeof mainView.editor.scrollIntoView === 'function') {
-			mainView.editor.scrollIntoView({ from: pos, to: pos }, true);
-		}
-		if (typeof mainView.editor.focus === 'function') {
-			mainView.editor.focus();
-		}
+		mainView.editor.setCursor?.(pos);
+		mainView.editor.scrollIntoView?.({ from: pos, to: pos }, true);
+		mainView.editor.focus?.();
 	}
 
 	public async notifyMainChapterChanged(mainFile: TFile | null, workChanged: boolean): Promise<void> {

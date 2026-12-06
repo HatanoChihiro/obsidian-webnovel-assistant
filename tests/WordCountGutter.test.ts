@@ -1,12 +1,16 @@
 import { EditorState, StateField, type Extension, type RangeSet } from '@codemirror/state';
 import type { Decoration, DecorationSet, EditorView, GutterMarker } from '@codemirror/view';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mockEditorInfo } = vi.hoisted(() => ({
+	mockEditorInfo: { file: { path: 'Book/第1章.md' } as { path: string } | null }
+}));
 
 vi.mock('obsidian', async () => {
 	const { StateField: MockStateField } = await import('@codemirror/state');
 	return {
 		editorInfoField: MockStateField.define({
-			create: () => ({ file: { path: 'Book/第1章.md' } }),
+			create: () => mockEditorInfo,
 			update: (value) => value
 		})
 	};
@@ -32,6 +36,9 @@ function getMarkerPositions(markers: RangeSet<GutterMarker>): number[] {
 }
 
 describe('WordCountGutter', () => {
+	beforeEach(() => {
+		mockEditorInfo.file = { path: 'Book/第1章.md' };
+	});
 	it('keeps milestone positions and totals equal to a fresh count after incremental and Markdown edits', () => {
 		const plugin: WordCountGutterPlugin = {
 			settings: { enableWordCountGutter: true, wordCountInterval: 5, wordCountMethod: 'webnovel', includeFootnotes: false },
@@ -84,7 +91,7 @@ describe('WordCountGutter', () => {
 		expect(getMarkerPositions(transaction.state.field(markerField))).toEqual([0, 5]);
 	});
 
-	it('renders gutter marker DOM via DocumentFragment instead of calling Document.createDiv', () => {
+	it('renders gutter marker DOM via owning window createDiv without Document.createDiv or createDocumentFragment', () => {
 		const plugin: WordCountGutterPlugin = {
 			settings: {
 				enableWordCountGutter: true,
@@ -116,8 +123,8 @@ describe('WordCountGutter', () => {
 			parentNode: MockNode | null;
 			children: MockNode[];
 			appendChild: (child: MockNode) => MockNode;
+			appendText: (text: string) => void;
 			remove: () => void;
-			createDiv?: (o?: { cls?: string; text?: string }) => MockNode;
 			createSpan?: (o?: { cls?: string; text?: string }) => MockNode;
 		}
 
@@ -136,6 +143,18 @@ describe('WordCountGutter', () => {
 					el.children.push(child);
 					return child;
 				},
+				appendText(text: string) {
+					el.appendChild({
+						nodeType: 3,
+						textContent: text,
+						ownerDocument: el.ownerDocument,
+						parentNode: null,
+						children: [],
+						appendChild(child: MockNode) { return child; },
+						appendText() {},
+						remove() {}
+					});
+				},
 				remove() {
 					if (!el.parentNode) return;
 					const idx = el.parentNode.children.indexOf(el);
@@ -143,48 +162,30 @@ describe('WordCountGutter', () => {
 					el.parentNode = null;
 				},
 				createSpan(opts?: { cls?: string; text?: string }) {
-					return el.appendChild(createMockElement(doc, 'SPAN', opts));
+					return el.appendChild(createMockElement(el.ownerDocument, 'SPAN', opts));
 				}
 			};
 			return el;
 		};
 
+		const ownerWin = {
+			createDiv: vi.fn((opts?: { cls?: string; text?: string }) => createMockElement(mockDoc, 'DIV', opts))
+		};
+
 		const mockDoc = {
+			defaultView: ownerWin,
 			// Mirrors Obsidian's Node.prototype.createDiv on Document, which calls
 			// document.appendChild(div) and throws HierarchyRequestError.
 			createDiv: vi.fn(() => {
 				throw new Error("Failed to execute 'appendChild' on 'Document': Only one element on document allowed.");
 			}),
 			createDocumentFragment: vi.fn(() => {
-				const fragment: MockNode = {
-					nodeType: 11,
-					textContent: '',
-					ownerDocument: mockDoc,
-					parentNode: null,
-					children: [],
-					appendChild(child: MockNode) {
-						child.parentNode = fragment;
-						fragment.children.push(child);
-						return child;
-					},
-					remove() {},
-					createDiv(opts?: { cls?: string; text?: string }) {
-						return fragment.appendChild(createMockElement(mockDoc, 'DIV', opts));
-					}
-				};
-				return fragment;
+				throw new Error('Should not call Document.createDocumentFragment');
 			}),
-			createTextNode: vi.fn((text: string): MockNode => ({
-				nodeType: 3,
-				textContent: text,
-				ownerDocument: mockDoc,
-				parentNode: null,
-				children: [],
-				appendChild(child: MockNode) {
-					return child;
-				},
-				remove() {}
-			}))
+			adoptNode: vi.fn((node: MockNode) => {
+				node.ownerDocument = mockDoc;
+				return node;
+			})
 		};
 
 		const mockView = {
@@ -195,7 +196,9 @@ describe('WordCountGutter', () => {
 
 		const wrapper = marker!.toDOM!(mockView) as unknown as MockNode;
 		expect(mockDoc.createDiv).not.toHaveBeenCalled();
-		expect(mockDoc.createDocumentFragment).toHaveBeenCalledTimes(1);
+		expect(mockDoc.createDocumentFragment).not.toHaveBeenCalled();
+		expect(ownerWin.createDiv).toHaveBeenCalledTimes(1);
+		expect(mockDoc.adoptNode).not.toHaveBeenCalled();
 		expect(wrapper.ownerDocument).toBe(mockDoc);
 		expect(wrapper.parentNode).toBeNull();
 		expect(wrapper.className).toBe('webnovel-word-count-marker-wrapper');
@@ -203,6 +206,33 @@ describe('WordCountGutter', () => {
 		expect(wrapper.children[0].textContent).toBe('\u200B');
 		expect(wrapper.children[1].className).toBe('webnovel-word-count-marker');
 		expect(wrapper.children[1].textContent).toContain('5');
+
+		// Fallback to global createDiv + adoptNode when defaultView.createDiv is unavailable
+		const otherDoc = { tag: 'other' };
+		const globalCreateDiv = vi.fn((opts?: { cls?: string; text?: string }) => createMockElement(otherDoc, 'DIV', opts));
+		vi.stubGlobal('createDiv', globalCreateDiv);
+		try {
+			const fallbackDoc = {
+				defaultView: null,
+				adoptNode: vi.fn((node: MockNode) => {
+					node.ownerDocument = fallbackDoc;
+					return node;
+				})
+			};
+			const fallbackView = {
+				dom: { ownerDocument: fallbackDoc }
+			} as unknown as EditorView;
+
+			const fallbackWrapper = marker!.toDOM!(fallbackView) as unknown as MockNode;
+			expect(globalCreateDiv).toHaveBeenCalledTimes(1);
+			expect(fallbackDoc.adoptNode).toHaveBeenCalledWith(fallbackWrapper);
+			expect(fallbackWrapper.ownerDocument).toBe(fallbackDoc);
+			expect(fallbackWrapper.children).toHaveLength(2);
+			expect(fallbackWrapper.children[0].textContent).toBe('\u200B');
+			expect(fallbackWrapper.children[1].className).toBe('webnovel-word-count-marker');
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('creates end-of-paragraph line decorations matching milestone lines on mobile/tablet', () => {
@@ -289,5 +319,115 @@ describe('WordCountGutter', () => {
 		}
 		expect(recountedLabels).toHaveLength(1);
 		expect(recountedLabels[0]).toContain('6');
+	});
+
+	it('recomputes gutter markers without editing when chapter file attaches after initial state creation', () => {
+		mockEditorInfo.file = null;
+		const plugin: WordCountGutterPlugin = {
+			settings: {
+				enableWordCountGutter: true,
+				wordCountInterval: 5,
+				wordCountMethod: 'webnovel',
+				includeFootnotes: false
+			},
+			cacheManager: {
+				isEligibleForWordCount: () => true
+			},
+			wordCounter: new WordCounter()
+		};
+		const gutterExtensions = createWordCountGutter(plugin) as readonly Extension[];
+		const markerField = gutterExtensions[0] as StateField<RangeSet<GutterMarker>>;
+
+		const initialState = EditorState.create({
+			doc: '一二三\n四五六\n七八九十一二',
+			extensions: [editorInfoField, gutterExtensions]
+		});
+		expect(getMarkerPositions(initialState.field(markerField))).toEqual([]);
+
+		// Simulate Obsidian attaching the chapter file to MarkdownView without a document edit.
+		mockEditorInfo.file = { path: 'Book/第2章.md' };
+		const reloadedState = initialState.update({}).state;
+		expect(getMarkerPositions(reloadedState.field(markerField))).toEqual([
+			reloadedState.doc.line(2).from,
+			reloadedState.doc.line(3).from
+		]);
+	});
+
+	it('recomputes inline reminders without editing when chapter file or eligibility changes on reload', () => {
+		let eligible = false;
+		mockEditorInfo.file = null;
+		const plugin: WordCountGutterPlugin = {
+			settings: {
+				enableWordCountGutter: true,
+				wordCountInterval: 5,
+				wordCountMethod: 'webnovel',
+				includeFootnotes: false
+			},
+			cacheManager: {
+				isEligibleForWordCount: () => eligible
+			},
+			wordCounter: new WordCounter()
+		};
+		const inlineExtensions = createWordCountInlineReminder(plugin) as readonly Extension[];
+		const inlineField = inlineExtensions[0] as StateField<DecorationSet>;
+
+		const initialState = EditorState.create({
+			doc: '一二三\n四五六\n七八九十一二',
+			extensions: [editorInfoField, inlineExtensions]
+		});
+		expect(getMarkerPositions(initialState.field(inlineField) as unknown as RangeSet<GutterMarker>)).toEqual([]);
+
+		// File attaches while still ineligible (e.g. before metadata/eligibility resolves), then becomes eligible.
+		mockEditorInfo.file = { path: 'Book/第2章.md' };
+		const attachedState = initialState.update({}).state;
+		expect(getMarkerPositions(attachedState.field(inlineField) as unknown as RangeSet<GutterMarker>)).toEqual([]);
+
+		eligible = true;
+		const eligibleState = attachedState.update({}).state;
+		expect(getMarkerPositions(eligibleState.field(inlineField) as unknown as RangeSet<GutterMarker>)).toEqual([
+			eligibleState.doc.line(2).from,
+			eligibleState.doc.line(3).from
+		]);
+	});
+
+	it('computes markers immediately when loading chapter text into an initially empty editor', () => {
+		const plugin: WordCountGutterPlugin = {
+			settings: {
+				enableWordCountGutter: true,
+				wordCountInterval: 5,
+				wordCountMethod: 'webnovel',
+				includeFootnotes: false
+			},
+			cacheManager: {
+				isEligibleForWordCount: () => true
+			},
+			wordCounter: new WordCounter()
+		};
+		const gutterExtensions = createWordCountGutter(plugin) as readonly Extension[];
+		const markerField = gutterExtensions[0] as StateField<RangeSet<GutterMarker>>;
+		const inlineExtensions = createWordCountInlineReminder(plugin) as readonly Extension[];
+		const inlineField = inlineExtensions[0] as StateField<DecorationSet>;
+
+		const emptyGutterState = EditorState.create({
+			doc: '',
+			extensions: [editorInfoField, gutterExtensions]
+		});
+		const loadedGutterState = emptyGutterState.update({
+			changes: { from: 0, to: 0, insert: '一二三\n四五六' }
+		}).state;
+		expect(getMarkerPositions(loadedGutterState.field(markerField))).toEqual([
+			loadedGutterState.doc.line(2).from
+		]);
+
+		const emptyInlineState = EditorState.create({
+			doc: '',
+			extensions: [editorInfoField, inlineExtensions]
+		});
+		const loadedInlineState = emptyInlineState.update({
+			changes: { from: 0, to: 0, insert: '一二三\n四五六' }
+		}).state;
+		expect(getMarkerPositions(loadedInlineState.field(inlineField) as unknown as RangeSet<GutterMarker>)).toEqual([
+			loadedInlineState.doc.line(2).from
+		]);
 	});
 });

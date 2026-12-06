@@ -1,6 +1,23 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
 import { Modal, Platform, setIcon, setTooltip, type App, type Component, type TFile, type WorkspaceLeaf } from 'obsidian';
-import { deepCloneEntry, getTimelineEntryItems, getTimelineItemLores, getTimelineItemType, getTimelineNodeDisplayTime, parseTimelineChapterList, type TimelineEntry, type TimelineItem } from '../../services/TimelineManager';
+import {
+	deepCloneEntry,
+	filterTimelineSpans,
+	getTimelineEntryItems,
+	getTimelineItemLores,
+	getTimelineItemType,
+	getTimelineNodeDisplayTime,
+	parseTimelineChapterList,
+	resolveTimelineNodeRefIndex,
+	type TimelineEntry,
+	type TimelineItem,
+	type TimelineSpan
+} from '../../services/TimelineManager';
+import {
+	packIntervalTracks,
+	resolveSpanVisibleRange,
+	resolveVisibleRangeFromIndices
+} from './timeline/TimelineSpanLayout';
 import { getTimelineTypeColor } from '../../utils/timelineColors';
 import { applyLoreBadgeColor, renderLoreBadges, type LoreBadgePlugin } from '../../utils/badge';
 import { TimelineLorePickerModal, TimelineTypePickerModal } from '../TimelineTypePickerModal';
@@ -64,6 +81,8 @@ export interface TrajectoryModeOptions {
 	onToggleLaneMode?: () => void;
 	showChapterSummary?: boolean;
 	onToggleChapterSummary?: () => void;
+	spans?: TimelineSpan[];
+	onEditSpan?: (span: TimelineSpan) => void;
 }
 
 class TrajectoryFullscreenModal extends Modal {
@@ -270,7 +289,9 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		laneMode = 'lore',
 		onToggleLaneMode,
 		showChapterSummary = false,
-		onToggleChapterSummary
+		onToggleChapterSummary,
+		spans = [],
+		onEditSpan
 	} = options;
 
 	const layout = container.createDiv('wn-timeline-trajectory-layout');
@@ -441,12 +462,12 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 
 		if (e.pointerType === 'mouse') {
-			if (target?.closest?.('button, .wn-trajectory-node, .wn-trajectory-event-text, .wn-trajectory-chapter-marker, .wn-trajectory-chapter-summary, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
+			if (target?.closest?.('button, .wn-trajectory-node, .wn-trajectory-span-bar, .wn-trajectory-event-text, .wn-trajectory-chapter-marker, .wn-trajectory-chapter-summary, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
 				return;
 			}
 		}
 
-		if (target?.closest?.('button, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
+		if (target?.closest?.('button, .wn-trajectory-span-bar, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
 			return;
 		}
 
@@ -621,13 +642,45 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 
 	const columnMap = new Map<string, TrajectoryColumn>();
 	const columns: TrajectoryColumn[] = [];
+	const colIndexByOrigEntryIndex = new Map<number, number>();
 
+	const allSourceEntries = allEntries && allEntries.length > 0 ? allEntries : displayEntries;
 	const activeTypeSet = new Set(typeFilter || []);
 	const hasTypeFilter = activeTypeSet.size > 0;
 	const activeLoreSet = loreFilter instanceof Set
 		? loreFilter
 		: new Set(loreFilter || []);
 	const hasLoreFilter = activeLoreSet.size > 0;
+
+	// Retain columns spanned by matched multi-node events so their full duration remains visible.
+	const spannedOrigIndices = new Set<number>();
+	if (hasTypeFilter || hasLoreFilter) {
+		for (const entry of displayEntries) {
+			const origIdx = getOriginalIndex(entry);
+			if (origIdx < 0) continue;
+			const items = getTimelineEntryItems(entry);
+			for (const item of items) {
+				const rawItemType = getTimelineItemType(item, entry);
+				if (hasTypeFilter && !activeTypeSet.has(rawItemType)) continue;
+				if (hasLoreFilter) {
+					const itemLores = getTimelineItemLores(item, entry);
+					if (!itemLores.some(l => activeLoreSet.has(l))) continue;
+				}
+				const endRef = item.endNode?.trim();
+				if (endRef) {
+					const endOrigIdx = resolveTimelineNodeRefIndex(allSourceEntries, endRef);
+					if (endOrigIdx >= 0) {
+						const lo = Math.min(origIdx, endOrigIdx);
+						const hi = Math.max(origIdx, endOrigIdx);
+						for (let idx = lo; idx <= hi; idx++) {
+							spannedOrigIndices.add(idx);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	for (const entry of displayEntries) {
 		const originalIndex = getOriginalIndex(entry);
 		const items = getTimelineEntryItems(entry);
@@ -648,7 +701,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			matchedItems.push({ item, itemIndex: i });
 		}
 
-		if ((hasTypeFilter || hasLoreFilter) && matchedItems.length === 0) {
+		if ((hasTypeFilter || hasLoreFilter) && matchedItems.length === 0 && !spannedOrigIndices.has(originalIndex)) {
 			continue;
 		}
 
@@ -656,6 +709,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			? `__pending__:${entry.nodeId || originalIndex}:${columns.length}`
 			: `time:${entry.time}`;
 		let col = columnMap.get(colKey);
+		let colIdx: number;
 		if (!col) {
 			col = {
 				time: getTimelineNodeDisplayTime(entry),
@@ -663,13 +717,19 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 				primaryEntry: entry,
 				items: []
 			};
+			colIdx = columns.length;
 			columnMap.set(colKey, col);
 			columns.push(col);
 		} else {
+			colIdx = columns.indexOf(col);
 			const primaryOriginalIndex = col.primaryEntry ? getOriginalIndex(col.primaryEntry) : -1;
 			if (!col.primaryEntry || (allEntries && originalIndex >= 0 && (primaryOriginalIndex < 0 || primaryOriginalIndex > originalIndex))) {
 				col.primaryEntry = entry;
 			}
+		}
+
+		if (originalIndex >= 0) {
+			colIndexByOrigEntryIndex.set(originalIndex, colIdx);
 		}
 
 		for (const { item, itemIndex } of matchedItems) {
@@ -870,8 +930,11 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		requestTransform();
 	}, { passive: false });
 
-	const place = (element: HTMLElement, row: number, column: number, span = 1): void => {
-		element.setCssProps({ '--traj-row': String(row), '--traj-col': span === 1 ? String(column) : `${column} / span ${span}` });
+	const place = (element: HTMLElement, rowStart: number, column: number, span = 1, rowSpan = 1): void => {
+		element.setCssProps({
+			'--traj-row': rowSpan === 1 ? String(rowStart) : `${rowStart} / span ${rowSpan}`,
+			'--traj-col': span === 1 ? String(column) : `${column} / span ${span}`
+		});
 	};
 
 	const renderChapters = (parent: HTMLElement, chapterText: string): void => {
@@ -963,7 +1026,92 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		return getTimelineTypeColor(type, configuredTypes, palette);
 	};
 
+	const resolveNodeLabel = (ref?: string): string => {
+		const trimmed = ref?.trim();
+		if (!trimmed) return '';
+		const idx = resolveTimelineNodeRefIndex(allSourceEntries, trimmed);
+		if (idx !== -1) return getTimelineNodeDisplayTime(allSourceEntries[idx]);
+		return trimmed;
+	};
+
+	const filteredSpans = filterTimelineSpans(spans, typeFilter);
+	const spanIntervals: Array<{ start: number; end: number; data: { span: TimelineSpan; clippedStart: boolean; clippedEnd: boolean } }> = [];
+	for (const span of filteredSpans) {
+		const range = resolveSpanVisibleRange(span.startNode, span.endNode, allSourceEntries, colIndexByOrigEntryIndex);
+		if (!range) continue;
+		spanIntervals.push({
+			start: range.startPos,
+			end: range.endPos,
+			data: { span, clippedStart: range.clippedStart, clippedEnd: range.clippedEnd }
+		});
+	}
+	const packedSpans = packIntervalTracks(spanIntervals);
+
 	let row = 1;
+	if (packedSpans.items.length > 0 && columns.length > 0) {
+		const spanTrackCount = packedSpans.trackCount;
+		const spanHeaderCell = grid.createDiv({ cls: 'wn-trajectory-lane-header is-span', text: t('timeline.major-events-lane') });
+		place(spanHeaderCell, row, 1, 1, spanTrackCount);
+
+		const spanLaneBg = grid.createDiv('wn-trajectory-lane-bg is-span');
+		place(spanLaneBg, row, 2, columns.length, spanTrackCount);
+
+		for (const item of packedSpans.items) {
+			const { span, clippedStart, clippedEnd } = item.data;
+			const barCls = [
+				'wn-trajectory-span-bar',
+				span.important ? 'is-important' : '',
+				clippedStart ? 'is-clipped-start' : '',
+				clippedEnd ? 'is-clipped-end' : ''
+			].filter(Boolean).join(' ');
+			const bar = grid.createDiv({ cls: barCls });
+			const spanColor = getTypeColor(span.type || '');
+			if (spanColor) {
+				bar.addClass('has-type-color');
+				bar.setCssProps({ '--wn-trajectory-type-color': spanColor });
+			}
+			place(bar, row + item.track, item.start + 2, item.end - item.start + 1);
+
+			bar.createSpan({ cls: 'wn-trajectory-span-title', text: span.title });
+			if (span.description) {
+				bar.createSpan({ cls: 'wn-trajectory-span-desc', text: span.description.replace(/\s+/g, ' ').trim() });
+			}
+			const startLabel = resolveNodeLabel(span.startNode);
+			const endLabel = resolveNodeLabel(span.endNode);
+			const rangeText = startLabel && endLabel && startLabel !== endLabel
+				? `${startLabel} → ${endLabel}`
+				: (startLabel || endLabel);
+			if (rangeText) {
+				bar.createSpan({ cls: 'wn-trajectory-span-range', text: rangeText });
+			}
+			const tooltipParts = [span.title];
+			if (rangeText) tooltipParts.push(rangeText);
+			if (span.description) tooltipParts.push(span.description);
+			setTooltip(bar, tooltipParts.join('\n'), { classes: ['wn-tooltip-left'] });
+
+			if (onEditSpan) {
+				bar.setAttribute('role', 'button');
+				bar.tabIndex = 0;
+				const openEdit = (e: Event) => {
+					e.stopPropagation();
+					flushPending();
+					onEditSpan(span);
+				};
+				bar.onclick = openEdit;
+				bar.onkeydown = (e) => {
+					if (e.key === 'Enter' || e.key === ' ') {
+						e.preventDefault();
+						openEdit(e);
+					}
+				};
+			}
+		}
+
+		row += spanTrackCount;
+		place(grid.createDiv('wn-trajectory-divider is-span-divider'), row, 1, columns.length + 1);
+		row++;
+	}
+
 	const timeLabelCell = grid.createDiv({ cls: 'wn-trajectory-lane-header is-time', text: t('trajectory.time-axis') });
 	place(timeLabelCell, row, 1);
 
@@ -1097,10 +1245,21 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 
 	const availableLoreOptions = [...new Set([...(allLores || []), ...lores])];
 
-	const renderEventCard = (cell: HTMLElement, itemRef: TrajectoryItemRef): void => {
+	const renderEventCard = (
+		cell: HTMLElement,
+		itemRef: TrajectoryItemRef,
+		cardOptions?: { isSpanning?: boolean; clippedStart?: boolean; clippedEnd?: boolean }
+	): void => {
 		const { entry, item, itemIndex, originalIndex } = itemRef;
 		const canEdit = Boolean(allEntries && onUpdateEntry && originalIndex !== -1);
-		const event = cell.createDiv(item.important ? 'wn-trajectory-event is-important' : 'wn-trajectory-event');
+		const eventCls = [
+			'wn-trajectory-event',
+			item.important ? 'is-important' : '',
+			cardOptions?.isSpanning ? 'is-spanning' : '',
+			cardOptions?.clippedStart ? 'is-clipped-start' : '',
+			cardOptions?.clippedEnd ? 'is-clipped-end' : ''
+		].filter(Boolean).join(' ');
+		const event = cell.createDiv(eventCls);
 		const rawItemType = getTimelineItemType(item, entry);
 		const itemLores = getTimelineItemLores(item, entry);
 
@@ -1394,27 +1553,123 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			isUnassociated ? 'is-unassociated' : '',
 			laneTypeColor ? 'has-type-color' : ''
 		].filter(Boolean).join(' ');
+
+		const spanningIntervals: Array<{
+			start: number;
+			end: number;
+			data: { itemRef: TrajectoryItemRef; clippedStart: boolean; clippedEnd: boolean };
+		}> = [];
+		const pointColsMap = new Map<number, TrajectoryItemRef[]>();
+
+		occupiedColsMap.forEach((matchingItems, colIndex) => {
+			for (const itemRef of matchingItems) {
+				const endRef = itemRef.item.endNode?.trim();
+				let placedAsSpan = false;
+				if (endRef) {
+					const endOrigIdx = resolveTimelineNodeRefIndex(allSourceEntries, endRef);
+					if (endOrigIdx >= 0 && itemRef.originalIndex >= 0) {
+						const range = resolveVisibleRangeFromIndices(itemRef.originalIndex, endOrigIdx, colIndexByOrigEntryIndex);
+						if (range && range.endPos > range.startPos) {
+							spanningIntervals.push({
+								start: range.startPos,
+								end: range.endPos,
+								data: { itemRef, clippedStart: range.clippedStart, clippedEnd: range.clippedEnd }
+							});
+							placedAsSpan = true;
+						}
+					}
+				}
+				if (!placedAsSpan) {
+					let list = pointColsMap.get(colIndex);
+					if (!list) {
+						list = [];
+						pointColsMap.set(colIndex, list);
+					}
+					list.push(itemRef);
+				}
+			}
+		});
+
+		const packedSpansInLane = packIntervalTracks(spanningIntervals);
+
+		const occupiedTracksByCol = new Map<number, Set<number>>();
+		for (const packedItem of packedSpansInLane.items) {
+			for (let colIdx = packedItem.start; colIdx <= packedItem.end; colIdx++) {
+				let tracks = occupiedTracksByCol.get(colIdx);
+				if (!tracks) {
+					tracks = new Set<number>();
+					occupiedTracksByCol.set(colIdx, tracks);
+				}
+				tracks.add(packedItem.track);
+			}
+		}
+
+		const pointPlacements: Array<{
+			colIndex: number;
+			matchingItems: TrajectoryItemRef[];
+			startTrack: number;
+			nextOccupiedTrack: number | null;
+		}> = [];
+		let maxRequiredTrack = packedSpansInLane.trackCount - 1;
+
+		pointColsMap.forEach((matchingItems, colIndex) => {
+			if (matchingItems.length === 0) return;
+			const occupied = occupiedTracksByCol.get(colIndex);
+			let startTrack = 0;
+			if (occupied) {
+				while (occupied.has(startTrack)) {
+					startTrack++;
+				}
+			}
+			let nextOccupiedTrack: number | null = null;
+			if (occupied) {
+				for (const track of occupied) {
+					if (track > startTrack && (nextOccupiedTrack === null || track < nextOccupiedTrack)) {
+						nextOccupiedTrack = track;
+					}
+				}
+			}
+			if (startTrack > maxRequiredTrack) {
+				maxRequiredTrack = startTrack;
+			}
+			pointPlacements.push({ colIndex, matchingItems, startTrack, nextOccupiedTrack });
+		});
+
+		const totalLaneRows = Math.max(1, maxRequiredTrack + 1);
+
 		const headerEl = grid.createDiv({ cls: headerCls, text: label });
 		if (laneTypeColor) {
 			headerEl.setCssProps({ '--wn-trajectory-type-color': laneTypeColor });
 		}
-		place(headerEl, row, 1);
+		place(headerEl, row, 1, 1, totalLaneRows);
 
 		if (columns.length > 0) {
 			const laneBg = grid.createDiv('wn-trajectory-lane-bg is-lore');
-			place(laneBg, row, 2, columns.length);
+			place(laneBg, row, 2, columns.length, totalLaneRows);
 		}
 
-		occupiedColsMap.forEach((matchingItems, colIndex) => {
-			if (matchingItems.length === 0) return;
+		for (const packedItem of packedSpansInLane.items) {
+			const cell = grid.createDiv('wn-trajectory-cell is-lore is-spanning');
+			place(cell, row + packedItem.track, packedItem.start + 2, packedItem.end - packedItem.start + 1);
+			renderEventCard(cell, packedItem.data.itemRef, {
+				isSpanning: true,
+				clippedStart: packedItem.data.clippedStart,
+				clippedEnd: packedItem.data.clippedEnd
+			});
+		}
+
+		for (const { colIndex, matchingItems, startTrack, nextOccupiedTrack } of pointPlacements) {
 			const cell = grid.createDiv('wn-trajectory-cell is-lore');
-			place(cell, row, colIndex + 2);
+			const rowSpan = nextOccupiedTrack !== null
+				? nextOccupiedTrack - startTrack
+				: totalLaneRows - startTrack;
+			place(cell, row + startTrack, colIndex + 2, 1, rowSpan);
 
 			for (const itemRef of matchingItems) {
 				renderEventCard(cell, itemRef);
 			}
-		});
-		row++;
+		}
+		row += totalLaneRows;
 	};
 
 	if (laneMode === 'type') {

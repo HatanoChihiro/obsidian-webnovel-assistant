@@ -1,6 +1,6 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
 import type { App } from 'obsidian';
-import { Setting } from 'obsidian';
+import { FuzzySuggestModal, Setting } from 'obsidian';
 import {
 	createTimelineEntityId,
 	getTimelineEntryItems,
@@ -38,6 +38,7 @@ export interface TimelineFormOptions {
 	initialEntry?: Partial<TimelineEntry>;
 	typeOptions: string[];
 	existingNodes?: Array<string | TimelineNodeOption>;
+	endNodeOptions?: Array<{ ref: string; label: string }>;
 	onCancel: () => void;
 	onSubmit: (entry: TimelineEntry) => void | Promise<void>;
 	submitText?: string;
@@ -46,15 +47,46 @@ export interface TimelineFormOptions {
 
 export interface TimelineNodeOption {
 	time: string;
+	nodeId?: string;
+	timePending?: boolean;
 	type?: string;
 	lores?: string[];
+}
+
+export interface TimelineChapterPickerOption {
+	value: string;
+	label: string;
+	path?: string;
+}
+
+export class TimelineChapterSuggestModal extends FuzzySuggestModal<TimelineChapterPickerOption> {
+	constructor(
+		app: App,
+		private readonly options: TimelineChapterPickerOption[],
+		private readonly onChoose: (option: TimelineChapterPickerOption) => void
+	) {
+		super(app);
+		this.setPlaceholder(t('modal.select-chapter'));
+	}
+
+	getItems(): TimelineChapterPickerOption[] {
+		return this.options;
+	}
+
+	getItemText(item: TimelineChapterPickerOption): string {
+		return item.label;
+	}
+
+	onChooseItem(item: TimelineChapterPickerOption): void {
+		this.onChoose(item);
+	}
 }
 
 export class TimelineFormComponent {
 	constructor(private options: TimelineFormOptions) {}
 
 	render(): HTMLElement {
-		const { container, app, context, folderPath, initialEntry, typeOptions, existingNodes, onCancel, onSubmit, submitText, title } = this.options;
+		const { container, app, context, folderPath, initialEntry, typeOptions, existingNodes, endNodeOptions, onCancel, onSubmit, submitText, title } = this.options;
 		const form = container.createDiv({ cls: 'wn-timeline-edit-form wn-timeline-add-form' });
 
 		if (title) {
@@ -65,18 +97,43 @@ export class TimelineFormComponent {
 		let nodeSelect: HTMLSelectElement | null = null;
 		let applySelectedNode: ((node: TimelineNodeOption | undefined, updateTime: boolean) => void) | undefined;
 		const uniqueNodes: TimelineNodeOption[] = [];
+		const endNodePickerOptions: Array<{ ref: string; label: string }> = [];
+		const seenEndRefs = new Set<string>();
+		if (endNodeOptions && endNodeOptions.length > 0) {
+			for (const opt of endNodeOptions) {
+				const ref = opt.ref.trim();
+				if (ref && !seenEndRefs.has(ref)) {
+					seenEndRefs.add(ref);
+					endNodePickerOptions.push({ ref, label: opt.label });
+				}
+			}
+		}
 		if (existingNodes && existingNodes.length > 0) {
 			const seenNodes = new Set<string>();
-			for (const node of existingNodes) {
-				const option = typeof node === 'string'
+			existingNodes.forEach((node, rawIndex) => {
+				const option: TimelineNodeOption = typeof node === 'string'
 					? { time: node.trim() }
-					: { time: node.time?.trim() || '', type: node.type?.trim() || undefined, lores: node.lores };
+					: {
+						time: node.time?.trim() || '',
+						nodeId: node.nodeId?.trim() || undefined,
+						timePending: node.timePending ? true : undefined,
+						type: node.type?.trim() || undefined,
+						lores: node.lores
+					};
 				const key = timelineNodeKey(option);
-				if (option.time && !seenNodes.has(key)) {
+				if (option.time && !option.timePending && !seenNodes.has(key)) {
 					seenNodes.add(key);
 					uniqueNodes.push(option);
 				}
-			}
+				const ref = option.nodeId || (!option.timePending ? option.time : '');
+				if (ref && !seenEndRefs.has(ref)) {
+					seenEndRefs.add(ref);
+					const label = option.timePending
+						? `${t('timeline.time-pending')} (#${rawIndex + 1})`
+						: option.time;
+					endNodePickerOptions.push({ ref, label });
+				}
+			});
 			if (uniqueNodes.length > 0) {
 				form.createEl('label', { text: t('modal.existing-node-optional'), cls: 'wn-timeline-form-label' });
 				nodeSelect = form.createEl('select', { cls: 'wn-timeline-form-input wn-timeline-node-select' });
@@ -145,6 +202,10 @@ export class TimelineFormComponent {
 			const label = volume ? `${file.basename} (${volume})` : file.basename;
 			return { file, value, label };
 		});
+		const chapterPickerOptions: TimelineChapterPickerOption[] = [
+			{ value: '', label: t('modal.select-chapter') },
+			...chapterOptions.map(opt => ({ value: opt.value, label: opt.label, path: opt.file.path }))
+		];
 
 		const loreEntries = context.characterManager?.getLoreEntriesInFileOrder?.(folderPath) || [];
 		const canonicalLoreNames = loreEntries.map(e => e.heading);
@@ -216,6 +277,26 @@ export class TimelineFormComponent {
 			descInput.value = item.description;
 			descInput.placeholder = t('modal.event-desc-placeholder') || t('modal.describe-event-placeholder');
 			descInput.addClass('webnovel-tl-desc-input-edit');
+
+			// 持续至结束节点（可选）
+			const currentEndNode = item.endNode?.trim() || '';
+			if (endNodePickerOptions.length > 0 || currentEndNode) {
+				eventBlock.createEl('label', { text: t('timeline.end-node-optional'), cls: 'wn-timeline-form-label' });
+				const endNodeSelect = eventBlock.createEl('select', {
+					cls: 'wn-timeline-form-input wn-timeline-end-node-select'
+				});
+				endNodeSelect.createEl('option', { value: '', text: t('timeline.no-end-node') });
+				if (currentEndNode && !endNodePickerOptions.some(opt => opt.ref === currentEndNode)) {
+					endNodeSelect.createEl('option', {
+						value: currentEndNode,
+						text: `${currentEndNode} (${t('timeline.missing-end-node')})`
+					});
+				}
+				for (const opt of endNodePickerOptions) {
+					endNodeSelect.createEl('option', { value: opt.ref, text: opt.label });
+				}
+				endNodeSelect.value = currentEndNode;
+			}
 			
 			// 关联章节
 			eventBlock.createEl('label', { text: t('modal.related-chapters-optional') || t('modal.related-chapters'), cls: 'wn-timeline-form-label' });
@@ -226,24 +307,51 @@ export class TimelineFormComponent {
 			const createChapterRow = (initialValue: string = '') => {
 				const row = chapterListContainer.createDiv();
 				row.addClass('webnovel-tl-chapter-row-sm');
-				const select = row.createEl('select', { cls: 'wn-timeline-form-input' });
-				select.createEl('option', { value: '', text: t('modal.select-chapter') });
 				const initialFile = initialValue
 					? chapterReferenceIndex.resolve(initialValue)
 					: null;
-				chapterOptions.forEach(opt => {
-					const option = select.createEl('option', { value: opt.value, text: opt.label });
-					if (opt.value === initialValue || initialFile?.path === opt.file.path) option.selected = true;
+				const matched = initialValue
+					? chapterOptions.find(opt => opt.value === initialValue || (initialFile !== null && initialFile.path === opt.file.path))
+					: undefined;
+				let selectedValue = matched ? matched.value : initialValue;
+				let selectedLabel = matched ? matched.label : (initialValue || t('modal.select-chapter'));
+
+				const pickerBtn = row.createEl('button', {
+					type: 'button',
+					text: selectedLabel,
+					cls: 'wn-timeline-form-input wn-timeline-chapter-picker-btn'
 				});
-				
+				const syncPickerButton = () => {
+					pickerBtn.setAttr('data-chapter-value', selectedValue);
+					pickerBtn.textContent = selectedValue ? selectedLabel : t('modal.select-chapter');
+					if (!selectedValue) {
+						pickerBtn.addClass('is-placeholder');
+					} else {
+						pickerBtn.removeClass('is-placeholder');
+					}
+				};
+				syncPickerButton();
+				pickerBtn.setAttr('aria-label', t('modal.select-chapter'));
+				pickerBtn.onclick = () => {
+					const modal = new TimelineChapterSuggestModal(app, chapterPickerOptions, (chosen) => {
+						selectedValue = chosen.value;
+						selectedLabel = chosen.value ? chosen.label : t('modal.select-chapter');
+						syncPickerButton();
+					});
+					modal.open();
+				};
+
 				const removeBtn = row.createEl('button', { type: 'button', text: '−' });
 				removeBtn.addClass('webnovel-tl-remove-btn-sm');
 				removeBtn.setAttr('aria-label', t('modal.delete-this-chapter'));
 				removeBtn.onclick = () => {
 					row.remove();
-					if (chapterListContainer.children.length === 1) createChapterRow();
+					if (chapterListContainer.querySelectorAll('.wn-timeline-chapter-picker-btn').length === 0) {
+						const { row: blankRow } = createChapterRow();
+						chapterListContainer.insertBefore(blankRow, addChapterBtn);
+					}
 				};
-				return { row, select };
+				return { row, pickerBtn };
 			};
 			
 			if (existingChapters.length > 0) {
@@ -395,9 +503,9 @@ export class TimelineFormComponent {
 				const origin = quoteInput ? quoteInput.value.trim() : '';
 				
 				const chapters: string[] = [];
-				const selects = htmlBlock.querySelectorAll<HTMLSelectElement>('.wn-timeline-chapter-list select');
-				selects.forEach((select) => {
-					const value = select.value.trim();
+				const chapterPickers = htmlBlock.querySelectorAll<HTMLButtonElement>('.wn-timeline-chapter-picker-btn');
+				chapterPickers.forEach((picker) => {
+					const value = picker.getAttribute('data-chapter-value')?.trim() || '';
 					if (value) chapters.push(value);
 				});
 				const chapter = serializeTimelineChapterList([...new Set(chapters)]);
@@ -416,15 +524,18 @@ export class TimelineFormComponent {
 						if (!itemLores.includes(canonical)) itemLores.push(canonical);
 					}
 				});
+				const endNodeSelect = htmlBlock.querySelector<HTMLSelectElement>('.wn-timeline-end-node-select');
+				const endNode = endNodeSelect ? (endNodeSelect.value.trim() || undefined) : (originalItem?.endNode?.trim() || undefined);
 
-				if (description || chapter || origin || itemType || itemLores.length > 0) {
+				if (description || chapter || origin || itemType || itemLores.length > 0 || endNode) {
 					items.push({
 						description,
 						chapter,
 						origin: origin || undefined,
 						important: important ? true : undefined,
 						type: itemType || undefined,
-						lores: itemLores.length > 0 ? itemLores : undefined
+						lores: itemLores.length > 0 ? itemLores : undefined,
+						endNode
 					});
 				}
 			});

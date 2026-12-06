@@ -1155,8 +1155,8 @@ It has multiple lines.
             const h2Matches = fileContent.match(/## 2026-09-28/g);
             expect(h2Matches).toHaveLength(1);
 
-            expect(fileContent).toContain('**类型**：主线');
-            expect(fileContent).toContain('**类型**：支线');
+            expect(fileContent).toContain('<!-- wn-type: 主线 -->');
+            expect(fileContent).toContain('<!-- wn-type: 支线 -->');
             expect(fileContent).toContain('<!-- wn-lore: 设定A -->');
             expect(fileContent).toContain('<!-- wn-lore: 设定B -->');
             expect(fileContent).toContain('<!-- wn-important -->');
@@ -1193,8 +1193,8 @@ It has multiple lines.
             expect(parsed[0].lores).toEqual(['宗门']);
 
             const formatted = manager.formatEntry(parsed[0]);
-            expect(formatted).toContain('**类型**：主线');
-            expect(formatted.indexOf('**类型**：主线')).toBeLessThan(formatted.indexOf('- 旧事件一'));
+            expect(formatted).toContain('<!-- wn-type: 主线 -->');
+            expect(formatted).not.toContain('**类型**：主线');
 
             const reparsed = manager.parseEntries(formatted, 'Book 1');
             expect(reparsed).toHaveLength(1);
@@ -1237,7 +1237,7 @@ It has multiple lines.
             expect(manager.findEntryHeadingOffset(content, 1, 'Book 1')).toBe(content.indexOf('## 第一天', 1));
         });
 
-        it('keeps mixed-type sections inside a single node and round-trips grouped type headers', () => {
+        it('keeps mixed-type items in exact interleaved order using inline type comments', () => {
             const mixed = '## 同名节点\n\n**类型**：主线\n- 主线事件\n\n**类型**：\n- 无类型事件\n\n**类型**：支线\n- 支线事件\n\n---\n';
             const parsed = manager.parseEntries(mixed, 'Book 1');
             expect(parsed).toHaveLength(1);
@@ -1247,15 +1247,39 @@ It has multiple lines.
                 { desc: '支线事件', type: '支线' }
             ]);
             const formatted = manager.formatEntry(parsed[0]);
+            expect(formatted).toContain('<!-- wn-type: 主线 -->');
+            expect(formatted).toContain('<!-- wn-type: 支线 -->');
             const reparsed = manager.parseEntries(formatted, 'Book 1');
             expect(reparsed).toHaveLength(1);
             expect(reparsed[0].items?.map(item => ({ desc: item.description, type: item.type }))).toEqual([
-                { desc: '无类型事件', type: undefined },
                 { desc: '主线事件', type: '主线' },
+                { desc: '无类型事件', type: undefined },
                 { desc: '支线事件', type: '支线' }
             ]);
             expect(filterTimelineEntries(reparsed, ['支线'])).toHaveLength(1);
             expect(filterTimelineEntries(reparsed, ['暗线'])).toHaveLength(0);
+        });
+
+        it('preserves interleaved main-sub-main item ordering across serialize and parse', () => {
+            const entry: TimelineEntry = {
+                time: '混排节点',
+                description: '',
+                chapter: '',
+                rawBlock: '',
+                items: [
+                    { description: '主线A', chapter: '', type: '主线' },
+                    { description: '支线B', chapter: '', type: '支线' },
+                    { description: '主线B', chapter: '', type: '主线' }
+                ]
+            };
+            const formatted = manager.formatEntry(entry);
+            const reparsed = manager.parseEntries(formatted, 'Book 1');
+            expect(reparsed).toHaveLength(1);
+            expect(reparsed[0].items?.map(item => ({ desc: item.description, type: item.type }))).toEqual([
+                { desc: '主线A', type: '主线' },
+                { desc: '支线B', type: '支线' },
+                { desc: '主线B', type: '主线' }
+            ]);
         });
 
         it('merges an untyped or differently typed event into a same-name node with matching lores', async () => {
@@ -1273,8 +1297,8 @@ It has multiple lines.
             const parsed = manager.parseEntries(fileContent, 'Book 1');
             expect(parsed).toHaveLength(1);
             expect(parsed[0].items?.map(item => ({ desc: item.description, type: item.type }))).toEqual([
-                { desc: '无类型事件', type: undefined },
                 { desc: '原事件', type: '主线' },
+                { desc: '无类型事件', type: undefined },
                 { desc: '支线事件', type: '支线' }
             ]);
         });
@@ -1292,7 +1316,7 @@ It has multiple lines.
             const { event: created } = await manager.addPendingEvent({ description: '待排支线', type: '支线', lores: ['林动'] }, 'Book 1');
             expect(created.type).toBe('支线');
             expect(created.lores).toEqual(['林动']);
-            expect(fileContent).toContain('**类型**：支线');
+            expect(fileContent).toContain('<!-- wn-type: 支线 -->');
             expect(fileContent).toContain('<!-- wn-lore: 林动 -->');
 
             let pending = manager.parsePendingEvents(fileContent, 'Book 1');
@@ -3221,6 +3245,87 @@ timeline:
                 lores: ['宗门']
             });
             expect(harness.fmMap.get(harness.ch1.path)?.timeline).toBe('第2天');
+        });
+
+        it('preserves untyped and lore-less items in mixed-type nodes across move, moveToPending, and split', async () => {
+            makeVaultHarness(
+                '## 第1天\n\n- 有类型事件 <!-- wn-type: 主线 --> <!-- wn-lore: 角色A -->\n- 素色事件\n\n---\n\n## 第2天\n\n- 目标事件 <!-- wn-type: 支线 --> <!-- wn-lore: 角色B -->\n\n---\n'
+            );
+            // 1. Reorder / move untyped item to another node — must remain untyped & lore-less
+            const doc1 = (await manager.loadDocument('Book 1'))!;
+            await manager.moveEventItem(0, 1, 1, 1, 'Book 1', doc1.entries[0].items![1], doc1.entries[0], doc1.entries[1]);
+            const doc2 = (await manager.loadDocument('Book 1'))!;
+            const movedPlain = doc2.entries[1].items!.find(it => it.description === '素色事件')!;
+            expect(movedPlain.type).toBeUndefined();
+            expect(movedPlain.lores).toBeUndefined();
+
+            // 2. Move the only typed item out to pending — remaining untyped item in node 2 must stay untyped & lore-less
+            await manager.moveEventToPending(1, 0, 'Book 1', doc2.entries[1].items![0], doc2.entries[1]);
+            const doc3 = (await manager.loadDocument('Book 1'))!;
+            expect(doc3.entries[1].type).toBe('');
+            expect(doc3.entries[1].lores).toBeUndefined();
+            expect(doc3.entries[1].items![0].description).toBe('素色事件');
+            expect(doc3.entries[1].items![0].type).toBeUndefined();
+            expect(doc3.entries[1].items![0].lores).toBeUndefined();
+
+            // 3. Split the only typed item out of a mixed node via createNodeFromEventItem
+            await manager.appendEntry({
+                time: '第2天',
+                type: '伏笔',
+                description: '新伏笔',
+                chapter: '',
+                rawBlock: '',
+                lores: ['角色C'],
+                items: [{ description: '新伏笔', chapter: '', type: '伏笔', lores: ['角色C'] }]
+            }, 'Book 1');
+            const doc4 = (await manager.loadDocument('Book 1'))!;
+            const typedIdx = doc4.entries[1].items!.findIndex(it => it.description === '新伏笔');
+            await manager.createNodeFromEventItem(
+                1,
+                typedIdx,
+                { time: '第3天' },
+                { afterEntryIndex: 1, expectedAfterEntry: doc4.entries[1] },
+                'Book 1',
+                doc4.entries[1].items![typedIdx],
+                doc4.entries[1]
+            );
+            const doc5 = (await manager.loadDocument('Book 1'))!;
+            expect(doc5.entries[1].type).toBe('');
+            expect(doc5.entries[1].lores).toBeUndefined();
+            expect(doc5.entries[1].items![0].type).toBeUndefined();
+            expect(doc5.entries[1].items![0].lores).toBeUndefined();
+        });
+
+        it('stabilizes target node wn-node ID when appendEntry or addPendingEvent references endNode by time', async () => {
+            makeVaultHarness(
+                '## 起始日\n\n- 开端\n\n---\n\n## 终局日\n\n- 结尾\n\n---\n'
+            );
+
+            await manager.appendEntry({
+                time: '起始日',
+                type: '主线',
+                description: '持续主线',
+                chapter: '',
+                rawBlock: '',
+                items: [{ description: '持续主线', chapter: '', type: '主线', endNode: '终局日' }]
+            }, 'Book 1');
+
+            const docAfterAppend = (await manager.loadDocument('Book 1'))!;
+            const endNodeId = docAfterAppend.entries[1].nodeId;
+            expect(endNodeId).toMatch(/^nd_/);
+            const appendedItem = docAfterAppend.entries[0].items!.find(it => it.description === '持续主线')!;
+            expect(appendedItem.endNode).toBe(endNodeId);
+
+            // Also verify addPendingEvent stabilizes endNode against a node without nodeId yet
+            const added = await manager.addPendingEvent({
+                description: '待排持续事件',
+                endNode: '起始日'
+            }, 'Book 1');
+            const docAfterPending = (await manager.loadDocument('Book 1'))!;
+            const startNodeId = docAfterPending.entries[0].nodeId;
+            expect(startNodeId).toMatch(/^nd_/);
+            expect(added.event.endNode).toBe(startNodeId);
+            expect(docAfterPending.pendingEvents[0].endNode).toBe(startNodeId);
         });
     });
 });

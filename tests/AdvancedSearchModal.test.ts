@@ -639,8 +639,15 @@ describe('AdvancedSearchModal source leaf routing', () => {
 			renderSearchResults: (res: typeof results, id?: number) => Promise<void>;
 		}).renderSearchResults(results, searchId);
 
+		const firstPageItems = container.querySelectorAll('.wn-advanced-search-match-item');
+		expect(firstPageItems).toHaveLength(50);
+		const loadMoreBtn = container.querySelector('.wn-advanced-search-load-more');
+		expect(loadMoreBtn).not.toBeNull();
+		loadMoreBtn?.dispatchEvent('click');
+
 		const items = container.querySelectorAll('.wn-advanced-search-match-item');
 		expect(items).toHaveLength(60);
+		expect(container.querySelector('.wn-advanced-search-load-more')).toBeNull();
 		const querySelectorAll = container.querySelectorAll.bind(container);
 		vi.spyOn(container, 'querySelectorAll').mockImplementation(selector =>
 			selector === '.wn-advanced-search-match-item.is-selected'
@@ -652,6 +659,44 @@ describe('AdvancedSearchModal source leaf routing', () => {
 		items[1].dispatchEvent('click', { stopPropagation: vi.fn() });
 		expect(items[0].hasClass('is-selected')).toBe(false);
 		expect(items[1].hasClass('is-selected')).toBe(true);
+	});
+
+	it('lazily renders custom scope folder children on expand and syncs checkbox state', () => {
+		const childFile = Object.assign(new TFile(), { basename: '第一章', name: '第一章.md', path: 'BookA/第一章.md', extension: 'md' });
+		const bookFolder = Object.assign(new TFolder(), { name: 'BookA', path: 'BookA', children: [childFile], isRoot: () => false });
+		const rootFolder = Object.assign(new TFolder(), { name: '', path: '/', children: [bookFolder], isRoot: () => true });
+
+		const app = {
+			vault: { getRoot: vi.fn().mockReturnValue(rootFolder) },
+			workspace: { getLeavesOfType: vi.fn().mockReturnValue([]) }
+		};
+		const plugin = {
+			settings: { advancedSearchQuery: '', customSortOrder: {} }
+		} as unknown as AdvancedSearchModalPlugin;
+		const modal = new AdvancedSearchModal(app as never, plugin);
+		const customScopeContainer = new MockElement('div');
+		(modal as unknown as { searchScope: string }).searchScope = 'custom';
+		(modal as unknown as { customScopeContainer: MockElement }).customScopeContainer = customScopeContainer;
+
+		(modal as unknown as { renderCustomScopeSettings: (c: MockElement) => void }).renderCustomScopeSettings(customScopeContainer);
+
+		// Before expanding, only the top-level folder checkbox exists
+		expect(customScopeContainer.querySelectorAll('.wn-advanced-search-checkbox')).toHaveLength(1);
+
+		// Check parent folder before expanding
+		const parentCheckbox = customScopeContainer.querySelector('.wn-advanced-search-checkbox') as unknown as MockElement & { checked: boolean };
+		parentCheckbox.checked = true;
+		parentCheckbox.dispatchEvent('change');
+
+		// Now expand the folder
+		const arrow = customScopeContainer.querySelector('.wn-advanced-search-tree-arrow');
+		expect(arrow).not.toBeNull();
+		arrow?.dispatchEvent('click');
+
+		const checkboxes = customScopeContainer.querySelectorAll('.wn-advanced-search-checkbox') as unknown as Array<MockElement & { checked: boolean; dataset: Record<string, string> }>;
+		expect(checkboxes).toHaveLength(2);
+		expect(checkboxes[1].dataset.path).toBe('BookA/第一章.md');
+		expect(checkboxes[1].checked).toBe(true);
 	});
 
 	it('correctly handles CRLF normalization, frontmatter exclusion, and multiline coordinates', async () => {

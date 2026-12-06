@@ -509,3 +509,34 @@ body:is(.is-phone, .is-tablet) .wn-timeline-view-container .wn-timeline-actions 
 	outline: 2px solid var(--wn-status-failed);
 	outline-offset: 1px;
 }
+
+
+/* Sidebar Timeline Left Major Event Gutter & Inline Continues Icon */
+.wn-timeline-list.has-span-gutter {
+	position: relative;
+	padding-left: var(--wn-timeline-span-gutter-width, 0px);
+}
+
+.wn-timeline-item.is-span-highlighted > .wn-timeline-content {
+	background: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-secondary));
+	border-top-color: var(--interactive-accent);
+}
+
+.wn-timeline-view-continues-icon {
+	display: inline-flex;
+	align-items: center;
+	vertical-align: -0.15em;
+	line-height: 1;
+	margin-left: 5px;
+	color: var(--text-muted);
+	cursor: help;
+}
+
+.wn-timeline-view-continues-icon svg {
+	width: 13px;
+	height: 13px;
+}
+
+.wn-timeline-view-continues-icon:hover {
+	color: var(--interactive-accent);
+}

@@ -36,6 +36,8 @@ interface PendingYieldWait {
 	resolve: () => void;
 }
 
+const SEARCH_RESULTS_PAGE_SIZE = 50;
+
 export class AdvancedSearchModal extends Modal {
 	plugin: AdvancedSearchModalPlugin;
 	query: string = '';
@@ -185,16 +187,16 @@ export class AdvancedSearchModal extends Modal {
 	}
 
 	private renderFolderTree(container: HTMLElement, folder: TFolder) {
-		const children = folder.children.filter(f => f instanceof TFolder || (f instanceof TFile && f.extension === 'md'))
-			.sort((a, b) => this.compareFiles(a, b));
+		const hasChildren = folder.children.some(f => f instanceof TFolder || (f instanceof TFile && f.extension === 'md'));
 
 		const itemContainer = container.createDiv({ cls: 'wn-advanced-search-tree-item' });
 		
 		const headerEl = itemContainer.createDiv({ cls: 'wn-advanced-search-tree-header' });
 		
 		let childrenContainer: HTMLElement | null = null;
+		let childrenRendered = false;
 		
-		if (children.length > 0) {
+		if (hasChildren) {
 			const arrow = headerEl.createSpan({ text: '▶ ', cls: 'wn-advanced-search-tree-arrow' });
 			
 			childrenContainer = itemContainer.createDiv({ cls: 'wn-advanced-search-tree-children' });
@@ -204,6 +206,20 @@ export class AdvancedSearchModal extends Modal {
 				if (!childrenContainer) return;
 				const isHidden = childrenContainer.hidden;
 				if (isHidden) {
+					if (!childrenRendered) {
+						childrenRendered = true;
+						const children = folder.children
+							.filter(f => f instanceof TFolder || (f instanceof TFile && f.extension === 'md'))
+							.sort((a, b) => this.compareFiles(a, b));
+						for (const child of children) {
+							if (child instanceof TFolder) {
+								this.renderFolderTree(childrenContainer, child);
+							} else if (child instanceof TFile) {
+								this.renderFileTreeItem(childrenContainer, child);
+							}
+						}
+						this.updateCheckboxStates(childrenContainer);
+					}
 					childrenContainer.hidden = false;
 					arrow.innerText = '▼ ';
 				} else {
@@ -230,17 +246,6 @@ export class AdvancedSearchModal extends Modal {
 		checkbox.addEventListener('change', () => {
 			this.toggleSelection(folder, checkbox.checked);
 		});
-		
-		if (childrenContainer) {
-			for (const child of children) {
-				if (child instanceof TFolder) {
-					this.renderFolderTree(childrenContainer, child);
-				} else if (child instanceof TFile) {
-					// 渲染文件
-					this.renderFileTreeItem(childrenContainer, child);
-				}
-			}
-		}
 	}
 
 	private renderFileTreeItem(container: HTMLElement, file: TFile) {
@@ -303,9 +308,9 @@ export class AdvancedSearchModal extends Modal {
 		this.updateCheckboxStates();
 	}
 
-	private updateCheckboxStates() {
-		if (!this.customScopeContainer) return;
-		const checkboxes = this.customScopeContainer.querySelectorAll('input[type="checkbox"]');
+	private updateCheckboxStates(scopeEl: HTMLElement | null = this.customScopeContainer) {
+		if (!scopeEl) return;
+		const checkboxes = scopeEl.querySelectorAll('.wn-advanced-search-checkbox');
 		checkboxes.forEach((cb: Element) => {
 			const checkbox = cb as HTMLInputElement;
 			const path = checkbox.dataset.path;
@@ -648,7 +653,7 @@ export class AdvancedSearchModal extends Modal {
 			if (searchId !== this.activeSearchId) return;
 
 			// 4. 渲染结果
-			await this.renderSearchResults(results, searchId);
+			this.renderSearchResults(results, searchId);
 		} catch (err) {
 			if (searchId !== this.activeSearchId) return;
 			Logger.error('[WebNovel-Debug] 高级搜索执行失败:', err);
@@ -657,7 +662,7 @@ export class AdvancedSearchModal extends Modal {
 		}
 	}
 
-	private async renderSearchResults(
+	private renderSearchResults(
 		results: {
 			file: TFile;
 			snippets: {
@@ -676,7 +681,7 @@ export class AdvancedSearchModal extends Modal {
 			totalMatches: number;
 		}[],
 		searchId?: number
-	): Promise<void> {
+	): void {
 		if (searchId !== undefined && searchId !== this.activeSearchId) return;
 		this.resultsContainer.empty();
 
@@ -691,39 +696,82 @@ export class AdvancedSearchModal extends Modal {
 		});
 
 		const listEl = this.resultsContainer.createDiv({ cls: 'wn-advanced-search-results-list' });
+		const totalRenderableMatches = results.reduce((sum, item) => sum + item.snippets.length, 0);
+		let fileIndex = 0;
+		let snippetIndex = 0;
+		let renderedMatches = 0;
+		let currentFileEl: HTMLElement | null = null;
+		let currentFileIdx = -1;
+		let loadMoreWrap: HTMLElement | null = null;
 
-		let domItemsRendered = 0;
-		for (const result of results) {
+		const renderNextPage = (): void => {
 			if (searchId !== undefined && searchId !== this.activeSearchId) return;
-			const fileItem = listEl.createDiv({ cls: 'wn-advanced-search-file-item' });
-			
-			fileItem.createDiv({ text: `${result.file.basename} (${t('modal.matches-count', { count: result.totalMatches })})`, cls: 'wn-advanced-search-file-title' });
+			if (loadMoreWrap) {
+				loadMoreWrap.remove();
+				loadMoreWrap = null;
+			}
 
-			for (const snippet of result.snippets) {
-				const matchEl = fileItem.createDiv({ cls: 'wn-advanced-search-match-item' });
-				matchEl.createSpan({ text: '...' + snippet.prefix });
-				matchEl.createSpan({ text: snippet.highlight, cls: 'wn-advanced-search-highlight' });
-				matchEl.createSpan({ text: snippet.suffix + '...' });
+			let pageRendered = 0;
+			while (fileIndex < results.length && pageRendered < SEARCH_RESULTS_PAGE_SIZE) {
+				const result = results[fileIndex];
+				if (currentFileIdx !== fileIndex || !currentFileEl) {
+					currentFileEl = listEl.createDiv({ cls: 'wn-advanced-search-file-item' });
+					currentFileEl.createDiv({
+						text: `${result.file.basename} (${t('modal.matches-count', { count: result.totalMatches })})`,
+						cls: 'wn-advanced-search-file-title'
+					});
+					currentFileIdx = fileIndex;
+				}
 
-				// 点击跳转
-				matchEl.addEventListener('click', (e) => {
-					e.stopPropagation();
-					this.resultsContainer.querySelectorAll('.wn-advanced-search-match-item.is-selected').forEach(el => el.classList.remove('is-selected'));
-					matchEl.classList.add('is-selected');
-					this.openSearchResult(result.file, snippet);
-				});
+				while (snippetIndex < result.snippets.length && pageRendered < SEARCH_RESULTS_PAGE_SIZE) {
+					const snippet = result.snippets[snippetIndex];
+					const matchEl = currentFileEl.createDiv({ cls: 'wn-advanced-search-match-item' });
+					matchEl.createSpan({ text: '...' + snippet.prefix });
+					matchEl.createSpan({ text: snippet.highlight, cls: 'wn-advanced-search-highlight' });
+					matchEl.createSpan({ text: snippet.suffix + '...' });
 
-				domItemsRendered++;
-				if (domItemsRendered % 50 === 0 && searchId !== undefined) {
-					await this.yieldToEventLoop(searchId);
-					if (searchId !== this.activeSearchId) return;
+					// 点击跳转
+					matchEl.addEventListener('click', (e) => {
+						e.stopPropagation();
+						this.resultsContainer.querySelectorAll('.wn-advanced-search-match-item.is-selected').forEach(el => el.classList.remove('is-selected'));
+						matchEl.classList.add('is-selected');
+						this.openSearchResult(result.file, snippet);
+					});
+
+					snippetIndex++;
+					renderedMatches++;
+					pageRendered++;
+				}
+
+				if (snippetIndex >= result.snippets.length) {
+					if (result.totalMatches > result.snippets.length) {
+						currentFileEl.createDiv({
+							text: t('modal.more-matches', { count: result.totalMatches - result.snippets.length }),
+							cls: 'wn-advanced-search-match-more'
+						});
+					}
+					fileIndex++;
+					snippetIndex = 0;
+					currentFileEl = null;
+					currentFileIdx = -1;
 				}
 			}
 
-			if (result.totalMatches > result.snippets.length) {
-				fileItem.createDiv({ text: t('modal.more-matches', { count: result.totalMatches - result.snippets.length }), cls: 'wn-advanced-search-match-more' });
+			const remaining = totalRenderableMatches - renderedMatches;
+			if (remaining > 0) {
+				loadMoreWrap = this.resultsContainer.createDiv({ cls: 'wn-advanced-search-load-more-wrap' });
+				const loadMoreBtn = loadMoreWrap.createEl('button', {
+					cls: 'wn-advanced-search-load-more',
+					text: t('modal.load-more-results', { remaining })
+				});
+				loadMoreBtn.type = 'button';
+				loadMoreBtn.addEventListener('click', () => {
+					renderNextPage();
+				});
 			}
-		}
+		};
+
+		renderNextPage();
 	}
 
 	onClose() {

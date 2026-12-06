@@ -102,6 +102,17 @@
 	padding: 4px;
 }
 
+.wn-advanced-search-load-more-wrap {
+	display: flex;
+	justify-content: center;
+	padding-top: 8px;
+}
+
+.wn-advanced-search-load-more {
+	font-size: 0.85em;
+	cursor: pointer;
+}
+
 
 .wn-advanced-search-highlight {
 	background-color: var(--text-highlight-bg);

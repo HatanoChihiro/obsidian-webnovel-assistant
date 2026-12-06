@@ -478,7 +478,7 @@ export class CommandManager {
 
 	private getCanonicalChapterNeighbor(file: TFile, offset: -1 | 1): TFile | null {
 		const manager = this.plugin.immersiveManuscriptManager;
-		const chapters = this.plugin.immersiveModeManager.isManuscriptModeActive() && typeof manager.getVisibleBookChaptersForFile === 'function'
+		const chapters = this.plugin.immersiveModeManager.isManuscriptModeActive() && manager.getVisibleBookChaptersForFile
 			? manager.getVisibleBookChaptersForFile(file, file.path)
 			: manager.getBookChaptersForFile(file);
 		const currentIndex = chapters.findIndex(chapter => chapter.path === file.path);

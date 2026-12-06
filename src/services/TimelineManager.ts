@@ -5,457 +5,96 @@ import { t } from '../i18n';
 
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 
-import { escapeRegex } from '../utils/validation';
-import { getDefaultFileName, getDefaultFileNameCandidates, getTimelineLabel } from '../i18n/data-keys';
+import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 
 import { SerializedWriter } from '../utils/SerializedWriter';
 import { ChapterSorter } from './ChapterSorter';
+import {
+	NODE_ID_COMMENT_REGEX,
+	TIME_PENDING_COMMENT_REGEX,
+	aggregateTimelineChapterLists,
+	createTimelineEntityId,
+	deepCloneEntry,
+	deepCloneItem,
+	deepClonePendingEvent,
+	deepCloneSpan,
+	deepFreezeEntry,
+	entryIdentityIgnoringImportance as computeEntryIdentityIgnoringImportance,
+	getTimelineEntryLores,
+	getTimelineEntryTypes,
+	getTimelineItemLores,
+	getTimelineItemType,
+	isTimelineItemNonEmpty,
+	matchesPendingTimelineEvent,
+	normalizeTimelineEntryForSnapshot,
+	parseTimelineChapterList,
+	resolvePendingTimelineIndex,
+	resolveTimelineNodeRefIndex,
+	resolveTimelineSpanIndex,
+	serializeTimelineChapterList,
+	splitTimelineSections,
+	timelineNodeKey,
+	type ChapterTimelineNode,
+	type PendingTimelineEvent,
+	type TimelineDocument,
+	type TimelineEntry,
+	type TimelineInsertAnchor,
+	type TimelineItem,
+	type TimelineSourceLine,
+	type TimelineSpan
+} from './timeline/TimelineModel';
+import {
+	findTimelineEntryHeadingOffset,
+	parseTimelineContent as parseTimelineContentCore,
+	parseTimelinePendingEvents,
+	parseTimelineSpans
+} from './timeline/TimelineParser';
+import {
+	formatTimelineEntry,
+	formatTimelinePendingSection,
+	formatTimelineSpansSection,
+	matchesTimelineEntry,
+	patchTimelineItemImportance as patchTimelineItemImportanceCore,
+	replaceTimelinePendingSection,
+	replaceTimelineSpansSection,
+	resolveTargetTimelineIndex,
+	serializeTimelineDocument
+} from './timeline/TimelineSerializer';
+import {
+	buildChapterToTimelineNodesMap,
+	getTimelineNodesForChapterFile
+} from './timeline/TimelineChapterIndex';
 
-
-
-export interface TimelineItem {
-	description: string;
-	chapter: string;
-	origin?: string;
-	important?: boolean;
-	type?: string;
-	lores?: string[];
-}
-
-export interface TimelineEntry {
-	time: string;
-	timePending?: boolean;
-	nodeId?: string;
-	type?: string;
-	description: string;
-	chapter: string;
-	rawBlock: string;
-	origin?: string;
-	important?: boolean;
-	lores?: string[];
-	items?: TimelineItem[];
-}
-
-export interface PendingTimelineEvent {
-	id: string;
-	description: string;
-	chapter: string;
-	origin?: string;
-	important?: boolean;
-	type?: string;
-	lores?: string[];
-}
-
-export interface TimelineDocument {
-	entries: TimelineEntry[];
-	pendingEvents: PendingTimelineEvent[];
-}
-
-export interface TimelineInsertAnchor {
-	afterEntryIndex?: number;
-	expectedAfterEntry?: TimelineEntry;
-	beforeEntryIndex?: number;
-	expectedBeforeEntry?: TimelineEntry;
-	fallbackIndex?: number;
-}
-
-export interface ChapterTimelineNode {
-	time: string;
-	timePending?: boolean;
-	nodeId?: string;
-	type?: string;
-	lores?: string[];
-	items: TimelineItem[];
-	entry: TimelineEntry;
-}
-
-const PENDING_SECTION_START_MARKER = '<!-- wn-pending-events:start -->';
-const PENDING_SECTION_END_MARKER = '<!-- wn-pending-events:end -->';
-const PENDING_SECTION_MARKER_REGEX = /^<!--[ \t]*wn-pending-events:(start|end)[ \t]*-->[ \t]*\r?$/gm;
-const TIME_PENDING_COMMENT_REGEX = /<!--\s*wn-time-pending\s*-->/;
-const NODE_ID_COMMENT_REGEX = /<!--\s*wn-node:\s*([a-zA-Z0-9_-]+)\s*-->/;
-const PENDING_ID_COMMENT_REGEX = /<!--\s*wn-pending-id:\s*([a-zA-Z0-9_-]+)\s*-->/;
-
-interface TimelineSourceLine {
-	start: number;
-	end: number;
-}
-
-let timelineEntityIdCounter = 0;
-
-export function createTimelineEntityId(prefix: 'nd' | 'pe'): string {
-	timelineEntityIdCounter += 1;
-	const ts = Date.now().toString(36);
-	const seq = timelineEntityIdCounter.toString(36);
-	const rand = Math.random().toString(36).slice(2, 6);
-	return `${prefix}_${ts}_${seq}_${rand}`;
-}
-
-export function getTimelineNodeDisplayTime(node: Pick<TimelineEntry, 'time' | 'timePending'>): string {
-	return node.timePending ? t('timeline.time-pending') : node.time;
-}
-
-export function getTimelineEntryLocateCandidates(entry: Pick<TimelineEntry, 'time' | 'timePending' | 'nodeId'>): string[] {
-	const nodeMarker = entry.nodeId ? 'wn-node: ' + entry.nodeId : '';
-	if (entry.timePending) {
-		const displayLabel = getTimelineNodeDisplayTime(entry);
-		const fileLabel = getTimelineLabel('timePending');
-		return [
-			nodeMarker,
-			`## ${fileLabel}`,
-			`## ${displayLabel}`,
-			displayLabel
-		].filter(Boolean);
-	}
-	return [nodeMarker, `## ${entry.time}`, `# ${entry.time}`, entry.time].filter(Boolean);
-}
-
-function stableShortHash(input: string): string {
-	let hash = 2166136261;
-	for (let i = 0; i < input.length; i++) {
-		hash ^= input.charCodeAt(i);
-		hash = Math.imul(hash, 16777619);
-	}
-	return (hash >>> 0).toString(36);
-}
-
-function splitTimelineSections(content: string): {
-	mainContent: string;
-	pendingSectionContent: string;
-	pendingRawBlock: string;
-	pendingStart: number;
-	pendingEnd: number;
-} {
-	let startMarker: RegExpExecArray | undefined;
-	for (const marker of content.matchAll(PENDING_SECTION_MARKER_REGEX)) {
-		if (marker[1] === 'start') {
-			startMarker = marker;
-		} else if (startMarker) {
-			const pendingStart = startMarker.index;
-			const end = marker.index + marker[0].length;
-			const pendingEnd = end + (content[end] === '\n' ? 1 : 0);
-			return {
-				mainContent: content.slice(0, pendingStart) + content.slice(pendingEnd),
-				pendingSectionContent: content.slice(pendingStart + startMarker[0].length, marker.index),
-				pendingRawBlock: content.slice(pendingStart, pendingEnd),
-				pendingStart,
-				pendingEnd
-			};
-		}
-	}
-	return { mainContent: content, pendingSectionContent: '', pendingRawBlock: '', pendingStart: -1, pendingEnd: -1 };
-}
-
-export function getTimelineEntryItems(
-	entry: Pick<Partial<TimelineEntry>, 'items' | 'description' | 'chapter' | 'origin' | 'important' | 'type' | 'lores'> | undefined,
-	options?: { ensureNonEmpty?: boolean }
-): TimelineItem[] {
-	if (!entry) {
-		return options?.ensureNonEmpty
-			? [{ description: '', chapter: '', origin: '' }]
-			: [];
-	}
-	if (entry.items !== undefined) {
-		if (entry.items.length > 0 || !options?.ensureNonEmpty) {
-			return entry.items;
-		}
-	}
-	const hasContent = Boolean(entry.description || entry.chapter || entry.origin || entry.important);
-	if (hasContent || options?.ensureNonEmpty) {
-		return [{
-			description: entry.description || '',
-			chapter: entry.chapter || '',
-			origin: entry.origin,
-			important: entry.important,
-			type: entry.type,
-			lores: entry.lores ? [...entry.lores] : undefined
-		}];
-	}
-	return [];
-}
-
-export function getTimelineItemType(
-	item: Pick<TimelineItem, 'type'>,
-	entry?: Pick<TimelineEntry, 'type' | 'items'>
-): string {
-	if (item.type !== undefined) return item.type.trim();
-	if (entry?.items?.some(it => it.type !== undefined)) return '';
-	return entry?.type?.trim() || '';
-}
-
-export function getTimelineEntryTypes(
-	entry: Pick<TimelineEntry, 'type' | 'items'>
-): string[] {
-	const types: string[] = [];
-	const pushType = (raw?: string) => {
-		const trimmed = raw?.trim() || '';
-		if (trimmed && !types.includes(trimmed)) {
-			types.push(trimmed);
-		}
-	};
-	if (entry.items && entry.items.length > 0) {
-		for (const item of entry.items) {
-			pushType(getTimelineItemType(item, entry));
-		}
-	} else {
-		pushType(entry.type);
-	}
-	return types;
-}
-
-export function getTimelineItemLores(
-	item: Pick<TimelineItem, 'lores'>,
-	entry?: Pick<TimelineEntry, 'lores' | 'items'>
-): string[] {
-	if (item.lores !== undefined) {
-		return [...new Set(item.lores.map(l => l.trim()).filter(Boolean))];
-	}
-	if (entry?.items?.some(it => it.lores !== undefined)) {
-		return [];
-	}
-	return [...new Set((entry?.lores || []).map(l => l.trim()).filter(Boolean))];
-}
-
-export function getTimelineEntryLores(
-	entry: Pick<TimelineEntry, 'lores' | 'items'>
-): string[] {
-	const lores: string[] = [];
-	const pushLore = (raw?: string) => {
-		const trimmed = raw?.trim() || '';
-		if (trimmed && !lores.includes(trimmed)) {
-			lores.push(trimmed);
-		}
-	};
-	if (entry.items && entry.items.length > 0) {
-		for (const item of entry.items) {
-			for (const lore of getTimelineItemLores(item, entry)) {
-				pushLore(lore);
-			}
-		}
-	} else {
-		for (const lore of entry.lores || []) {
-			pushLore(lore);
-		}
-	}
-	return lores;
-}
-
-export function timelineNodeKey(node: Pick<TimelineEntry, 'time' | 'timePending' | 'nodeId' | 'type' | 'lores'>): string {
-	if (node.timePending) {
-		return JSON.stringify(['__wn_time_pending__', node.nodeId?.trim() || '']);
-	}
-	return JSON.stringify([node.time.trim()]);
-}
-
-export function filterTimelineEntries<T extends Pick<TimelineEntry, 'type' | 'lores' | 'items'>>(
-	entries: readonly T[],
-	selectedTypes: readonly string[] | ReadonlySet<string> = [],
-	selectedLores: readonly string[] | ReadonlySet<string> = []
-): T[] {
-	const typeSet = selectedTypes instanceof Set
-		? selectedTypes
-		: new Set(selectedTypes);
-	const loreSet = selectedLores instanceof Set
-		? selectedLores
-		: new Set(selectedLores);
-
-	const hasTypeFilter = typeSet.size > 0;
-	const hasLoreFilter = loreSet.size > 0;
-
-	if (!hasTypeFilter && !hasLoreFilter) {
-		return [...entries];
-	}
-
-	return entries.filter(entry => {
-		if (entry.items && entry.items.length > 0) {
-			return entry.items.some(item => {
-				if (hasTypeFilter) {
-					const itemType = getTimelineItemType(item, entry);
-					if (!itemType || !typeSet.has(itemType)) return false;
-				}
-				if (hasLoreFilter) {
-					const itemLores = getTimelineItemLores(item, entry);
-					if (!itemLores.some(lore => loreSet.has(lore))) return false;
-				}
-				return true;
-			});
-		}
-		if (hasTypeFilter) {
-			const entryTypes = getTimelineEntryTypes(entry);
-			if (!entryTypes.some(type => typeSet.has(type))) {
-				return false;
-			}
-		}
-		if (hasLoreFilter) {
-			const entryLores = getTimelineEntryLores(entry);
-			if (!entryLores.some(lore => loreSet.has(lore))) {
-				return false;
-			}
-		}
-		return true;
-	});
-}
-
-export function parseLoreComment(raw: string): string[] {
-	const trimmed = raw.trim();
-	if (!trimmed) return [];
-	if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-		try {
-			const parsed = JSON.parse(trimmed) as unknown;
-			if (Array.isArray(parsed)) {
-				return parsed.map(x => String(x).trim()).filter(Boolean);
-			}
-		} catch {
-			// Fallback to delimiter splitting
-		}
-	}
-	return trimmed.split(/[,，;；]/).map(s => s.trim()).filter(Boolean);
-}
-
-export function formatLoreComment(lores: string[]): string {
-	const clean = lores.map(l => l.trim()).filter(Boolean);
-	if (clean.length === 0) return '';
-	const needsJson = clean.some(l => l.includes(',') || l.includes('，') || l.includes(';') || l.includes('；'));
-	const serialized = needsJson ? JSON.stringify(clean) : clean.join(', ');
-	return `<!-- wn-lore: ${serialized} -->`;
-}
-
-export function parseTimelineChapterList(raw?: string | null): string[] {
-	if (!raw || typeof raw !== 'string') return [];
-	const trimmed = raw.trim();
-	if (!trimmed) return [];
-	if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-		try {
-			const parsed = JSON.parse(trimmed) as unknown;
-			if (Array.isArray(parsed) && parsed.every(item => typeof item === 'string')) {
-				return parsed.map(x => x.trim()).filter(Boolean);
-			}
-		} catch {
-			// Fallback to delimiter splitting
-		}
-	}
-	return trimmed.split(/[,，]/).map(s => s.trim()).filter(Boolean);
-}
-
-export function serializeTimelineChapterList(chapters: string[]): string {
-	const clean = chapters.map(chapter => chapter.trim()).filter(Boolean);
-	if (clean.length === 0) return '';
-	const needsJson = clean.some(c =>
-		c.includes(',') ||
-		c.includes('，') ||
-		(c.startsWith('[') && c.endsWith(']'))
-	);
-	return needsJson ? JSON.stringify(clean) : clean.join(', ');
-}
-
-export function aggregateTimelineChapterLists(chapterLists: Array<string | undefined | null>): string {
-	const chapters: string[] = [];
-	for (const list of chapterLists) {
-		if (!list) continue;
-		chapters.push(...parseTimelineChapterList(list));
-	}
-	return serializeTimelineChapterList(chapters);
-}
-
-
-
-function deepCloneItem(item: TimelineItem): TimelineItem {
-	return {
-		description: item.description,
-		chapter: item.chapter,
-		origin: item.origin,
-		important: item.important,
-		type: item.type,
-		lores: item.lores ? [...item.lores] : undefined
-	};
-}
-
-export function deepClonePendingEvent(event: PendingTimelineEvent): PendingTimelineEvent {
-	return {
-		id: event.id,
-		description: event.description,
-		chapter: event.chapter,
-		origin: event.origin,
-		important: event.important,
-		type: event.type,
-		lores: event.lores ? [...event.lores] : undefined
-	};
-}
-
-export function deepCloneEntry(entry: TimelineEntry): TimelineEntry {
-	return {
-		time: entry.time,
-		timePending: entry.timePending ? true : undefined,
-		nodeId: entry.nodeId,
-		type: entry.type,
-		description: entry.description,
-		chapter: entry.chapter,
-		rawBlock: entry.rawBlock,
-		origin: entry.origin,
-		important: entry.important,
-		lores: entry.lores ? [...entry.lores] : undefined,
-		items: entry.items ? entry.items.map(deepCloneItem) : undefined
-	};
-}
-
-function deepFreezeEntry<T extends TimelineEntry | TimelineItem | PendingTimelineEvent>(obj: T): Readonly<T> {
-	if (!obj || typeof obj !== 'object') return obj;
-	Object.freeze(obj);
-	if ('items' in obj && Array.isArray(obj.items)) {
-		obj.items?.forEach(it => {
-			if (it && typeof it === 'object') {
-				if (Array.isArray(it.lores)) Object.freeze(it.lores);
-				Object.freeze(it);
-			}
-		});
-		Object.freeze(obj.items);
-	}
-	if ('lores' in obj && Array.isArray(obj.lores)) {
-		Object.freeze(obj.lores);
-	}
-	return obj;
-}
-
-function isTimelineItemNonEmpty(item: Pick<TimelineItem, 'description' | 'chapter' | 'origin' | 'important'>): boolean {
-	return Boolean(item.description?.trim() || item.chapter?.trim() || item.origin?.trim() || item.important);
-}
-
-function formatBulletItemLines(
-	item: Pick<TimelineItem, 'description' | 'chapter' | 'origin' | 'important' | 'lores'>,
-	pendingId?: string,
-	resolvedLores?: readonly string[]
-): string[] {
-	const result: string[] = [];
-	const descriptions = item.description ? item.description.split('\n').filter(line => line.trim()) : [];
-	const chapters = item.chapter ? parseTimelineChapterList(item.chapter) : [];
-	const chapterLinks = chapters.map(c => `[[${c}]]`).join(' ');
-	const loreList = resolvedLores !== undefined ? [...resolvedLores] : (item.lores || []);
-	const loreComment = loreList.length > 0 ? formatLoreComment(loreList) : '';
-	const idComment = pendingId ? `<!-- wn-pending-id: ${pendingId} -->` : '';
-
-	if (descriptions.length > 0) {
-		const firstLineParts: string[] = [descriptions[0]];
-		if (chapterLinks) firstLineParts.push(chapterLinks);
-		if (item.important) firstLineParts.push('<!-- wn-important -->');
-		if (loreComment) firstLineParts.push(loreComment);
-		if (item.origin) firstLineParts.push(`<!-- origin: ${item.origin.replace(/\n/g, ' ')} -->`);
-		if (idComment) firstLineParts.push(idComment);
-		result.push(`- ${firstLineParts.join(' ')}`);
-
-		for (let i = 1; i < descriptions.length; i++) {
-			result.push(`  ${descriptions[i]}`);
-		}
-	} else if (chapterLinks || item.origin || item.important || loreComment || idComment) {
-		const parts: string[] = [];
-		if (chapterLinks) parts.push(chapterLinks);
-		if (item.important) parts.push('<!-- wn-important -->');
-		if (loreComment) parts.push(loreComment);
-		if (item.origin) parts.push(`<!-- origin: ${item.origin.replace(/\n/g, ' ')} -->`);
-		if (idComment) parts.push(idComment);
-		if (parts.length > 0) result.push(`- ${parts.join(' ')}`);
-	}
-	return result;
-}
+export {
+	createTimelineEntityId,
+	getTimelineNodeDisplayTime,
+	getTimelineNodeRef,
+	resolveTimelineNodeRefIndex,
+	getTimelineEntryLocateCandidates,
+	getTimelineEntryItems,
+	getTimelineItemType,
+	getTimelineEntryTypes,
+	getTimelineItemLores,
+	getTimelineEntryLores,
+	timelineNodeKey,
+	filterTimelineEntries,
+	filterTimelineSpans,
+	parseLoreComment,
+	formatLoreComment,
+	parseTimelineChapterList,
+	serializeTimelineChapterList,
+	aggregateTimelineChapterLists,
+	deepClonePendingEvent,
+	deepCloneSpan,
+	deepCloneEntry,
+	type TimelineItem,
+	type TimelineEntry,
+	type PendingTimelineEvent,
+	type TimelineSpan,
+	type TimelineDocument,
+	type TimelineInsertAnchor,
+	type ChapterTimelineNode
+} from './timeline/TimelineModel';
 
 /**
  * 时间线管理服务
@@ -626,127 +265,28 @@ export class TimelineManager {
 		const folder = this.normalizeFolderPath(folderPath);
 		const content = await this.loadContent(folder);
 		if (content === null) return null;
-		if (!content || typeof content !== 'string') return { entries: [], pendingEvents: [] };
+		if (!content || typeof content !== 'string') return { entries: [], pendingEvents: [], spans: [] };
 		return this.parseDocument(content, folder);
 	}
 
 	parseDocument(content: string, folderPath?: string): TimelineDocument {
 		return {
 			entries: this.parseEntries(content, folderPath),
-			pendingEvents: this.parsePendingEvents(content, folderPath)
+			pendingEvents: this.parsePendingEvents(content, folderPath),
+			spans: this.parseSpans(content)
 		};
 	}
 
 	parsePendingEvents(content: string, folderPath?: string): PendingTimelineEvent[] {
-		if (!content || typeof content !== 'string') return [];
-		const { pendingSectionContent } = splitTimelineSections(content);
-		if (!pendingSectionContent.trim()) return [];
 		const bookFolder = folderPath !== undefined ? this.normalizeFolderPath(folderPath) : '';
+		const canonicalizer = folderPath !== undefined
+			? (rawLores: string[]) => this.canonicalizeLoreList(rawLores, bookFolder)
+			: undefined;
+		return parseTimelinePendingEvents(content, canonicalizer);
+	}
 
-		const lines = pendingSectionContent.split(/\r?\n/);
-		const events: PendingTimelineEvent[] = [];
-		const seenIds = new Set<string>();
-		const typeLabel = t('timeline.type-label');
-		const typeRegex = new RegExp(`^\\*\\*(?:Type|类型|類型|分類|${escapeRegex(typeLabel)})\\*\\*[:：]\\s*(.*)$`);
-		let currentType = '';
-		let i = 0;
-
-		while (i < lines.length) {
-			const line = lines[i];
-			const trimmedLine = line.trim();
-			if (!trimmedLine || trimmedLine.startsWith('#')) {
-				i++;
-				continue;
-			}
-			const typeMatch = trimmedLine.match(typeRegex);
-			if (typeMatch) {
-				currentType = typeMatch[1].trim();
-				i++;
-				continue;
-			}
-			if (line.startsWith('- ')) {
-				let desc = line.slice(2);
-				i++;
-				while (i < lines.length && lines[i].startsWith('  ') && !lines[i].startsWith('- ')) {
-					const continuationLine = lines[i].slice(2);
-					if (continuationLine.trim()) {
-						desc += '\n' + continuationLine;
-					}
-					i++;
-				}
-
-				let pendingId: string | undefined;
-				const idMatch = desc.match(PENDING_ID_COMMENT_REGEX);
-				if (idMatch) {
-					pendingId = idMatch[1];
-					desc = desc.replace(new RegExp(PENDING_ID_COMMENT_REGEX.source, 'g'), '').trim();
-				}
-
-				let important = false;
-				if (/<!--\s*wn-important\s*-->/.test(desc)) {
-					important = true;
-					desc = desc.replace(/<!--\s*wn-important\s*-->/g, '').trim();
-				}
-
-				let itemLores: string[] = [];
-				const loreMatch = desc.match(/<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->/);
-				if (loreMatch) {
-					const rawLores = parseLoreComment(loreMatch[1]);
-					itemLores = folderPath !== undefined
-						? this.canonicalizeLoreList(rawLores, bookFolder)
-						: [...new Set(rawLores.map(l => l.trim()).filter(Boolean))];
-					desc = desc.replace(/<!--\s*(?:wn-lore|lore):\s*[\s\S]+?\s*-->/g, '').trim();
-				}
-
-				let origin: string | undefined;
-				const originMatch = desc.match(/<!--\s*origin:\s*([\s\S]+?)\s*-->/);
-				if (originMatch) {
-					origin = originMatch[1];
-					desc = desc.replace(/<!--\s*origin:\s*[\s\S]+?\s*-->/g, '').trim();
-				}
-
-				const chapterMatches = desc.matchAll(/\[\[(.+?)\]\]/g);
-				const chapters: string[] = [];
-				for (const match of chapterMatches) {
-					chapters.push(match[1]);
-				}
-
-				desc = desc
-					.replace(/\[\[.+?\]\]/g, '')
-					.split('\n')
-					.map(text => text.trimEnd())
-					.join('\n')
-					.trim();
-
-				const chapter = serializeTimelineChapterList(chapters);
-				if (!pendingId && !desc && !chapter && !origin && !important) {
-					continue;
-				}
-
-				let resolvedId = pendingId;
-				if (!resolvedId || seenIds.has(resolvedId)) {
-					resolvedId = `pe_auto_${events.length}_${stableShortHash(`${desc}|${chapter}|${origin || ''}|${important ? '1' : '0'}|${currentType}`)}`;
-					while (seenIds.has(resolvedId)) {
-						resolvedId += '_x';
-					}
-				}
-				seenIds.add(resolvedId);
-
-				events.push({
-					id: resolvedId,
-					description: desc,
-					chapter,
-					origin,
-					important: important ? true : undefined,
-					type: currentType || undefined,
-					lores: itemLores.length > 0 ? itemLores : undefined
-				});
-				continue;
-			}
-			i++;
-		}
-
-		return events.map(deepClonePendingEvent);
+	parseSpans(content: string): TimelineSpan[] {
+		return parseTimelineSpans(content);
 	}
 
 	async loadContent(folderPath?: string): Promise<string | null> {
@@ -826,522 +366,61 @@ export class TimelineManager {
 		folderPath: string,
 		sourceSpans?: Map<TimelineItem, TimelineSourceLine[]>
 	): TimelineEntry[] {
-		if (!content || typeof content !== 'string') return [];
-		const { mainContent, pendingStart, pendingEnd } = splitTimelineSections(content);
-		if (!mainContent.trim()) return [];
-		const pendingDelta = pendingStart >= 0 ? pendingEnd - pendingStart : 0;
-		const toOrigLineSpan = (start: number, end: number): TimelineSourceLine => {
-			if (pendingStart >= 0 && start >= pendingStart) {
-				return { start: start + pendingDelta, end: end + pendingDelta };
-			}
-			return { start, end };
-		};
-		const bookFolder = folderPath;
-		const entries: TimelineEntry[] = [];
-		const blocks = mainContent.split(/\n---\n/);
-		const seenNodeIds = new Set<string>();
-		const typeLabel = t('timeline.type-label');
-		const typeRegex = new RegExp(`^\\*\\*(?:Type|类型|類型|分類|${escapeRegex(typeLabel)})\\*\\*[:：]\\s*(.*)$`);
-		let blockOffset = 0;
-
-		for (let blockIdx = 0; blockIdx < blocks.length; blockIdx++) {
-			const block = blocks[blockIdx];
-			const currentBlockOffset = blockOffset;
-			blockOffset += block.length + 5; // '\n---\n'.length
-			const trimmed = block.trim();
-			if (!trimmed.startsWith('## ')) continue;
-
-			const lines = trimmed.split('\n');
-			const lineSpans: TimelineSourceLine[] = [];
-			if (sourceSpans) {
-				let cursor = currentBlockOffset + block.length - block.trimStart().length;
-				for (const line of lines) {
-					lineSpans.push(toOrigLineSpan(cursor, cursor + line.length - (line.endsWith('\r') ? 1 : 0)));
-					cursor += line.length + 1;
-				}
-			}
-			let headingRaw = lines[0].replace(/^## /, '');
-			let timePending = false;
-			let nodeId: string | undefined;
-
-			if (TIME_PENDING_COMMENT_REGEX.test(headingRaw)) {
-				timePending = true;
-				headingRaw = headingRaw.replace(new RegExp(TIME_PENDING_COMMENT_REGEX.source, 'g'), '');
-			}
-			const headingNodeMatch = headingRaw.match(NODE_ID_COMMENT_REGEX);
-			if (headingNodeMatch) {
-				nodeId = headingNodeMatch[1];
-				headingRaw = headingRaw.replace(new RegExp(NODE_ID_COMMENT_REGEX.source, 'g'), '');
-			}
-
-			const items: TimelineItem[] = [];
-			const nodeLores: string[] = [];
-			const blockTypes: string[] = [];
-			let currentType: string = '';
-			let firstTypeLineIndex = -1;
-			let lastItemLineIndex = -1;
-
-			let i = 1;
-			while (i < lines.length) {
-				const line = lines[i];
-				const trimmedLine = line.trim();
-
-				// 跳过空行
-				if (!trimmedLine) {
-					i++;
-					continue;
-				}
-
-				// 检查独立的时间待定或节点标识注释
-				if (/^<!--\s*wn-time-pending\s*-->$/.test(trimmedLine)) {
-					timePending = true;
-					i++;
-					continue;
-				}
-				const blockNodeMatch = trimmedLine.match(/^<!--\s*wn-node:\s*([a-zA-Z0-9_-]+)\s*-->$/);
-				if (blockNodeMatch) {
-					if (!nodeId) nodeId = blockNodeMatch[1];
-					i++;
-					continue;
-				}
-
-				// 检查独立的块级设定注释
-				const blockLoreMatch = trimmedLine.match(/^<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->$/);
-				if (blockLoreMatch) {
-					const rawLores = parseLoreComment(blockLoreMatch[1]);
-					nodeLores.push(...this.canonicalizeLoreList(rawLores, bookFolder));
-					i++;
-					continue;
-				}
-
-				// 检查类型行
-				const typeMatch = trimmedLine.match(typeRegex);
-				if (typeMatch) {
-					if (firstTypeLineIndex === -1) firstTypeLineIndex = i;
-					let typeVal = typeMatch[1].trim();
-					const lineLoreMatch = typeVal.match(/<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->/);
-					if (lineLoreMatch) {
-						const rawLores = parseLoreComment(lineLoreMatch[1]);
-						nodeLores.push(...this.canonicalizeLoreList(rawLores, bookFolder));
-						typeVal = typeVal.replace(/<!--\s*(?:wn-lore|lore):\s*[\s\S]+?\s*-->/g, '').trim();
-					}
-					currentType = typeVal;
-					if (typeVal && !blockTypes.includes(typeVal)) {
-						blockTypes.push(typeVal);
-					}
-					i++;
-					continue;
-				}
-
-				// 跳过其他 ** 标记行（提取可能附带在行后的设定注释）
-				if (line.startsWith('**')) {
-					const lineLoreMatch = line.match(/<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->/);
-					if (lineLoreMatch) {
-						const rawLores = parseLoreComment(lineLoreMatch[1]);
-						nodeLores.push(...this.canonicalizeLoreList(rawLores, bookFolder));
-					}
-					i++;
-					continue;
-				}
-
-				// 处理列表项
-				if (line.startsWith('- ')) {
-					const itemStartLine = i;
-					lastItemLineIndex = i;
-					let desc = line.slice(2);
-
-					// 先收集后续的缩进行，再统一剖离隐藏元数据。
-					// origin 等历史注释可能位于续行，不能只解析首行。
-					i++;
-					while (i < lines.length && lines[i].startsWith('  ') && !lines[i].startsWith('- ')) {
-						lastItemLineIndex = i;
-						const continuationLine = lines[i].slice(2);
-						if (continuationLine.trim()) {
-							desc += '\n' + continuationLine;
-						}
-						i++;
-					}
-
-					// 提取隐藏的重要标记
-					let important = false;
-					if (/<!--\s*wn-important\s*-->/.test(desc)) {
-						important = true;
-						desc = desc.replace(/<!--\s*wn-important\s*-->/g, '').trim();
-					}
-
-					// 提取子事件行内的设定关联
-					let itemLores: string[] | undefined;
-					const loreMatch = desc.match(/<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->/);
-					if (loreMatch) {
-						const rawLores = parseLoreComment(loreMatch[1]);
-						const canonical = this.canonicalizeLoreList(rawLores, bookFolder);
-						if (canonical.length > 0) {
-							itemLores = canonical;
-						}
-						desc = desc.replace(/<!--\s*(?:wn-lore|lore):\s*[\s\S]+?\s*-->/g, '').trim();
-					}
-
-					// 提取隐藏的原文注释
-					let origin: string | undefined;
-					const originMatch = desc.match(/<!--\s*origin:\s*([\s\S]+?)\s*-->/);
-					if (originMatch) {
-						origin = originMatch[1];
-						desc = desc.replace(/<!--\s*origin:\s*[\s\S]+?\s*-->/g, '').trim();
-					}
-
-					// 提取所有 [[章节]] 链接
-					const chapterMatches = desc.matchAll(/\[\[(.+?)\]\]/g);
-					const chapters: string[] = [];
-					for (const match of chapterMatches) {
-						chapters.push(match[1]);
-					}
-
-					desc = desc
-						.replace(/\[\[.+?\]\]/g, '')
-						.split('\n')
-						.map(text => text.trimEnd())
-						.join('\n')
-						.trim();
-
-					const chapter = serializeTimelineChapterList(chapters);
-
-					const item: TimelineItem = {
-						description: desc,
-						chapter,
-						origin,
-						important,
-						type: firstTypeLineIndex >= 0 ? currentType : undefined,
-						lores: itemLores
-					};
-					items.push(item);
-					sourceSpans?.set(item, lineSpans.slice(itemStartLine, i));
-					continue;
-				}
-
-				i++;
-			}
-
-			// 检查是否为旧格式（类型在列表项之后/底部，或者没有列表项）
-			const isBottomLegacyType = firstTypeLineIndex !== -1 && (lastItemLineIndex === -1 || firstTypeLineIndex > lastItemLineIndex);
-			const primaryType = blockTypes[0] || '';
-
-			if (isBottomLegacyType && primaryType) {
-				for (const it of items) {
-					if (!it.type) it.type = primaryType;
-				}
-			} else if (firstTypeLineIndex !== -1) {
-				for (const it of items) {
-					if (it.type === undefined) it.type = '';
-				}
-			}
-
-			// 如果没有找到列表项，尝试从旧格式解析（H2 后的描述行）
-			if (items.length === 0) {
-				const descLines: string[] = [];
-				const descLineIndices: number[] = [];
-				let j = 1;
-				while (j < lines.length && !lines[j].startsWith('**') && !lines[j].startsWith('- ')) {
-					const l = lines[j].trim();
-					if (l) {
-						if (/^<!--\s*wn-time-pending\s*-->$/.test(l)) {
-							timePending = true;
-						} else if (/^<!--\s*wn-node:\s*([a-zA-Z0-9_-]+)\s*-->$/.test(l)) {
-							const match = l.match(/^<!--\s*wn-node:\s*([a-zA-Z0-9_-]+)\s*-->$/);
-							if (match && !nodeId) nodeId = match[1];
-						} else {
-							const blockLoreMatch = l.match(/^<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->$/);
-							if (blockLoreMatch) {
-								const rawLores = parseLoreComment(blockLoreMatch[1]);
-								nodeLores.push(...this.canonicalizeLoreList(rawLores, bookFolder));
-							} else {
-								descLines.push(l);
-								descLineIndices.push(j);
-							}
-						}
-					}
-					j++;
-				}
-				let description = descLines.join('\n');
-				if (description) {
-					let important = false;
-					if (/<!--\s*wn-important\s*-->/.test(description)) {
-						important = true;
-						description = description.replace(/<!--\s*wn-important\s*-->/g, '').trim();
-					}
-
-					const loreMatch = description.match(/<!--\s*(?:wn-lore|lore):\s*([\s\S]+?)\s*-->/);
-					if (loreMatch) {
-						const rawLores = parseLoreComment(loreMatch[1]);
-						nodeLores.push(...this.canonicalizeLoreList(rawLores, bookFolder));
-						description = description.replace(/<!--\s*(?:wn-lore|lore):\s*[\s\S]+?\s*-->/g, '').trim();
-					}
-
-					let origin: string | undefined;
-					const originMatch = description.match(/<!--\s*origin:\s*([\s\S]+?)\s*-->/);
-					if (originMatch) {
-						origin = originMatch[1];
-						description = description.replace(/<!--\s*origin:\s*[\s\S]+?\s*-->/g, '').trim();
-					}
-
-					const chapterMatches = description.matchAll(/\[\[(.+?)\]\]/g);
-					const chapters: string[] = [];
-					for (const match of chapterMatches) {
-						chapters.push(match[1]);
-					}
-					if (chapters.length > 0) {
-						description = description.replace(/\[\[.+?\]\]/g, '').trim();
-					}
-
-					const item: TimelineItem = {
-						description,
-						chapter: serializeTimelineChapterList(chapters),
-						origin,
-						important,
-						type: primaryType || undefined
-					};
-					items.push(item);
-					sourceSpans?.set(item, descLineIndices.map(lineIdx => lineSpans[lineIdx]));
-				}
-			}
-
-			const time = timePending ? '' : headingRaw.trim();
-			let resolvedNodeId = nodeId;
-			if (timePending || resolvedNodeId) {
-				if (!resolvedNodeId || seenNodeIds.has(resolvedNodeId)) {
-					resolvedNodeId = `nd_auto_${blockIdx}_${stableShortHash(trimmed)}`;
-					while (seenNodeIds.has(resolvedNodeId)) {
-						resolvedNodeId += '_x';
-					}
-				}
-				seenNodeIds.add(resolvedNodeId);
-			}
-
-			const uniqueLores = [...new Set(nodeLores)];
-			if (items.length === 0) {
-				entries.push({
-					time,
-					timePending: timePending ? true : undefined,
-					nodeId: resolvedNodeId,
-					type: primaryType,
-					description: '',
-					chapter: '',
-					rawBlock: trimmed,
-					items: [],
-					lores: uniqueLores.length > 0 ? uniqueLores : undefined
-				});
-				continue;
-			}
-
-			// Keep all type sections and event-level lores inside the same time-point node.
-			// Legacy block-level `<!-- wn-lore: ... -->` applies as fallback for items without explicit lores.
-			const normalizedItems: TimelineItem[] = items.map(item => {
-				const cleanType = item.type?.trim() || undefined;
-				const resolvedItemLores = item.lores && item.lores.length > 0
-					? [...new Set(item.lores)]
-					: (uniqueLores.length > 0 ? [...uniqueLores] : undefined);
-				const nextItem: TimelineItem = {
-					description: item.description,
-					chapter: item.chapter,
-					origin: item.origin,
-					important: item.important,
-					type: cleanType,
-					lores: resolvedItemLores
-				};
-				if (sourceSpans) {
-					const spans = sourceSpans.get(item);
-					if (spans) sourceSpans.set(nextItem, spans);
-					sourceSpans.delete(item);
-				}
-				return nextItem;
-			});
-			const itemTypes = [...new Set(normalizedItems.map(it => it.type).filter((type): type is string => Boolean(type)))];
-			const aggregatedLores = getTimelineEntryLores({ items: normalizedItems, lores: uniqueLores });
-			entries.push({
-				time,
-				timePending: timePending ? true : undefined,
-				nodeId: resolvedNodeId,
-				type: itemTypes[0] || primaryType,
-				description: normalizedItems.map(it => it.description).filter(Boolean).join('\n'),
-				chapter: aggregateTimelineChapterLists(normalizedItems.map(it => it.chapter)),
-				rawBlock: trimmed,
-				items: normalizedItems,
-				lores: aggregatedLores.length > 0 ? aggregatedLores : undefined
-			});
-		}
-
-		return entries;
+		return parseTimelineContentCore(
+			content,
+			(rawLores) => this.canonicalizeLoreList(rawLores, folderPath),
+			sourceSpans
+		);
 	}
 
 	formatEntry(entry: TimelineEntry): string {
-		const lines: string[] = [];
-		const heading = entry.timePending ? getTimelineLabel('timePending') + ' <!-- wn-time-pending -->' : entry.time;
-		const nodeId = entry.nodeId?.trim() || (entry.timePending ? createTimelineEntityId('nd') : '');
-		const nodeMarker = nodeId ? ` <!-- wn-node: ${nodeId} -->` : '';
-		lines.push(`## ${heading}${nodeMarker}`);
-		lines.push('');
-
-		const items = entry.items !== undefined
-			? entry.items
-			: (isTimelineItemNonEmpty(entry)
-				? [{
-					description: entry.description,
-					chapter: entry.chapter,
-					origin: entry.origin,
-					important: entry.important,
-					type: entry.type?.trim() || undefined,
-					lores: entry.lores ? [...entry.lores] : undefined
-				}]
-				: []);
-
-		if (items.length === 0) {
-			if (entry.type) {
-				lines.push(`**${getTimelineLabel('type')}**：${entry.type}`);
-				lines.push('');
-			}
-			if (entry.lores && entry.lores.length > 0) {
-				const comment = formatLoreComment(entry.lores);
-				if (comment) {
-					lines.push(comment);
-				}
-			}
-		} else {
-			const untypedItems: TimelineItem[] = [];
-			const typedGroups = new Map<string, TimelineItem[]>();
-			for (const it of items) {
-				const effectiveType = getTimelineItemType(it, entry);
-				if (!effectiveType) {
-					untypedItems.push(it);
-				} else {
-					let group = typedGroups.get(effectiveType);
-					if (!group) {
-						group = [];
-						typedGroups.set(effectiveType, group);
-					}
-					group.push(it);
-				}
-			}
-
-			let hasEmittedSection = false;
-			if (untypedItems.length > 0) {
-				for (const it of untypedItems) {
-					lines.push(...formatBulletItemLines(it, undefined, getTimelineItemLores(it, entry)));
-				}
-				hasEmittedSection = true;
-			}
-
-			for (const [groupType, groupItems] of typedGroups) {
-				if (hasEmittedSection) {
-					lines.push('');
-				}
-				lines.push(`**${getTimelineLabel('type')}**：${groupType}`);
-				lines.push('');
-				for (const it of groupItems) {
-					lines.push(...formatBulletItemLines(it, undefined, getTimelineItemLores(it, entry)));
-				}
-				hasEmittedSection = true;
-			}
-		}
-
-		lines.push('');
-		lines.push('---');
-		lines.push('');
-		lines.push('');
-
-		return lines.join('\n');
+		return formatTimelineEntry(entry);
 	}
 
 	formatPendingSection(pendingEvents: readonly PendingTimelineEvent[]): string {
-		if (!pendingEvents || pendingEvents.length === 0) return '';
-		const lines: string[] = [
-			PENDING_SECTION_START_MARKER,
-			`## ${getTimelineLabel('pendingSection')}`,
-			''
-		];
-		const untypedEvents: PendingTimelineEvent[] = [];
-		const typedGroups = new Map<string, PendingTimelineEvent[]>();
-		for (const event of pendingEvents) {
-			const eventType = event.type?.trim() || '';
-			if (!eventType) {
-				untypedEvents.push(event);
-			} else {
-				let group = typedGroups.get(eventType);
-				if (!group) {
-					group = [];
-					typedGroups.set(eventType, group);
-				}
-				group.push(event);
-			}
-		}
+		return formatTimelinePendingSection(pendingEvents);
+	}
 
-		let hasEmittedSection = false;
-		if (untypedEvents.length > 0) {
-			for (const event of untypedEvents) {
-				const resolvedId = event.id?.trim() || createTimelineEntityId('pe');
-				lines.push(...formatBulletItemLines(event, resolvedId));
-			}
-			hasEmittedSection = true;
-		}
-		for (const [groupType, groupEvents] of typedGroups) {
-			if (hasEmittedSection) {
-				lines.push('');
-			}
-			lines.push(`**${getTimelineLabel('type')}**：${groupType}`);
-			lines.push('');
-			for (const event of groupEvents) {
-				const resolvedId = event.id?.trim() || createTimelineEntityId('pe');
-				lines.push(...formatBulletItemLines(event, resolvedId));
-			}
-			hasEmittedSection = true;
-		}
-		lines.push(PENDING_SECTION_END_MARKER);
-		lines.push('');
-		return lines.join('\n');
+	formatSpansSection(spans: readonly TimelineSpan[]): string {
+		return formatTimelineSpansSection(spans);
 	}
 
 	private replacePendingSection(content: string, pendingEvents: readonly PendingTimelineEvent[]): string {
-		const { pendingStart, pendingEnd } = splitTimelineSections(content);
-		const section = this.formatPendingSection(pendingEvents);
-		if (pendingStart >= 0) {
-			return content.slice(0, pendingStart) + section + content.slice(pendingEnd);
-		}
-		const separator = section && content && !content.endsWith('\n') ? '\n' : '';
-		return content + separator + section;
+		return replaceTimelinePendingSection(content, pendingEvents);
 	}
 
-	private serializeDocument(entries: readonly TimelineEntry[], pendingEvents: readonly PendingTimelineEvent[]): string {
-		let content = '';
-		for (const entry of entries) {
-			content += this.formatEntry(entry);
+	private replaceSpansSection(content: string, spans: readonly TimelineSpan[]): string {
+		return replaceTimelineSpansSection(content, spans);
+	}
+
+	private serializeDocument(
+		entries: readonly TimelineEntry[],
+		pendingEvents: readonly PendingTimelineEvent[],
+		spans: readonly TimelineSpan[] = []
+	): string {
+		return serializeTimelineDocument(entries, pendingEvents, spans);
+	}
+
+	private ensureStableNodeRef(entries: TimelineEntry[], ref: string): { resolvedRef: string; mutated: boolean } {
+		const trimmed = ref.trim();
+		if (!trimmed) return { resolvedRef: '', mutated: false };
+		const idx = resolveTimelineNodeRefIndex(entries, trimmed);
+		if (idx === -1) return { resolvedRef: trimmed, mutated: false };
+		const target = entries[idx];
+		if (!target.nodeId || target.nodeId.startsWith('nd_auto_')) {
+			target.nodeId = createTimelineEntityId('nd');
+			return { resolvedRef: target.nodeId, mutated: true };
 		}
-		const pendingSection = this.formatPendingSection(pendingEvents);
-		if (pendingSection) {
-			if (content && !content.endsWith('\n')) content += '\n';
-			content += pendingSection;
-		}
-		return content;
+		return { resolvedRef: target.nodeId, mutated: false };
 	}
 
 	findEntryHeadingOffset(content: string, entryIndex: number, folderPath?: string): number | undefined {
 		const folder = this.normalizeFolderPath(folderPath);
-		const { pendingStart, pendingEnd } = splitTimelineSections(content);
-		const headings = [...content.matchAll(/^## .+$/gm)].filter(h => {
-			if (pendingStart < 0) return true;
-			return h.index < pendingStart || h.index >= pendingEnd;
-		});
-		let index = 0;
-		for (let i = 0; i < headings.length; i++) {
-			const start = headings[i].index;
-			let limit = headings[i + 1]?.index ?? content.length;
-			if (pendingStart >= 0 && start < pendingStart && pendingStart < limit) {
-				limit = pendingStart;
-			}
-			const separator = content.indexOf('\n---\n', start);
-			const end = separator >= 0 && separator < limit ? separator + '\n---\n'.length : limit;
-			const count = this.parseTimelineContent(content.slice(start, end), folder).length;
-			if (entryIndex < index + count) return start;
-			index += count;
-		}
-		return undefined;
+		return findTimelineEntryHeadingOffset(
+			content,
+			entryIndex,
+			(rawLores) => this.canonicalizeLoreList(rawLores, folder)
+		);
 	}
 
 	buildChapterToNodesMap(
@@ -1352,45 +431,7 @@ export class TimelineManager {
 		const folder = this.normalizeFolderPath(folderPath);
 		const tlFile = timelineFile || this.getTimelineFile(folder);
 		const tlPath = tlFile ? tlFile.path : this.getTimelineFilePath(folder);
-
-		const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, folder);
-		const referenceIndex = ChapterSorter.createReferenceIndex(this.app, this.plugin, folder, {
-			eligibleChapters,
-			sourcePath: tlPath
-		});
-		const chapterPathToNodes = new Map<string, string[]>();
-
-		for (const entry of entries) {
-			if (entry.timePending) continue;
-			const nodeTime = entry.time?.trim();
-			if (!nodeTime) continue;
-
-			const rawLinks: string[] = [];
-			if (entry.items && entry.items.length > 0) {
-				for (const item of entry.items) {
-					if (item.chapter) {
-						const links = parseTimelineChapterList(item.chapter);
-						rawLinks.push(...links);
-					}
-				}
-			} else if (entry.chapter) {
-				const links = parseTimelineChapterList(entry.chapter);
-				rawLinks.push(...links);
-			}
-
-			for (const rawLink of rawLinks) {
-				const targetFile = referenceIndex.resolve(rawLink);
-				if (targetFile) {
-					const list = chapterPathToNodes.get(targetFile.path) || [];
-					if (!list.includes(nodeTime)) {
-						list.push(nodeTime);
-					}
-					chapterPathToNodes.set(targetFile.path, list);
-				}
-			}
-		}
-
-		return { eligibleChapters, chapterPathToNodes };
+		return buildChapterToTimelineNodesMap(this.app, this.plugin, entries, folder, tlPath);
 	}
 
 	getTimelineNodesForChapter(
@@ -1399,65 +440,10 @@ export class TimelineManager {
 		folderPath?: string,
 		timelineFile?: TFile
 	): ChapterTimelineNode[] {
-		if (!chapterFile || !entries || entries.length === 0) return [];
-
 		const folder = this.normalizeFolderPath(folderPath);
 		const tlFile = timelineFile || this.getTimelineFile(folder);
 		const tlPath = tlFile ? tlFile.path : this.getTimelineFilePath(folder);
-
-		const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, folder);
-		const referenceIndex = ChapterSorter.createReferenceIndex(this.app, this.plugin, folder, {
-			eligibleChapters,
-			sourcePath: tlPath
-		});
-
-		const results: ChapterTimelineNode[] = [];
-
-		for (const entry of entries) {
-			const nodeTime = entry.time?.trim() || '';
-			if (!entry.timePending && !nodeTime) continue;
-
-			const matchedItems: TimelineItem[] = [];
-
-			if (entry.items && entry.items.length > 0) {
-				for (const item of entry.items) {
-					if (!item.chapter) continue;
-					const links = parseTimelineChapterList(item.chapter);
-					const isMatch = links.some(link => referenceIndex.resolve(link)?.path === chapterFile.path);
-					if (isMatch) {
-						// Don't fallback to aggregate node origin for unrelated individual items.
-						matchedItems.push(item);
-					}
-				}
-			} else if (entry.chapter) {
-				// Legacy node with no items maps description/chapter/origin as a single item.
-				const links = parseTimelineChapterList(entry.chapter);
-				const isMatch = links.some(link => referenceIndex.resolve(link)?.path === chapterFile.path);
-				if (isMatch) {
-					matchedItems.push({
-						description: entry.description,
-						chapter: entry.chapter,
-						origin: entry.origin,
-						important: entry.important,
-						type: entry.type
-					});
-				}
-			}
-
-			if (matchedItems.length > 0) {
-				results.push({
-					time: entry.timePending ? '' : entry.time,
-					timePending: entry.timePending ? true : undefined,
-					nodeId: entry.nodeId,
-					type: entry.type,
-					lores: entry.lores,
-					items: matchedItems,
-					entry
-				});
-			}
-		}
-
-		return results;
+		return getTimelineNodesForChapterFile(this.app, this.plugin, chapterFile, entries, folder, tlPath);
 	}
 
 	isFrontMatterInSync(current: unknown, target: string[]): boolean {
@@ -1519,6 +505,26 @@ export class TimelineManager {
 		}
 	}
 
+	private materializeEntryItemMetadata(entry: TimelineEntry): void {
+		if (!entry.items || entry.items.length === 0) return;
+		for (const it of entry.items) {
+			it.type = getTimelineItemType(it, entry);
+			it.lores = getTimelineItemLores(it, entry);
+		}
+	}
+
+	private syncEntryAggregatesFromItems(entry: TimelineEntry): void {
+		const items = entry.items || [];
+		entry.description = items.map(it => it.description).filter(Boolean).join('\n');
+		entry.chapter = aggregateTimelineChapterLists(items.map(it => it.chapter));
+		if (items.length > 0) {
+			const types = getTimelineEntryTypes(entry);
+			entry.type = types[0] || '';
+			const lores = getTimelineEntryLores(entry);
+			entry.lores = lores.length > 0 ? lores : undefined;
+		}
+	}
+
 	async appendEntry(entry: TimelineEntry, folderPath?: string): Promise<string> {
 		const folder = this.normalizeFolderPath(folderPath);
 		const isTimePending = Boolean(entry.timePending);
@@ -1544,27 +550,91 @@ export class TimelineManager {
 
 			let finalContent = '';
 			await this.processTimelineFile(file, (existing) => {
-				const { mainContent, pendingRawBlock } = splitTimelineSections(existing);
+				const entryToAppend = deepCloneEntry(frozenCanonicalEntry);
+				const hasEndNode = Boolean(entryToAppend.items?.some(it => it.endNode?.trim()));
+				if (hasEndNode) {
+					const latestEntries = this.parseEntries(existing, folder);
+					let mutated = false;
+					for (const it of entryToAppend.items || []) {
+						if (it.endNode?.trim()) {
+							const resolved = this.ensureStableNodeRef(latestEntries, it.endNode);
+							it.endNode = resolved.resolvedRef || undefined;
+							if (resolved.mutated) mutated = true;
+						}
+					}
+					if (mutated) {
+						if (!entryToAppend.timePending) {
+							const match = latestEntries.find(candidate => !candidate.timePending && timelineNodeKey(candidate) === timelineNodeKey(entryToAppend));
+							if (match) {
+								const existingItems = (match.items || []).filter(isTimelineItemNonEmpty).map(it => {
+									const resolvedLores = getTimelineItemLores(it, match);
+									return {
+										...it,
+										type: getTimelineItemType(it, match) || undefined,
+										lores: resolvedLores.length > 0 ? resolvedLores : undefined
+									};
+								});
+								const incomingItems = (entryToAppend.items || []).map(it => {
+									const resolvedLores = getTimelineItemLores(it, entryToAppend);
+									return {
+										...deepCloneItem(it),
+										type: getTimelineItemType(it, entryToAppend) || undefined,
+										lores: resolvedLores.length > 0 ? resolvedLores : undefined
+									};
+								});
+								match.items = [...existingItems, ...incomingItems];
+								match.type = getTimelineEntryTypes(match)[0] || '';
+								const mergedLores = getTimelineEntryLores(match);
+								match.lores = mergedLores.length > 0 ? mergedLores : undefined;
+							} else {
+								let lastSameTimeIdx = -1;
+								for (let i = 0; i < latestEntries.length; i++) {
+									if (!latestEntries[i].timePending && latestEntries[i].time.trim() === entryToAppend.time) {
+										lastSameTimeIdx = i;
+									}
+								}
+								if (lastSameTimeIdx >= 0) {
+									latestEntries.splice(lastSameTimeIdx + 1, 0, entryToAppend);
+								} else {
+									latestEntries.push(entryToAppend);
+								}
+							}
+						} else {
+							latestEntries.push(entryToAppend);
+						}
+						finalContent = this.serializeDocument(latestEntries, this.parsePendingEvents(existing, folder), this.parseSpans(existing));
+						return finalContent;
+					}
+				}
+
+				const { mainContent, pendingRawBlock, spansRawBlock } = splitTimelineSections(existing);
 				const appendPending = (body: string): string => {
-					if (!pendingRawBlock) return body;
-					const sep = body && !body.endsWith('\n') ? '\n' : '';
-					return body + sep + pendingRawBlock;
+					let out = body;
+					if (pendingRawBlock) {
+						const sep = out && !out.endsWith('\n') ? '\n' : '';
+						out = out + sep + pendingRawBlock;
+					}
+					if (spansRawBlock) {
+						const sep = out && !out.endsWith('\n') ? '\n' : '';
+						out = out + sep + spansRawBlock;
+					}
+					return out;
 				};
 
-				if (!frozenCanonicalEntry.timePending) {
+				if (!entryToAppend.timePending) {
 					const headings = [...mainContent.matchAll(/^## (.+)$/gm)];
 					let lastSameTimeEnd = -1;
 					for (let i = 0; i < headings.length; i++) {
 						const heading = headings[i];
 						if (TIME_PENDING_COMMENT_REGEX.test(heading[1])) continue;
-						if (heading[1].replace(NODE_ID_COMMENT_REGEX, '').trim() !== frozenCanonicalEntry.time) continue;
+						if (heading[1].replace(NODE_ID_COMMENT_REGEX, '').trim() !== entryToAppend.time) continue;
 						const start = heading.index;
 						const nextHeading = headings[i + 1]?.index ?? mainContent.length;
 						const separator = mainContent.indexOf('\n---\n', start);
 						const end = separator >= 0 && separator < nextHeading ? separator + '\n---\n'.length : nextHeading;
 						lastSameTimeEnd = end;
 						const matchingEntries = this.parseEntries(mainContent.slice(start, end), folder);
-						const match = matchingEntries.find(candidate => !candidate.timePending && timelineNodeKey(candidate) === timelineNodeKey(frozenCanonicalEntry));
+						const match = matchingEntries.find(candidate => !candidate.timePending && timelineNodeKey(candidate) === timelineNodeKey(entryToAppend));
 						if (!match) continue;
 
 						const existingItems = (match.items || []).filter(isTimelineItemNonEmpty).map(it => {
@@ -1575,23 +645,23 @@ export class TimelineManager {
 								lores: resolvedLores.length > 0 ? resolvedLores : undefined
 							};
 						});
-						const incomingItems = frozenCanonicalEntry.items !== undefined
-							? frozenCanonicalEntry.items.map(it => {
-								const resolvedLores = getTimelineItemLores(it, frozenCanonicalEntry);
+						const incomingItems = entryToAppend.items !== undefined
+							? entryToAppend.items.map(it => {
+								const resolvedLores = getTimelineItemLores(it, entryToAppend);
 								return {
 									...deepCloneItem(it),
-									type: getTimelineItemType(it, frozenCanonicalEntry) || undefined,
+									type: getTimelineItemType(it, entryToAppend) || undefined,
 									lores: resolvedLores.length > 0 ? resolvedLores : undefined
 								};
 							})
-							: (isTimelineItemNonEmpty(frozenCanonicalEntry)
+							: (isTimelineItemNonEmpty(entryToAppend)
 								? [{
-									description: frozenCanonicalEntry.description,
-									chapter: frozenCanonicalEntry.chapter,
-									origin: frozenCanonicalEntry.origin,
-									important: frozenCanonicalEntry.important,
-									type: frozenCanonicalEntry.type?.trim() || undefined,
-									lores: frozenCanonicalEntry.lores && frozenCanonicalEntry.lores.length > 0 ? [...frozenCanonicalEntry.lores] : undefined
+									description: entryToAppend.description,
+									chapter: entryToAppend.chapter,
+									origin: entryToAppend.origin,
+									important: entryToAppend.important,
+									type: entryToAppend.type?.trim() || undefined,
+									lores: entryToAppend.lores && entryToAppend.lores.length > 0 ? [...entryToAppend.lores] : undefined
 								}]
 								: []);
 						match.items = [...existingItems, ...incomingItems];
@@ -1604,13 +674,13 @@ export class TimelineManager {
 					const insertion = lastSameTimeEnd >= 0 ? lastSameTimeEnd : mainContent.length;
 					const prefix = mainContent.slice(0, insertion);
 					const separator = prefix && !prefix.endsWith('\n') ? '\n' : '';
-					finalContent = appendPending(prefix + separator + this.formatEntry(deepCloneEntry(frozenCanonicalEntry)) + mainContent.slice(insertion));
+					finalContent = appendPending(prefix + separator + this.formatEntry(deepCloneEntry(entryToAppend)) + mainContent.slice(insertion));
 					return finalContent;
 				}
 
 				const prefix = mainContent;
 				const separator = prefix && !prefix.endsWith('\n') ? '\n' : '';
-				finalContent = appendPending(prefix + separator + this.formatEntry(deepCloneEntry(frozenCanonicalEntry)));
+				finalContent = appendPending(prefix + separator + this.formatEntry(deepCloneEntry(entryToAppend)));
 				return finalContent;
 			});
 			const entries = this.parseEntries(finalContent, folder);
@@ -1620,64 +690,11 @@ export class TimelineManager {
 	}
 
 	private normalizeForSnapshot(entry: TimelineEntry): TimelineEntry {
-		const lores = entry.lores && entry.lores.length > 0
-			? [...new Set(entry.lores.map(l => l.trim()).filter(Boolean))].sort()
-			: undefined;
-
-		let items: TimelineItem[];
-		if (entry.items !== undefined) {
-			items = entry.items
-				.map(it => {
-					const itemLores = getTimelineItemLores(it, entry).sort();
-					return {
-						description: (it.description || '').trim(),
-						chapter: serializeTimelineChapterList(parseTimelineChapterList(it.chapter)),
-						origin: it.origin?.trim() || undefined,
-						important: !!it.important,
-						type: getTimelineItemType(it, entry) || undefined,
-						lores: itemLores.length > 0 ? itemLores : undefined
-					};
-				})
-				.filter(isTimelineItemNonEmpty);
-		} else if (isTimelineItemNonEmpty(entry)) {
-			items = [{
-				description: (entry.description || '').trim(),
-				chapter: serializeTimelineChapterList(parseTimelineChapterList(entry.chapter)),
-				origin: entry.origin?.trim() || undefined,
-				important: !!entry.important,
-				type: (entry.type || '').trim() || undefined,
-				lores
-			}];
-		} else {
-			items = [];
-		}
-
-		const isTimePending = Boolean(entry.timePending);
-		return {
-			time: isTimePending ? '' : (entry.time || '').trim(),
-			timePending: isTimePending ? true : undefined,
-			nodeId: entry.nodeId?.trim() || undefined,
-			type: (entry.type || '').trim() || undefined,
-			description: (entry.description || '').trim(),
-			chapter: serializeTimelineChapterList(parseTimelineChapterList(entry.chapter)),
-			rawBlock: '',
-			origin: entry.origin?.trim() || undefined,
-			important: !!entry.important,
-			lores,
-			items
-		};
+		return normalizeTimelineEntryForSnapshot(entry);
 	}
 
 	private matchesPendingEvent(candidate: PendingTimelineEvent, expected: PendingTimelineEvent): boolean {
-		const candLores = [...new Set((candidate.lores || []).map(l => l.trim()).filter(Boolean))].sort();
-		const expLores = [...new Set((expected.lores || []).map(l => l.trim()).filter(Boolean))].sort();
-		return candidate.id === expected.id &&
-			(candidate.description || '').trim() === (expected.description || '').trim() &&
-			serializeTimelineChapterList(parseTimelineChapterList(candidate.chapter)) === serializeTimelineChapterList(parseTimelineChapterList(expected.chapter)) &&
-			(candidate.origin?.trim() || undefined) === (expected.origin?.trim() || undefined) &&
-			Boolean(candidate.important) === Boolean(expected.important) &&
-			(candidate.type?.trim() || undefined) === (expected.type?.trim() || undefined) &&
-			JSON.stringify(candLores) === JSON.stringify(expLores);
+		return matchesPendingTimelineEvent(candidate, expected);
 	}
 
 	private resolvePendingIndex(
@@ -1685,44 +702,15 @@ export class TimelineManager {
 		pendingId: string,
 		expectedEvent?: PendingTimelineEvent
 	): number {
-		const idx = pendingEvents.findIndex(ev => ev.id === pendingId);
-		if (idx === -1) return -1;
-		if (expectedEvent && !this.matchesPendingEvent(pendingEvents[idx], expectedEvent)) {
-			return -1;
-		}
-		return idx;
+		return resolvePendingTimelineIndex(pendingEvents, pendingId, expectedEvent);
 	}
 
 	private matchesEntry(candidate: TimelineEntry, expected: TimelineEntry): boolean {
-		return this.formatEntry(this.normalizeForSnapshot(candidate)).trim() ===
-			this.formatEntry(this.normalizeForSnapshot(expected)).trim();
+		return matchesTimelineEntry(candidate, expected);
 	}
 
 	private entryIdentityIgnoringImportance(entry: TimelineEntry): string {
-		const normalized = this.normalizeForSnapshot(entry);
-		const rawItems = entry.items !== undefined
-			? entry.items
-			: (isTimelineItemNonEmpty(entry)
-				? [{ description: entry.description, chapter: entry.chapter, origin: entry.origin, important: entry.important }]
-				: []);
-		const items = rawItems.map(it => ({
-			description: (it.description || '').trim(),
-			chapter: serializeTimelineChapterList(parseTimelineChapterList(it.chapter)),
-			origin: it.origin?.trim() || '',
-			type: getTimelineItemType(it, entry),
-			lores: getTimelineItemLores(it, entry).sort()
-		}));
-		const stableNodeId = normalized.nodeId?.startsWith('nd_auto_')
-			? ''
-			: (normalized.nodeId ?? '');
-		return JSON.stringify([
-			normalized.time,
-			Boolean(normalized.timePending),
-			stableNodeId,
-			normalized.type ?? '',
-			normalized.lores ?? [],
-			items
-		]);
+		return computeEntryIdentityIgnoringImportance(entry);
 	}
 
 	private patchTimelineItemImportance(
@@ -1730,50 +718,7 @@ export class TimelineManager {
 		lineSpans: readonly TimelineSourceLine[],
 		important: boolean
 	): string {
-		if (lineSpans.length === 0) return content;
-		const markerRegex = /<!--\s*wn-important\s*-->/;
-		const hasMarker = lineSpans.some(span => markerRegex.test(content.slice(span.start, span.end)));
-		if (important) {
-			if (hasMarker) return content;
-			const first = lineSpans[0];
-			const lineText = content.slice(first.start, first.end);
-			const originMatch = lineText.match(/<!--\s*origin:/);
-			let patchedLine: string;
-			if (originMatch && originMatch.index !== undefined) {
-				const beforeOrigin = lineText.slice(0, originMatch.index);
-				const prefixSpace = beforeOrigin.length > 0 && !/[ \t]$/.test(beforeOrigin) ? ' ' : '';
-				patchedLine = `${beforeOrigin}${prefixSpace}<!-- wn-important --> ${lineText.slice(originMatch.index)}`;
-			} else {
-				const prefixSpace = lineText.length > 0 && !/[ \t]$/.test(lineText) ? ' ' : '';
-				patchedLine = `${lineText}${prefixSpace}<!-- wn-important -->`;
-			}
-			return content.slice(0, first.start) + patchedLine + content.slice(first.end);
-		}
-		if (!hasMarker) return content;
-		let result = content;
-		for (let idx = lineSpans.length - 1; idx >= 0; idx--) {
-			const span = lineSpans[idx];
-			const lineText = result.slice(span.start, span.end);
-			if (!markerRegex.test(lineText)) continue;
-			let nextLine = lineText.replace(/([ \t]?)<!--\s*wn-important\s*-->([ \t]?)/g, (_m, before: string, after: string) =>
-				after ? before : ''
-			);
-			if (idx > 0 && nextLine.trim() === '') {
-				let removeStart = span.start;
-				if (removeStart >= 2 && result[removeStart - 2] === '\r' && result[removeStart - 1] === '\n') {
-					removeStart -= 2;
-				} else if (removeStart >= 1 && result[removeStart - 1] === '\n') {
-					removeStart -= 1;
-				}
-				result = result.slice(0, removeStart) + result.slice(span.end);
-			} else {
-				if (lineText.startsWith('- ') && !nextLine.startsWith('- ')) {
-					nextLine = `- ${nextLine.trimStart()}`;
-				}
-				result = result.slice(0, span.start) + nextLine + result.slice(span.end);
-			}
-		}
-		return result;
+		return patchTimelineItemImportanceCore(content, lineSpans, important);
 	}
 
 	async setItemImportance(
@@ -1817,28 +762,7 @@ export class TimelineManager {
 		index: number,
 		expectedEntry?: TimelineEntry
 	): number {
-		if (expectedEntry) {
-			if (Number.isInteger(index) && index >= 0 && index < entries.length && this.matchesEntry(entries[index], expectedEntry)) {
-				return index;
-			}
-			const matchingIndices: number[] = [];
-			for (let i = 0; i < entries.length; i++) {
-				if (this.matchesEntry(entries[i], expectedEntry)) {
-					matchingIndices.push(i);
-				}
-			}
-
-			if (matchingIndices.length === 1) {
-				return matchingIndices[0];
-			}
-
-			return -1;
-		}
-
-		if (!Number.isInteger(index) || index < 0 || index >= entries.length) {
-			return -1;
-		}
-		return index;
+		return resolveTargetTimelineIndex(entries, index, expectedEntry);
 	}
 
 	private assertTimelineSource(folder: string, expectedSource?: { file: TFile; path: string }): void {
@@ -1917,7 +841,16 @@ export class TimelineManager {
 					}
 				}
 
-				const content = this.serializeDocument(latestEntries, pendingEvents);
+				if (clonedPayload.items) {
+					for (const item of clonedPayload.items) {
+						if (item.endNode?.trim()) {
+							const { resolvedRef } = this.ensureStableNodeRef(latestEntries, item.endNode);
+							item.endNode = resolvedRef || undefined;
+						}
+					}
+				}
+
+				const content = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				finalContent = content;
 				writeSuccess = true;
 				return content;
@@ -1961,7 +894,7 @@ export class TimelineManager {
 
 				latestEntries.splice(targetIndex, 1);
 
-				const content = this.serializeDocument(latestEntries, pendingEvents);
+				const content = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				finalContent = content;
 				writeSuccess = true;
 				return content;
@@ -2029,7 +962,7 @@ export class TimelineManager {
 				const [moved] = latestEntries.splice(actualFromIndex, 1);
 				latestEntries.splice(actualToIndex, 0, moved);
 
-				const content = this.serializeDocument(latestEntries, pendingEvents);
+				const content = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				finalContent = content;
 				writeSuccess = true;
 				return content;
@@ -2177,25 +1110,25 @@ export class TimelineManager {
 					let adjustedInsert = insertIndex;
 					if (actualSourceItemIndex < adjustedInsert) adjustedInsert--;
 					if (actualSourceItemIndex === adjustedInsert) {
-						const content = this.serializeDocument(latestEntries, pendingEvents);
+						const content = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 						finalContent = content;
 						writeSuccess = true;
 						return content;
 					}
 				}
 
+				this.materializeEntryItemMetadata(sourceEntry);
+				if (sourceEntry !== targetEntry) {
+					this.materializeEntryItemMetadata(targetEntry);
+				}
+
 				const [movedItem] = sourceEntry.items.splice(actualSourceItemIndex, 1);
-				if (movedItem.type === undefined && sourceEntry.type) {
-					movedItem.type = sourceEntry.type;
-				}
-				if (movedItem.lores === undefined && sourceEntry.lores && sourceEntry.lores.length > 0) {
-					movedItem.lores = [...sourceEntry.lores];
-				}
-				sourceEntry.chapter = aggregateTimelineChapterLists(sourceEntry.items.map(it => it.chapter));
 
 				// Do not remove sourceEntry when source===target and it temporarily has zero items
 				if (sourceEntry !== targetEntry && sourceEntry.items.length === 0) {
 					latestEntries.splice(latestEntries.indexOf(sourceEntry), 1);
+				} else if (sourceEntry !== targetEntry) {
+					this.syncEntryAggregatesFromItems(sourceEntry);
 				}
 
 				if (!targetEntry.items) targetEntry.items = [];
@@ -2206,9 +1139,9 @@ export class TimelineManager {
 					insertIndex = targetEntry.items.length;
 				}
 				targetEntry.items.splice(insertIndex, 0, movedItem);
-				targetEntry.chapter = aggregateTimelineChapterLists(targetEntry.items.map(it => it.chapter));
+				this.syncEntryAggregatesFromItems(targetEntry);
 
-				const content = this.serializeDocument(latestEntries, pendingEvents);
+				const content = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				finalContent = content;
 				writeSuccess = true;
 				return content;
@@ -2365,7 +1298,7 @@ export class TimelineManager {
 					entry.chapter = aggregateTimelineChapterLists(entry.items!.map(it => it.chapter));
 				}
 
-				const content = this.serializeDocument(latestEntries, pendingEvents);
+				const content = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				finalContent = content;
 				writeSuccess = true;
 				return content;
@@ -2380,7 +1313,7 @@ export class TimelineManager {
 	}
 
 	async addPendingEvent(
-		input: { description: string; chapter?: string; origin?: string; important?: boolean; type?: string; lores?: string[] },
+		input: { description: string; chapter?: string; origin?: string; important?: boolean; type?: string; lores?: string[]; endNode?: string },
 		folderPath?: string
 	): Promise<{ content: string; event: PendingTimelineEvent }> {
 		const folder = this.normalizeFolderPath(folderPath);
@@ -2389,6 +1322,7 @@ export class TimelineManager {
 		const origin = input.origin?.trim() || undefined;
 		const important = input.important ? true : undefined;
 		const type = input.type?.trim() || undefined;
+		const endNode = input.endNode?.trim() || undefined;
 		const canonicalLores = this.canonicalizeLoreList(input.lores || [], folder);
 
 		const createdEvent: PendingTimelineEvent = {
@@ -2398,7 +1332,8 @@ export class TimelineManager {
 			origin,
 			important,
 			type,
-			lores: canonicalLores.length > 0 ? canonicalLores : undefined
+			lores: canonicalLores.length > 0 ? canonicalLores : undefined,
+			endNode
 		};
 		const frozenEvent = deepFreezeEntry(deepClonePendingEvent(createdEvent));
 
@@ -2407,19 +1342,31 @@ export class TimelineManager {
 			if (!file) file = await this.createTimelineFile(folder);
 
 			let finalContent = '';
+			let savedEvent = deepClonePendingEvent(frozenEvent);
 			await this.processTimelineFile(file, (existing) => {
 				const pendingEvents = this.parsePendingEvents(existing, folder);
-				pendingEvents.unshift(deepClonePendingEvent(frozenEvent));
+				if (savedEvent.endNode?.trim()) {
+					const latestEntries = this.parseEntries(existing, folder);
+					const resolved = this.ensureStableNodeRef(latestEntries, savedEvent.endNode);
+					savedEvent = { ...savedEvent, endNode: resolved.resolvedRef || undefined };
+					pendingEvents.unshift(deepClonePendingEvent(savedEvent));
+					if (resolved.mutated) {
+						finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
+						return finalContent;
+					}
+				} else {
+					pendingEvents.unshift(deepClonePendingEvent(savedEvent));
+				}
 				finalContent = this.replacePendingSection(existing, pendingEvents);
 				return finalContent;
 			});
-			return { content: finalContent, event: deepClonePendingEvent(frozenEvent) };
+			return { content: finalContent, event: deepClonePendingEvent(savedEvent) };
 		});
 	}
 
 	async updatePendingEvent(
 		pendingId: string,
-		patch: Partial<Pick<PendingTimelineEvent, 'description' | 'chapter' | 'origin' | 'important' | 'type' | 'lores'>>,
+		patch: Partial<Pick<PendingTimelineEvent, 'description' | 'chapter' | 'origin' | 'important' | 'type' | 'lores' | 'endNode'>>,
 		folderPath?: string,
 		expectedEvent?: PendingTimelineEvent
 	): Promise<string> {
@@ -2449,9 +1396,20 @@ export class TimelineManager {
 				const nextOrigin = patch.origin !== undefined ? (patch.origin.trim() || undefined) : current.origin;
 				const nextImportant = patch.important !== undefined ? (patch.important ? true : undefined) : current.important;
 				const nextType = patch.type !== undefined ? (patch.type.trim() || undefined) : current.type;
+				const nextEndNode = patch.endNode !== undefined ? (patch.endNode.trim() || undefined) : current.endNode;
 				const nextLores = patch.lores !== undefined
 					? this.canonicalizeLoreList(patch.lores, folder)
 					: (current.lores ? [...current.lores] : []);
+
+				let resolvedEndNode = nextEndNode;
+				let endNodeMutated = false;
+				let latestEntriesForWrite: TimelineEntry[] | null = null;
+				if (resolvedEndNode) {
+					latestEntriesForWrite = this.parseEntries(existing, folder);
+					const resolved = this.ensureStableNodeRef(latestEntriesForWrite, resolvedEndNode);
+					resolvedEndNode = resolved.resolvedRef || undefined;
+					endNodeMutated = resolved.mutated;
+				}
 
 				const updatedEvent: PendingTimelineEvent = {
 					id: current.id,
@@ -2460,10 +1418,15 @@ export class TimelineManager {
 					origin: nextOrigin,
 					important: nextImportant,
 					type: nextType,
-					lores: nextLores.length > 0 ? nextLores : undefined
+					lores: nextLores.length > 0 ? nextLores : undefined,
+					endNode: resolvedEndNode
 				};
 				pendingEvents[targetIdx] = updatedEvent;
-				finalContent = this.replacePendingSection(existing, pendingEvents);
+				if (endNodeMutated && latestEntriesForWrite) {
+					finalContent = this.serializeDocument(latestEntriesForWrite, pendingEvents, this.parseSpans(existing));
+				} else {
+					finalContent = this.replacePendingSection(existing, pendingEvents);
+				}
 				return finalContent;
 			});
 			return finalContent;
@@ -2548,13 +1511,18 @@ export class TimelineManager {
 					? Math.max(0, Math.min(targetItemIndex, existingItems.length))
 					: existingItems.length;
 
+				let resolvedEndNode = pendingEvent.endNode?.trim() || undefined;
+				if (resolvedEndNode) {
+					resolvedEndNode = this.ensureStableNodeRef(latestEntries, resolvedEndNode).resolvedRef || undefined;
+				}
 				const newItem: TimelineItem = {
 					description: pendingEvent.description,
 					chapter: pendingEvent.chapter,
 					origin: pendingEvent.origin,
 					important: pendingEvent.important,
 					type: pendingEvent.type?.trim() || undefined,
-					lores: pendingEvent.lores && pendingEvent.lores.length > 0 ? [...pendingEvent.lores] : undefined
+					lores: pendingEvent.lores && pendingEvent.lores.length > 0 ? [...pendingEvent.lores] : undefined,
+					endNode: resolvedEndNode
 				};
 				existingItems.splice(insertIdx, 0, newItem);
 				targetEntry.items = existingItems;
@@ -2564,7 +1532,7 @@ export class TimelineManager {
 				targetEntry.description = existingItems.map(it => it.description).filter(Boolean).join('\n');
 				targetEntry.chapter = aggregateTimelineChapterLists(existingItems.map(it => it.chapter));
 
-				finalContent = this.serializeDocument(latestEntries, pendingEvents);
+				finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				writeSuccess = true;
 				return finalContent;
 			});
@@ -2659,13 +1627,18 @@ export class TimelineManager {
 				const resolvedItemLores = canonicalLores.length > 0
 					? canonicalLores
 					: (pendingEvent.lores && pendingEvent.lores.length > 0 ? [...pendingEvent.lores] : []);
+				let resolvedEndNode = pendingEvent.endNode?.trim() || undefined;
+				if (resolvedEndNode) {
+					resolvedEndNode = this.ensureStableNodeRef(latestEntries, resolvedEndNode).resolvedRef || undefined;
+				}
 				const item: TimelineItem = {
 					description: pendingEvent.description,
 					chapter: pendingEvent.chapter,
 					origin: pendingEvent.origin,
 					important: pendingEvent.important,
 					type: resolvedItemType,
-					lores: resolvedItemLores.length > 0 ? resolvedItemLores : undefined
+					lores: resolvedItemLores.length > 0 ? resolvedItemLores : undefined,
+					endNode: resolvedEndNode
 				};
 				const newEntry: TimelineEntry = {
 					time: trimmedTime,
@@ -2682,7 +1655,7 @@ export class TimelineManager {
 				};
 
 				latestEntries.splice(insertIdx, 0, newEntry);
-				finalContent = this.serializeDocument(latestEntries, pendingEvents);
+				finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				writeSuccess = true;
 				return finalContent;
 			});
@@ -2761,23 +1734,24 @@ export class TimelineManager {
 					actualItemIdx = sourceItemIndex;
 				}
 
+				this.materializeEntryItemMetadata(sourceEntry);
 				const [removedItem] = sourceEntry.items.splice(actualItemIdx, 1);
-				sourceEntry.description = sourceEntry.items.map(it => it.description).filter(Boolean).join('\n');
-				sourceEntry.chapter = aggregateTimelineChapterLists(sourceEntry.items.map(it => it.chapter));
+				this.syncEntryAggregatesFromItems(sourceEntry);
 				// Preserve sourceEntry even when sourceEntry.items becomes empty (empty structural node).
 
-				const removedLores = getTimelineItemLores(removedItem, sourceEntry);
+				const removedLores = removedItem.lores ? [...removedItem.lores] : [];
 				pendingEvents.unshift({
 					id: createTimelineEntityId('pe'),
 					description: removedItem.description || '',
 					chapter: removedItem.chapter || '',
 					origin: removedItem.origin,
 					important: removedItem.important ? true : undefined,
-					type: getTimelineItemType(removedItem, sourceEntry) || undefined,
-					lores: removedLores.length > 0 ? removedLores : undefined
+					type: removedItem.type || undefined,
+					lores: removedLores.length > 0 ? removedLores : undefined,
+					endNode: removedItem.endNode?.trim() || undefined
 				});
 
-				finalContent = this.serializeDocument(latestEntries, pendingEvents);
+				finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				writeSuccess = true;
 				return finalContent;
 			});
@@ -2903,16 +1877,13 @@ export class TimelineManager {
 						: latestEntries.length;
 				}
 
+				this.materializeEntryItemMetadata(sourceEntry);
 				const [removedItem] = sourceEntry.items.splice(actualItemIdx, 1);
-				sourceEntry.description = sourceEntry.items.map(it => it.description).filter(Boolean).join('\n');
-				sourceEntry.chapter = aggregateTimelineChapterLists(sourceEntry.items.map(it => it.chapter));
-				const remainingTypes = getTimelineEntryTypes(sourceEntry);
-				sourceEntry.type = remainingTypes[0] || '';
-				const remainingLores = getTimelineEntryLores(sourceEntry);
-				sourceEntry.lores = remainingLores.length > 0 ? remainingLores : undefined;
+				const inheritedType = removedItem.type || '';
+				const inheritedLores = removedItem.lores ? [...removedItem.lores] : [];
+				this.syncEntryAggregatesFromItems(sourceEntry);
 
-				const resolvedItemType = nodeSpec.type?.trim() || getTimelineItemType(removedItem, sourceEntry) || undefined;
-				const inheritedLores = getTimelineItemLores(removedItem, sourceEntry);
+				const resolvedItemType = nodeSpec.type?.trim() || inheritedType || undefined;
 				const resolvedItemLores = canonicalLores.length > 0 ? canonicalLores : inheritedLores;
 				const item: TimelineItem = {
 					description: removedItem.description || '',
@@ -2920,7 +1891,8 @@ export class TimelineManager {
 					origin: removedItem.origin,
 					important: removedItem.important ? true : undefined,
 					type: resolvedItemType,
-					lores: resolvedItemLores.length > 0 ? resolvedItemLores : undefined
+					lores: resolvedItemLores.length > 0 ? resolvedItemLores : undefined,
+					endNode: removedItem.endNode?.trim() || undefined
 				};
 				const newEntry: TimelineEntry = {
 					time: trimmedTime,
@@ -2937,7 +1909,7 @@ export class TimelineManager {
 				};
 
 				latestEntries.splice(insertIdx, 0, newEntry);
-				finalContent = this.serializeDocument(latestEntries, pendingEvents);
+				finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
 				writeSuccess = true;
 				return finalContent;
 			});
@@ -2946,6 +1918,149 @@ export class TimelineManager {
 				const resultingEntries = this.parseEntries(finalContent, folder);
 				await this.reconcileFrontmatter(folder, resultingEntries, file);
 			}
+			return finalContent;
+		});
+	}
+
+	async addSpan(
+		input: Omit<TimelineSpan, 'id'> & { id?: string },
+		folderPath?: string
+	): Promise<{ content: string; span: TimelineSpan }> {
+		const folder = this.normalizeFolderPath(folderPath);
+		const title = (input.title || '').trim();
+		const description = input.description?.trim() || undefined;
+		const startNode = (input.startNode || '').trim();
+		const endNode = (input.endNode || startNode).trim();
+		const type = input.type?.trim() || undefined;
+		const important = input.important ? true : undefined;
+
+		const createdSpan: TimelineSpan = {
+			id: input.id?.trim() || createTimelineEntityId('sp'),
+			title,
+			description,
+			startNode,
+			endNode,
+			type,
+			important
+		};
+		const frozenSpan = deepFreezeEntry(deepCloneSpan(createdSpan));
+
+		return this.writer.enqueue(async () => {
+			let file = this.getTimelineFile(folder);
+			if (!file) file = await this.createTimelineFile(folder);
+
+			let finalContent = '';
+			let savedSpan = deepCloneSpan(frozenSpan);
+			await this.processTimelineFile(file, (existing) => {
+				const latestEntries = this.parseEntries(existing, folder);
+				const pendingEvents = this.parsePendingEvents(existing, folder);
+				const spans = this.parseSpans(existing);
+
+				const startResolved = this.ensureStableNodeRef(latestEntries, savedSpan.startNode);
+				const endResolved = this.ensureStableNodeRef(latestEntries, savedSpan.endNode);
+				savedSpan = {
+					...savedSpan,
+					startNode: startResolved.resolvedRef,
+					endNode: endResolved.resolvedRef || startResolved.resolvedRef
+				};
+				spans.push(deepCloneSpan(savedSpan));
+
+				if (startResolved.mutated || endResolved.mutated) {
+					finalContent = this.serializeDocument(latestEntries, pendingEvents, spans);
+				} else {
+					finalContent = this.replaceSpansSection(existing, spans);
+				}
+				return finalContent;
+			});
+			return { content: finalContent, span: deepCloneSpan(savedSpan) };
+		});
+	}
+
+	async updateSpan(
+		spanId: string,
+		patch: Partial<Omit<TimelineSpan, 'id'>>,
+		folderPath?: string,
+		expectedSpan?: TimelineSpan
+	): Promise<string> {
+		const folder = this.normalizeFolderPath(folderPath);
+		const frozenExpected = expectedSpan ? deepFreezeEntry(deepCloneSpan(expectedSpan)) : undefined;
+
+		return this.writer.enqueue(async () => {
+			const file = this.getTimelineFile(folder);
+			if (!file) {
+				showPluginNotice(t('timeline.conflict-notice'));
+				throw new Error(t('timeline.conflict-notice'));
+			}
+
+			let finalContent = '';
+			await this.processTimelineFile(file, (existing) => {
+				const latestEntries = this.parseEntries(existing, folder);
+				const pendingEvents = this.parsePendingEvents(existing, folder);
+				const spans = this.parseSpans(existing);
+				const targetIdx = resolveTimelineSpanIndex(spans, spanId, frozenExpected);
+				if (targetIdx === -1) {
+					showPluginNotice(t('timeline.conflict-notice'));
+					throw new Error(t('timeline.conflict-notice'));
+				}
+				const current = spans[targetIdx];
+				const nextTitle = patch.title !== undefined ? patch.title.trim() : current.title;
+				const nextDesc = patch.description !== undefined ? (patch.description.trim() || undefined) : current.description;
+				const rawStart = patch.startNode !== undefined ? patch.startNode.trim() : current.startNode;
+				const rawEnd = patch.endNode !== undefined ? patch.endNode.trim() : current.endNode;
+				const nextType = patch.type !== undefined ? (patch.type.trim() || undefined) : current.type;
+				const nextImportant = patch.important !== undefined ? (patch.important ? true : undefined) : current.important;
+
+				const startResolved = this.ensureStableNodeRef(latestEntries, rawStart);
+				const endResolved = this.ensureStableNodeRef(latestEntries, rawEnd || rawStart);
+
+				spans[targetIdx] = {
+					id: current.id,
+					title: nextTitle,
+					description: nextDesc,
+					startNode: startResolved.resolvedRef,
+					endNode: endResolved.resolvedRef || startResolved.resolvedRef,
+					type: nextType,
+					important: nextImportant
+				};
+
+				if (startResolved.mutated || endResolved.mutated) {
+					finalContent = this.serializeDocument(latestEntries, pendingEvents, spans);
+				} else {
+					finalContent = this.replaceSpansSection(existing, spans);
+				}
+				return finalContent;
+			});
+			return finalContent;
+		});
+	}
+
+	async deleteSpan(
+		spanId: string,
+		folderPath?: string,
+		expectedSpan?: TimelineSpan
+	): Promise<string> {
+		const folder = this.normalizeFolderPath(folderPath);
+		const frozenExpected = expectedSpan ? deepFreezeEntry(deepCloneSpan(expectedSpan)) : undefined;
+
+		return this.writer.enqueue(async () => {
+			const file = this.getTimelineFile(folder);
+			if (!file) {
+				showPluginNotice(t('timeline.conflict-notice'));
+				throw new Error(t('timeline.conflict-notice'));
+			}
+
+			let finalContent = '';
+			await this.processTimelineFile(file, (existing) => {
+				const spans = this.parseSpans(existing);
+				const targetIdx = resolveTimelineSpanIndex(spans, spanId, frozenExpected);
+				if (targetIdx === -1) {
+					showPluginNotice(t('timeline.conflict-notice'));
+					throw new Error(t('timeline.conflict-notice'));
+				}
+				spans.splice(targetIdx, 1);
+				finalContent = this.replaceSpansSection(existing, spans);
+				return finalContent;
+			});
 			return finalContent;
 		});
 	}

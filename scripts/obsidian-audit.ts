@@ -193,10 +193,11 @@ project.getSourceFiles().forEach(sourceFile => {
 			}
 		}
 		
-		// 6b. Check for document.createDocumentFragment
+		// 6b. Check for Document.createDocumentFragment
 		if (propAccess.getName() === 'createDocumentFragment') {
-			const left = propAccess.getExpression().getText();
-			if (left === 'document' || left === 'activeDocument' || left === 'window.document') {
+			const receiverExpr = propAccess.getExpression();
+			const left = receiverExpr.getText();
+			if (left === 'document' || left === 'activeDocument' || left === 'window.document' || isDocumentType(receiverExpr.getType())) {
 				console.error(`❌ [Error] Uses '${left}.createDocumentFragment' instead of Obsidian's 'createFragment' in ${filePath}:${propAccess.getStartLineNumber()}`);
 				hasErrors = true;
 			}

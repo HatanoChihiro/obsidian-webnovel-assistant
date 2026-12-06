@@ -10,11 +10,15 @@ button.wn-workbench-filter-important-toggle,
 .wn-lore-card,
 .wn-task-card,
 .wn-timeline-item-desc,
+.wn-timeline-item-desc-shell,
+.wn-timeline-pending-card,
 .wn-trajectory-event,
 .wn-reference-popover-item {
 	--wn-important-color: color-mix(in srgb, var(--color-yellow, var(--text-warning, var(--interactive-accent))) 80%, var(--text-normal));
 	--wn-important-border: color-mix(in srgb, var(--wn-important-color) 60%, var(--background-modifier-border));
 	--wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 70%, var(--background-modifier-border));
+	--wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 24%, transparent);
+	--wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 34%, transparent);
 }
 
 /* 1. 统一重要标记按钮 (Star Control Button) */
@@ -202,36 +206,23 @@ body.is-phone .webnovel-lore-popover .wn-lore-card-header {
 .wn-corkboard-card:is(.is-important, .wn-card-is-important),
 .wn-lore-card:is(.is-important, .wn-card-is-important),
 .wn-task-card:is(.is-important, .wn-card-is-important),
-.wn-reference-popover-item:is(.is-important, .wn-card-is-important) {
+.wn-reference-popover-item:is(.is-important, .wn-card-is-important),
+.wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important),
+.wn-timeline-pending-card.is-important,
+.wn-trajectory-event.is-important {
 	outline: 1px solid var(--wn-important-border);
 	outline-offset: -1px;
+	box-shadow: 0 0 0 1px var(--wn-important-shadow), 0 2px 8px -2px var(--wn-important-shadow);
 }
 
 .wn-foreshadowing-board-card:is(.is-important, .wn-card-is-important):hover,
 .wn-corkboard-card:is(.is-important, .wn-card-is-important):hover,
 .wn-lore-card:is(.is-important, .wn-card-is-important):hover,
 .wn-task-card:is(.is-important, .wn-card-is-important):hover,
-.wn-reference-popover-item:is(.is-important, .wn-card-is-important):hover {
-	outline-color: var(--wn-important-border-hover);
-}
-
-/* 时间线轮廓绘制在卡片容器外沿。 */
-.wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important),
-.wn-timeline-pending-card.is-important {
-	outline: 1px solid var(--wn-important-border);
-	outline-offset: 0;
-}
-
+.wn-reference-popover-item:is(.is-important, .wn-card-is-important):hover,
 .wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important):hover,
-.wn-timeline-pending-card.is-important:hover {
-	outline-color: var(--wn-important-border-hover);
-}
-
-.wn-trajectory-event.is-important {
-	outline: 1px solid var(--wn-important-border);
-	outline-offset: 0;
-}
-
+.wn-timeline-pending-card.is-important:hover,
 .wn-trajectory-event.is-important:hover {
 	outline-color: var(--wn-important-border-hover);
+	box-shadow: 0 0 0 1px var(--wn-important-shadow-hover), 0 3px 10px -2px var(--wn-important-shadow-hover);
 }

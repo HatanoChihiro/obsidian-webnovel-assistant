@@ -238,7 +238,7 @@ describe('TypographyManager', () => {
 		expect(manager.shouldApplyTypography(task)).toBe(true);
 	});
 
-	it('strictly rejects outside-workspace functional documents when enableGlobal is false, and obeys dedicated switch when enableGlobal is true', () => {
+	it('treats outside-workspace files as ordinary notes regardless of functional names or lore folders', () => {
 		const outsideLoreFile = new TFile();
 		outsideLoreFile.path = 'Random Notes/设定/外部主角.md';
 		outsideLoreFile.name = '外部主角.md';
@@ -248,11 +248,15 @@ describe('TypographyManager', () => {
 		outsideTimelineFile.path = 'Random Notes/时间线.md';
 		outsideTimelineFile.name = '时间线.md';
 
+		const outsideTimelineKeywordFile = new TFile();
+		outsideTimelineKeywordFile.path = 'Random Notes/多条时间线整理笔记.md';
+		outsideTimelineKeywordFile.name = '多条时间线整理笔记.md';
+
 		const outsideNovelInfoFile = new TFile();
 		outsideNovelInfoFile.path = 'Random Notes/作品信息.md';
 		outsideNovelInfoFile.name = '作品信息.md';
 
-		// 1. When enableGlobal is false: even if dedicated switch is true, outside workspace must return false
+		// 1. When enableGlobal is false: outside-workspace files are always excluded
 		mockPlugin.settings.typography.enableGlobal = false;
 		mockPlugin.settings.typography.applyToLore = true;
 		mockPlugin.settings.typography.applyToTimeline = true;
@@ -260,26 +264,64 @@ describe('TypographyManager', () => {
 
 		expect(manager.shouldApplyTypography(outsideLoreFile)).toBe(false);
 		expect(manager.shouldApplyTypography(outsideTimelineFile)).toBe(false);
+		expect(manager.shouldApplyTypography(outsideTimelineKeywordFile)).toBe(false);
 		expect(manager.shouldApplyTypography(outsideNovelInfoFile)).toBe(false);
 
-		// 2. When enableGlobal is true: obeys the dedicated switch value (both true and false cases)
+		// 2. When enableGlobal is true: outside-workspace files are treated as ordinary notes even if functional switches are false
 		mockPlugin.settings.typography.enableGlobal = true;
-
-		// When dedicated switch is true -> returns true
-		mockPlugin.settings.typography.applyToLore = true;
-		mockPlugin.settings.typography.applyToTimeline = true;
-		mockPlugin.settings.typography.applyToNovelInfo = true;
-		expect(manager.shouldApplyTypography(outsideLoreFile)).toBe(true);
-		expect(manager.shouldApplyTypography(outsideTimelineFile)).toBe(true);
-		expect(manager.shouldApplyTypography(outsideNovelInfoFile)).toBe(true);
-
-		// When dedicated switch is false -> returns false
 		mockPlugin.settings.typography.applyToLore = false;
 		mockPlugin.settings.typography.applyToTimeline = false;
 		mockPlugin.settings.typography.applyToNovelInfo = false;
-		expect(manager.shouldApplyTypography(outsideLoreFile)).toBe(false);
-		expect(manager.shouldApplyTypography(outsideTimelineFile)).toBe(false);
-		expect(manager.shouldApplyTypography(outsideNovelInfoFile)).toBe(false);
+		mockPlugin.settings.typography.applyToForeshadowing = false;
+		mockPlugin.settings.typography.applyToTask = false;
+
+		expect(manager.shouldApplyTypography(outsideLoreFile)).toBe(true);
+		expect(manager.shouldApplyTypography(outsideTimelineFile)).toBe(true);
+		expect(manager.shouldApplyTypography(outsideTimelineKeywordFile)).toBe(true);
+		expect(manager.shouldApplyTypography(outsideNovelInfoFile)).toBe(true);
+	});
+
+	it('uses exact filename matching for timeline, foreshadowing, and task documents inside workspace', () => {
+		mockPlugin.settings.typography.enableGlobal = false;
+		mockPlugin.settings.typography.applyToChapters = true;
+		mockPlugin.settings.typography.applyToOther = true;
+		mockPlugin.settings.typography.applyToTimeline = false;
+		mockPlugin.settings.typography.applyToForeshadowing = false;
+		mockPlugin.settings.typography.applyToTask = false;
+
+		const chapterWithTimelineWord = new TFile();
+		chapterWithTimelineWord.path = 'Work Novel/第01章 时间线交汇.md';
+		chapterWithTimelineWord.name = '第01章 时间线交汇.md';
+
+		const noteWithForeshadowingWord = new TFile();
+		noteWithForeshadowingWord.path = 'Work Novel/关于伏笔的构思.md';
+		noteWithForeshadowingWord.name = '关于伏笔的构思.md';
+
+		const noteWithTaskWord = new TFile();
+		noteWithTaskWord.path = 'Work Novel/限时任务规则草稿.md';
+		noteWithTaskWord.name = '限时任务规则草稿.md';
+
+		const exactTimeline = new TFile();
+		exactTimeline.path = 'Work Novel/时间线.md';
+		exactTimeline.name = '时间线.md';
+
+		const exactForeshadowing = new TFile();
+		exactForeshadowing.path = 'Work Novel/伏笔.md';
+		exactForeshadowing.name = '伏笔.md';
+
+		const exactTask = new TFile();
+		exactTask.path = 'Work Novel/限时任务.md';
+		exactTask.name = '限时任务.md';
+
+		// Notes whose titles merely contain keywords are not misclassified as functional files
+		expect(manager.shouldApplyTypography(chapterWithTimelineWord)).toBe(true);
+		expect(manager.shouldApplyTypography(noteWithForeshadowingWord)).toBe(true);
+		expect(manager.shouldApplyTypography(noteWithTaskWord)).toBe(true);
+
+		// Exact functional files still obey their dedicated switches
+		expect(manager.shouldApplyTypography(exactTimeline)).toBe(false);
+		expect(manager.shouldApplyTypography(exactForeshadowing)).toBe(false);
+		expect(manager.shouldApplyTypography(exactTask)).toBe(false);
 	});
 
 	it('does not force preview rerender during routine lifecycle applyToLeaf unless forceRerender is true', () => {

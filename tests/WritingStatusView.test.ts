@@ -1591,7 +1591,8 @@ describe('WritingStatusView work retention and context isolation', () => {
 			expect(columns).toHaveLength(7);
 			expect(columns.map(col => col.children[1].textContent)).toEqual(['10-12', '10-13', '10-14', '10-15', '10-16', '10-17', '10-18']);
 			expect(columns.map(col => col.children[2].textContent)).toEqual(['-7', '0', '0', '0', '21', '0', '0']);
-			expect(columns[0].children[0].className).toContain('wn-bar-negative');
+			expect(columns[0].children[0].className).toContain('wn-mini-chart-bar-track');
+			expect(columns[0].children[0].children[0].className).toContain('wn-bar-negative');
 			const average = vi.mocked(mockPlugin.statisticsManager.calcDailyAverage);
 			const [summaryHistory, start, end] = average.mock.calls[0];
 			expect(Object.keys(summaryHistory)).toEqual(['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18']);
@@ -2747,7 +2748,9 @@ describe('WritingStatusView work retention and context isolation', () => {
 			expect(todayCol.hasClass('wn-daily-stats-trigger')).toBe(true);
 			expect(todayCol.getAttribute('role')).toBe('button');
 			expect(todayCol.getAttribute('tabindex')).toBe('0');
-			expect(todayCol.children[0]?.getAttribute('title')).toBeNull();
+			expect(todayCol.children[0]?.hasClass('wn-mini-chart-bar-track')).toBe(true);
+			expect(todayCol.children[0]?.children[0]?.hasClass('wn-mini-chart-bar')).toBe(true);
+			expect(todayCol.children[0]?.children[0]?.getAttribute('title')).toBeNull();
 
 			const stopProp = vi.fn();
 			todayCol.dispatchEvent('click', { stopPropagation: stopProp });

@@ -1680,7 +1680,8 @@ export class WritingStatusView extends ItemView {
 			const col = this.miniChartEl.createDiv({ cls: 'wn-mini-chart-col' });
 
 			const heightPercent = Math.max(3, (Math.abs(words) / maxAbsValue) * 100);
-			const bar = col.createDiv({ cls: 'wn-mini-chart-bar' });
+			const barTrack = col.createDiv({ cls: 'wn-mini-chart-bar-track' });
+			const bar = barTrack.createDiv({ cls: 'wn-mini-chart-bar' });
 			bar.setCssProps({ height: `${heightPercent}%` });
 
 			if (words < 0) {

@@ -5,10 +5,8 @@ import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ChapterReferenceItem, ReferenceCluster } from '../types/reference';
 import {
 	compileReferencePlan,
-	matchCompiledChapterReferences,
-	normalizeReferenceDocument,
-	type CompiledReferencePlan,
-	type NormalizedReferenceDocument
+	matchCompiledChapterReferencesInDoc,
+	type CompiledReferencePlan
 } from '../services/ChapterReferenceService';
 import { ChapterReferencePopover } from '../ui/ChapterReferencePopover';
 import { LoreHoverPopover } from '../ui/LoreHoverPopover';
@@ -25,7 +23,6 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		private items: ChapterReferenceItem[] | null = null;
 		private quotePlan: CompiledReferencePlan | null = null;
 		private lastDoc: EditorView['state']['doc'] | null = null;
-		private normalizedDoc: NormalizedReferenceDocument | null = null;
 		private visibleKey = '';
 		private file: TFile | null = null;
 		private path = '';
@@ -162,16 +159,12 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 				}
 				if (this.lastDoc !== view.state.doc) {
 					this.lastDoc = view.state.doc;
-					this.normalizedDoc = null;
 				}
 				this.visibleKey = visibleKey;
 				if (!this.quotePlan || this.quotePlan.entries.length === 0) {
 					this.clusters = [];
 				} else {
-					if (!this.normalizedDoc) {
-						this.normalizedDoc = normalizeReferenceDocument(view.state.doc.toString());
-					}
-					this.clusters = matchCompiledChapterReferences(this.normalizedDoc, this.quotePlan, view.visibleRanges);
+					this.clusters = matchCompiledChapterReferencesInDoc(view.state.doc, this.quotePlan, view.visibleRanges);
 				}
 			}
 			this.decorations = Decoration.set(this.clusters.map(cluster => {
@@ -186,7 +179,6 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 			this.items = null;
 			this.quotePlan = null;
 			this.lastDoc = null;
-			this.normalizedDoc = null;
 			this.visibleKey = '';
 		}
 		private closePopover(): void {

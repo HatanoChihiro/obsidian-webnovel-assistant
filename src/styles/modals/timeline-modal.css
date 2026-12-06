@@ -55,6 +55,21 @@
 	cursor: not-allowed;
 }
 
+.wn-timeline-chapter-picker-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-start;
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.wn-timeline-chapter-picker-btn.is-placeholder {
+	color: var(--text-muted);
+}
+
 .wn-timeline-time-pending-row {
 	margin-top: 6px;
 	margin-bottom: 4px;
@@ -197,4 +212,40 @@ body.is-phone .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-a
 	margin: 8px 0 0;
 	text-align: start;
 	color: var(--text-muted);
+}
+
+
+.wn-timeline-span-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.wn-timeline-span-range-row {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.wn-timeline-span-range-col {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.wn-timeline-span-desc-input {
+	min-height: 64px;
+	resize: vertical;
+}
+
+.wn-timeline-span-footer {
+	justify-content: flex-end;
+}
+
+.wn-timeline-span-delete-btn {
+	margin-right: auto;
+}
+
+.wn-timeline-end-node-select {
+	width: 100%;
 }

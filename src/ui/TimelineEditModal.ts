@@ -11,6 +11,7 @@ export interface TimelineEditModalOptions {
 	initialEntry: TimelineEntry;
 	typeOptions: string[];
 	existingNodes?: Array<string | TimelineNodeOption>;
+	endNodeOptions?: Array<{ ref: string; label: string }>;
 	onSubmit: (entry: TimelineEntry) => Promise<void> | void;
 	title?: string;
 }
@@ -47,6 +48,7 @@ export class TimelineEditModal extends Modal {
 			initialEntry,
 			typeOptions: this.options.typeOptions,
 			existingNodes: this.options.existingNodes,
+			endNodeOptions: this.options.endNodeOptions,
 			submitText: t('common.save'),
 			title: this.options.title || t('timeline.edit-node'),
 			onCancel: () => {

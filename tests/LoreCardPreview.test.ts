@@ -333,6 +333,43 @@ describe('LoreCardPreview', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('同一文档内多张卡片共享单个 MutationObserver，全部卸载后自动断开', () => {
+		let createdCount = 0;
+		const disconnectSpy = vi.fn();
+		vi.stubGlobal('MutationObserver', class {
+			constructor() {
+				createdCount++;
+			}
+			observe(): void {}
+			disconnect = disconnectSpy;
+		});
+
+		const h1 = createHarness();
+		const target2 = h1.body.createDiv({ cls: 'wn-lore-card-wrapper' });
+		const plugin = {
+			app: {},
+			settings: {
+				lorePopoverCollapse: false,
+				loreCardPreviewEnabled: true,
+				loreCardHoverPreview: true,
+				loreCardPreviewPersistent: false,
+				loreCardPreviewMaxCount: 3
+			},
+			characterManager: {}
+		};
+		const p2 = LoreCardPreview.attach(target2 as unknown as HTMLElement, {
+			file: { path: '设定/人物.md', basename: '人物' },
+			heading: '男主角'
+		} as never, plugin as never);
+
+		expect(createdCount).toBe(1);
+		h1.preview.unload();
+		expect(disconnectSpy).not.toHaveBeenCalled();
+		p2.unload();
+		expect(disconnectSpy).toHaveBeenCalledTimes(1);
+		vi.unstubAllGlobals();
+	});
+
 	describe('常驻模式', () => {
 		it('常驻时鼠标移开不关闭，仅在手动关闭时消失', async () => {
 			const { preview, target, body } = createHarness({ persistent: true });

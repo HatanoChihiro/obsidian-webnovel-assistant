@@ -90,74 +90,47 @@ export class TypographyManager {
 			return false;
 		}
 
-		// 2. 全库开关未开启时，非工作区文档绝对不应用排版控制
-		const isGlobal = Boolean(typo.enableGlobal);
-		if (!isGlobal && this.plugin.cacheManager && !this.plugin.cacheManager.isFileInWorkspace(file)) {
-			return false;
-		}
-
-		// 3. 创作主页 (homepagePath) 绝对强制排除排版
+		// 2. 创作主页 (homepagePath) 绝对强制排除排版
 		const homepagePath = settings.homepagePath || '创作主页.md';
 		if (file.path === homepagePath || file.name === '创作主页.md') {
 			return false;
 		}
 
-		// 4. 判定功能性文档：设定（递归向上冒泡检查父级文件夹）
+		// 3. 先判定是否在工作区内：非工作区文档一律视为普通文件，不按插件功能性文档拦截
+		const isGlobal = Boolean(typo.enableGlobal);
+		const isInWorkspace = this.plugin.cacheManager
+			? this.plugin.cacheManager.isFileInWorkspace(file)
+			: true;
+		if (!isInWorkspace) {
+			return isGlobal;
+		}
+
+		// 4. 工作区内判定功能性文档：设定（递归向上冒泡检查父级文件夹）
 		if (this.isLoreFile(file)) {
 			return typo.applyToLore;
 		}
 
-		// 5. 判定功能性文档：作品信息
-		const novelInfoCandidates = new Set<string>();
-		if (settings.novelInfo?.fileName) novelInfoCandidates.add(`${settings.novelInfo.fileName}.md`);
-		novelInfoCandidates.add(`${getDefaultFileName('novelInfoFileName')}.md`);
-		for (const name of getDefaultFileNameCandidates('novelInfoFileName')) {
-			novelInfoCandidates.add(`${name}.md`);
-		}
-		if (novelInfoCandidates.has(file.name)) {
+		// 5. 工作区内判定功能性文档：作品信息（精确文件名匹配）
+		if (this.matchesFunctionalFileName(file.name, settings.novelInfo?.fileName, 'novelInfoFileName')) {
 			return typo.applyToNovelInfo;
 		}
 
-		// 6. 判定功能性文档：时间线
-		const timelineCandidates = new Set<string>();
-		if (settings.timeline?.fileName) timelineCandidates.add(settings.timeline.fileName);
-		timelineCandidates.add(getDefaultFileName('timelineFileName'));
-		for (const name of getDefaultFileNameCandidates('timelineFileName')) {
-			timelineCandidates.add(name);
-		}
-		for (const cand of timelineCandidates) {
-			if (file.name.includes(cand)) {
-				return typo.applyToTimeline;
-			}
+		// 6. 工作区内判定功能性文档：时间线（精确文件名匹配）
+		if (this.matchesFunctionalFileName(file.name, settings.timeline?.fileName, 'timelineFileName')) {
+			return typo.applyToTimeline;
 		}
 
-		// 7. 判定功能性文档：伏笔
-		const foreshadowingCandidates = new Set<string>();
-		if (settings.foreshadowing?.fileName) foreshadowingCandidates.add(settings.foreshadowing.fileName);
-		foreshadowingCandidates.add(getDefaultFileName('foreshadowingFileName'));
-		for (const name of getDefaultFileNameCandidates('foreshadowingFileName')) {
-			foreshadowingCandidates.add(name);
-		}
-		for (const cand of foreshadowingCandidates) {
-			if (file.name.includes(cand)) {
-				return typo.applyToForeshadowing;
-			}
+		// 7. 工作区内判定功能性文档：伏笔（精确文件名匹配）
+		if (this.matchesFunctionalFileName(file.name, settings.foreshadowing?.fileName, 'foreshadowingFileName')) {
+			return typo.applyToForeshadowing;
 		}
 
-		// 8. 判定功能性文档：限时任务
-		const taskCandidates = new Set<string>();
-		if (settings.task?.fileName) taskCandidates.add(settings.task.fileName);
-		taskCandidates.add(getDefaultFileName('taskFileName'));
-		for (const name of getDefaultFileNameCandidates('taskFileName')) {
-			taskCandidates.add(name);
-		}
-		for (const cand of taskCandidates) {
-			if (file.name.includes(cand)) {
-				return typo.applyToTask;
-			}
+		// 8. 工作区内判定功能性文档：限时任务（精确文件名匹配）
+		if (this.matchesFunctionalFileName(file.name, settings.task?.fileName, 'taskFileName')) {
+			return typo.applyToTask;
 		}
 
-		// 9. 若开启了全库生效 (enableGlobal)，所有普通文档（无论是否在工作区）均应用排版
+		// 9. 若开启了全库生效 (enableGlobal)，工作区内的所有普通文档均应用排版
 		if (isGlobal) {
 			return true;
 		}
@@ -170,6 +143,28 @@ export class TypographyManager {
 
 		// 11. 非全库生效且在工作区内：判定其他文档（工作区内非章节和非功能性的文档，比如合并章节、大纲等未被计入章节规则的文件）
 		return typo.applyToOther ?? false;
+	}
+
+	/**
+	 * 精确匹配功能性文档文件名（避免普通文档标题包含关键词时被误判）
+	 */
+	private matchesFunctionalFileName(
+		fileName: string,
+		configuredName: string | undefined,
+		defaultKey: Parameters<typeof getDefaultFileName>[0]
+	): boolean {
+		const candidates = new Set<string>();
+		const addCandidate = (name?: string) => {
+			const trimmed = name?.trim();
+			if (!trimmed) return;
+			candidates.add(trimmed.endsWith('.md') ? trimmed : `${trimmed}.md`);
+		};
+		addCandidate(configuredName);
+		addCandidate(getDefaultFileName(defaultKey));
+		for (const name of getDefaultFileNameCandidates(defaultKey)) {
+			addCandidate(name);
+		}
+		return candidates.has(fileName);
 	}
 
 	/**

@@ -18,17 +18,24 @@ export interface TimelineLorePickerModalOptions {
 	onCancel?: () => void;
 }
 
+export interface TimelineEndNodeOption {
+	ref: string;
+	label: string;
+}
+
 export interface TimelineEventMetaModalOptions {
 	title: string;
 	typeOptions: readonly string[];
 	loreOptions: readonly string[];
 	currentType?: string;
 	selectedLores?: readonly string[];
-	onConfirm: (result: { type: string | undefined; lores: string[] }) => void | Promise<void>;
+	endNodeOptions?: readonly TimelineEndNodeOption[];
+	currentEndNode?: string;
+	onConfirm: (result: { type: string | undefined; lores: string[]; endNode?: string }) => void | Promise<void>;
 	onCancel?: () => void;
 }
 
-function renderSearchableLoreSection(
+export function renderSearchableLoreSection(
 	parent: HTMLElement,
 	loreOptions: readonly string[],
 	selectedSet: Set<string>,
@@ -141,7 +148,7 @@ interface TypePickerSectionResult {
 	syncSelection: (selectedType: string) => void;
 }
 
-function renderTypePickerSection(
+export function renderTypePickerSection(
 	parent: HTMLElement,
 	options: TypePickerSectionOptions
 ): TypePickerSectionResult {
@@ -360,6 +367,7 @@ export class TimelineEventMetaModal extends Modal {
 		new Setting(contentEl).setName(this.options.title).setHeading();
 
 		let selectedType = this.options.currentType?.trim() || '';
+		let selectedEndNode = this.options.currentEndNode?.trim() || '';
 		const selectedLores = new Set(
 			(this.options.selectedLores || []).map(l => l.trim()).filter(Boolean)
 		);
@@ -372,7 +380,8 @@ export class TimelineEventMetaModal extends Modal {
 			this.close();
 			void this.options.onConfirm({
 				type: finalType,
-				lores: Array.from(selectedLores)
+				lores: Array.from(selectedLores),
+				endNode: selectedEndNode || undefined
 			});
 		};
 
@@ -399,7 +408,34 @@ export class TimelineEventMetaModal extends Modal {
 		});
 		customInput = typePicker.customInput;
 
-		// 2. 可搜索设定多选区
+		// 2. 可选持续至结束节点
+		const endNodeOptions = this.options.endNodeOptions || [];
+		if (endNodeOptions.length > 0 || selectedEndNode) {
+			contentEl.createEl('label', {
+				cls: 'wn-timeline-form-label',
+				text: t('timeline.end-node-optional')
+			});
+			const endNodeSelect = contentEl.createEl('select', {
+				cls: 'wn-timeline-form-input wn-timeline-end-node-select'
+			});
+			endNodeSelect.createEl('option', { value: '', text: t('timeline.no-end-node') });
+			const hasCurrent = selectedEndNode && endNodeOptions.some(opt => opt.ref === selectedEndNode);
+			if (selectedEndNode && !hasCurrent) {
+				endNodeSelect.createEl('option', {
+					value: selectedEndNode,
+					text: `${selectedEndNode} (${t('timeline.missing-end-node')})`
+				});
+			}
+			for (const opt of endNodeOptions) {
+				endNodeSelect.createEl('option', { value: opt.ref, text: opt.label });
+			}
+			endNodeSelect.value = selectedEndNode;
+			endNodeSelect.addEventListener('change', () => {
+				selectedEndNode = endNodeSelect.value.trim();
+			});
+		}
+
+		// 3. 可搜索设定多选区
 		renderSearchableLoreSection(contentEl, this.options.loreOptions, selectedLores, false);
 
 		// 3. 底部确认/取消按钮

@@ -1,3 +1,53 @@
+## 🛠 v4.2.4
+
+### 新增功能
+
+- **时间线跨节点大事件与持续事件**：支持在时间线中创建横跨多个时间节点的全局「大事件」，并支持在添加或编辑事件卡片（含待排事件、工作台与侧面板时间节点表单）时可选设置「持续至结束节点」。轨迹图在最上方提供大事件轨并在各泳道内直接跨列呈现持续事件，瀑布流在左侧提供纵向跨度轨，悬停可查看完整说明并高亮覆盖节点，联动类型与设定筛选。
+
+### 功能优化
+
+- **时间轴同节点跨类型自由混排**：事件类型改为行内注释存储（完全向后兼容既有 `**类型**：` 区块写法），同一时间节点下不同类型或无类型的事件卡片可任意拖拽穿插排序，不再被强制按类型重新归并。
+- **时间线与关系图谱主题融合配色**：时间线事件类型（8 色大跨度交错色相）、设定徽章（16 色柔和色相）以及关系图谱节点类型（保留主角专属高亮）统一改为基于当前主题强调色（`--interactive-accent`）的 `oklch` 相对色板，在保持高区分度的同时自然融入各类明暗与低饱和主题；无类型事件与大事件默认呈现中性素色，与第 1 个预设类型清晰区隔。
+- **时间轴表单可搜索章节选择器**：时间轴新增/编辑表单中的关联章节选择改为可模糊搜索的章节选择器，在长篇多章节作品中可按章节名或分卷快速定位并显著降低表单渲染开销。
+- **高级搜索大库流畅度优化**：自定义范围目录树改为按展开状态懒加载子项，搜索结果支持分页按需“加载更多”，减少大量文件与高频关键词场景下的界面卡顿。
+- **编辑器与设定预览性能优化**：章节引用高亮改为按可视区域局部归一化，避免长章节编辑或滚动时整篇文档重复扫描；同一窗口内的设定卡片悬停预览改为共享单个 DOM 观察器，降低多卡片看板下的监听开销。
+- **移动端沉浸模式辅助悬浮窗空间优化**：便签列表的新增／打开按钮与参考文档的搜索按钮改为右上角半透明悬浮按钮，不再额外占用整行顶部空间。
+
+### Bug 修复
+
+- 修复重新载入或切换章节时，「字数实时提醒」（含桌面端左侧行号标签与移动／平板端段尾徽章）不会立即显示、需先编辑正文后才生效的问题。
+- 修复 iOS 移动端在实时写作状态面板中查看近 7 日写作柱状图时，柱体向上偏移并遮挡上方标题与统计卡片的问题。
+- 修复移动端沉浸模式辅助悬浮窗底部多余留白及参考文档内边距过大、挤压正文可视空间的问题。
+- 修复移动端在沉浸模式设置与快捷设置中开启原稿模式后，「原稿模式显示的章节状态」复选框被异常拉伸并错位遮挡状态文字的问题。
+- 修复时间线瀑布流与待排事件卡片标记为重点后，因卡片容器缺少重点边框颜色变量及状态类未同步导致重点边框不显示的问题。
+- 修复时间线侧边栏中未设置类型的待排事件卡片缺少默认背景与边框样式、与侧边栏底色融为一体的问题。
+- 修复排版作用域判定在工作区外仍按插件功能文档拦截、且时间线／伏笔／限时任务使用文件名子串匹配导致标题包含相关关键词的普通文档无法应用排版的问题。
+
+### English Changelog
+
+#### New Features
+
+- **Multi-node major events & spanning timeline events**: Added global Major Events spanning across multiple timeline nodes, along with an optional "Continues to end node" selector when adding or editing timeline event cards (including pending events, workbench, and sidebar timeline forms). Trajectory view renders a dedicated Major Events track at the very top and spans multi-node events across columns inside swimlanes; Waterfall view renders a left vertical span gutter with hover tooltips, covered-node highlighting, and type/lore filter integration.
+
+#### Enhancements
+
+- **Free mixed-type ordering within a timeline node**: Event types are now persisted as inline comments (fully backward-compatible with legacy `**Type**:` section headers), allowing events of different types or untyped events within the same node to be freely interleaved and reordered without being regrouped by type.
+- **Theme-harmonized palette for timeline & relation graph**: Timeline event types (8 high-contrast interleaved hues), lore badges (16 soft hues), and relation graph node types (while keeping protagonist highlights) now derive from the active theme's `--interactive-accent` via perceptual `oklch` relative colors, blending naturally into light/dark and muted themes while keeping clear separation; untyped events and major events use neutral styling distinct from the first configured type.
+- **Searchable chapter picker in timeline forms**: Replaced the native `<select>` chapter dropdown in timeline add/edit forms with a fuzzy-searchable chapter picker, making chapter lookup faster in large multi-volume books while reducing form DOM overhead.
+- **Improved Advanced Search responsiveness on large vaults**: Custom-scope folder trees now lazily render child items on expand, and search results paginate with an incremental "Load more" button to keep large result sets smooth.
+- **Editor & lore preview performance**: Chapter reference highlighting now normalizes only visible viewport slices instead of flattening the entire document, and lore card hover previews share a single DOM observer per document window.
+- **More compact mobile immersive floating panels**: Moved the sticky-note list's add/open actions and the reference panel's search button into semi-transparent floating buttons in the top-right corner so they no longer reserve a full header row.
+
+#### Bug Fixes
+
+- Fixed Real-Time Word Count Markers (both desktop gutter markers and mobile/tablet end-of-paragraph badges) not appearing immediately after reloading or switching chapters until the document was edited.
+- Fixed the 7-day writing mini bar chart in the Real-Time Writing Status panel shifting upward and overlapping the header and stat cards above it on iOS mobile devices.
+- Fixed excess bottom padding in mobile immersive floating auxiliary panels and oversized reading margins in the mobile reference panel.
+- Fixed the "Manuscript Visible Chapter Statuses" checkboxes stretching and overlapping their labels on mobile in immersive settings and the quick settings modal.
+- Fixed important timeline waterfall and pending event cards lacking a visible highlight outline due to missing `--wn-important-border` variable scoping and unsynced `.is-important` state on pending cards.
+- Fixed untyped pending timeline event cards in the sidebar lacking default card surface and border styling, causing them to blend into the sidebar background.
+- Fixed typography scope detection intercepting outside-workspace files as plugin functional documents and matching timeline/foreshadowing/task files by substring, which prevented ordinary notes containing those keywords in their titles from receiving typography.
+
 ## 🛠 v4.2.3
 
 ### 新增功能

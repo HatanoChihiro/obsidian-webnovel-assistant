@@ -10,10 +10,10 @@ body.is-phone .wn-timeline-waterfall-main {
 	width: 100%;
 	flex: 1;
 	min-height: 0;
-	padding-left: 12px;
+	padding-left: calc(12px + var(--wn-timeline-span-gutter-width, 0px));
 	padding-right: 6px;
 	padding-bottom: 250px;
-	background-position: 16px 0;
+	background-position: calc(16px + var(--wn-timeline-span-gutter-width, 0px)) 0;
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
 }
@@ -68,6 +68,19 @@ body.is-phone .wn-timeline-pending-card .wn-timeline-item-type-row {
 	gap: 3px;
 }
 
+body.is-phone .wn-timeline-item-desc-shell.has-continues-btn .wn-timeline-item-type-row {
+	padding-right: 22px;
+}
+
+body.is-phone .wn-timeline-pending-card.has-continues-btn .wn-timeline-item-type-row,
+body.is-phone .wn-timeline-pending-card.has-continues-btn .wn-timeline-pending-card-chapters {
+	padding-right: 28px;
+}
+
+body.is-phone .wn-timeline-pending-card > .wn-timeline-item-continues-btn {
+	bottom: 6px;
+}
+
 body.is-phone .wn-timeline-item-type-row button.wn-timeline-item-type-badge,
 body.is-phone .wn-timeline-item-type-row button.wn-timeline-pending-type-badge {
 	padding: 1px 6px;
@@ -82,6 +95,10 @@ body.is-phone .wn-timeline-item-type-row button.wn-timeline-pending-type-badge {
 body.is-phone .wn-timeline-item-actions {
 	right: 1px;
 	top: 2px;
+}
+
+body.is-phone .wn-timeline-item-desc-shell > .wn-timeline-item-actions {
+	bottom: 6px;
 }
 
 body.is-phone .wn-timeline-gap {
@@ -103,6 +120,12 @@ body.is-phone .wn-timeline-add-node-row {
 	margin-top: 10px;
 	margin-bottom: 16px;
 	padding-left: 8px;
+}
+
+body.is-phone .wn-timeline-add-span-row {
+	margin-top: 4px;
+	margin-bottom: 10px;
+	margin-left: calc(8px - 12px - var(--wn-timeline-span-gutter-width, 0px));
 }
 
 

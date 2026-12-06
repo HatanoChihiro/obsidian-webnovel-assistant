@@ -18,8 +18,14 @@ interface CompiledReferenceEntry {
 	hasSelfOverlap: boolean;
 }
 
+export interface ReferenceTextSliceSource {
+	readonly length: number;
+	sliceString(from: number, to: number): string;
+}
+
 export interface CompiledReferencePlan {
 	entries: readonly CompiledReferenceEntry[];
+	maxQuoteLength: number;
 }
 
 const WHITESPACE_CHAR = /\s/;
@@ -50,7 +56,7 @@ function hasSelfOverlap(quote: string): boolean {
 }
 
 /** Normalize whitespace runs once into a searchable string with UTF-16 source offset mapping. */
-export function normalizeReferenceDocument(text: string): NormalizedReferenceDocument {
+export function normalizeReferenceDocument(text: string, baseOffset = 0): NormalizedReferenceDocument {
 	if (!text) return { normalizedText: '', startOffsets: new Int32Array(0) };
 	const startOffsets = new Int32Array(text.length);
 	const chunks: string[] = [];
@@ -63,13 +69,13 @@ export function normalizeReferenceDocument(text: string): NormalizedReferenceDoc
 			if (!inWhitespace) {
 				if (i > segmentStart) chunks.push(text.slice(segmentStart, i));
 				chunks.push(' ');
-				startOffsets[normLen++] = i;
+				startOffsets[normLen++] = baseOffset + i;
 				inWhitespace = true;
 			}
 			segmentStart = i + 1;
 		} else {
 			if (inWhitespace) inWhitespace = false;
-			startOffsets[normLen++] = i;
+			startOffsets[normLen++] = baseOffset + i;
 		}
 	}
 	if (segmentStart < text.length) chunks.push(text.slice(segmentStart));
@@ -91,10 +97,12 @@ export function compileReferencePlan(items: readonly ChapterReferenceItem[]): Co
 		byQuote.set(quote, group);
 	}
 	const entries: CompiledReferenceEntry[] = [];
+	let maxQuoteLength = 0;
 	for (const [quote, group] of byQuote) {
+		if (quote.length > maxQuoteLength) maxQuoteLength = quote.length;
 		entries.push({ quote, items: group, hasSelfOverlap: hasSelfOverlap(quote) });
 	}
-	return { entries };
+	return { entries, maxQuoteLength };
 }
 
 function findNormFrom(startOffsets: Int32Array, rawFrom: number): number {
@@ -141,6 +149,139 @@ function mergeIntervals(intervals: { from: number; to: number }[]): { from: numb
 		}
 	}
 	return merged;
+}
+
+function mergeReferenceClusters(matches: ReferenceCluster[]): ReferenceCluster[] {
+	matches.sort((a, b) => a.from - b.from || b.to - a.to);
+	const clusters: ReferenceCluster[] = [];
+	for (const match of matches) {
+		const previous = clusters[clusters.length - 1];
+		if (previous && match.from < previous.to) {
+			previous.to = Math.max(previous.to, match.to);
+			for (const item of match.items) if (!previous.items.some(existing => existing.id === item.id)) previous.items.push(item);
+		} else clusters.push(match);
+	}
+	return clusters;
+}
+
+function countNormalizedChars(text: string): number {
+	let count = 0;
+	let inWhitespace = false;
+	for (let i = 0; i < text.length; i++) {
+		if (isWhitespaceCode(text, i)) {
+			if (!inWhitespace) {
+				count++;
+				inWhitespace = true;
+			}
+		} else {
+			inWhitespace = false;
+			count++;
+		}
+	}
+	return count;
+}
+
+function expandRangeLeft(doc: ReferenceTextSliceSource, from: number, neededNormChars: number): number {
+	if (from <= 0 || neededNormChars <= 0) return from;
+	let sliceFrom = from;
+	let step = Math.max(neededNormChars * 2, 128);
+	while (sliceFrom > 0) {
+		sliceFrom = Math.max(0, sliceFrom - step);
+		if (sliceFrom === 0) break;
+		if (countNormalizedChars(doc.sliceString(sliceFrom, from)) >= neededNormChars) break;
+		step *= 2;
+	}
+	return sliceFrom;
+}
+
+function expandRangeRight(doc: ReferenceTextSliceSource, to: number, neededNormChars: number): number {
+	if (to >= doc.length || neededNormChars <= 0) return to;
+	let sliceTo = to;
+	let step = Math.max(neededNormChars * 2, 128);
+	while (sliceTo < doc.length) {
+		sliceTo = Math.min(doc.length, sliceTo + step);
+		if (sliceTo === doc.length) break;
+		if (countNormalizedChars(doc.sliceString(to, sliceTo)) >= neededNormChars) break;
+		step *= 2;
+	}
+	return sliceTo;
+}
+
+/**
+ * Match compiled quotes against a sliceable document (e.g. CodeMirror Text)
+ * by normalizing only the expanded viewport slices instead of flattening the entire document.
+ */
+export function matchCompiledChapterReferencesInDoc(
+	doc: ReferenceTextSliceSource,
+	plan: CompiledReferencePlan,
+	visibleRanges: readonly { from: number; to: number }[]
+): ReferenceCluster[] {
+	if (plan.entries.length === 0 || doc.length === 0 || visibleRanges.length === 0) return [];
+
+	const clampedVisible: { from: number; to: number }[] = [];
+	for (const range of visibleRanges) {
+		const from = Math.max(0, Math.min(doc.length, range.from));
+		const to = Math.max(0, Math.min(doc.length, range.to));
+		if (to > from) clampedVisible.push({ from, to });
+	}
+	if (clampedVisible.length === 0) return [];
+
+	const mergedVisible = mergeIntervals(clampedVisible);
+	const neededContext = plan.maxQuoteLength;
+	const expandedSlices = mergeIntervals(
+		mergedVisible.map(range => ({
+			from: expandRangeLeft(doc, range.from, neededContext),
+			to: expandRangeRight(doc, range.to, neededContext)
+		}))
+	);
+	const maxSliceEnd = expandedSlices[expandedSlices.length - 1].to;
+
+	const matches: ReferenceCluster[] = [];
+	let prefixNormalizedDoc: NormalizedReferenceDocument | null = null;
+	const selfOverlapFallbackDone = new Set<CompiledReferenceEntry>();
+
+	for (const slice of expandedSlices) {
+		const normalizedSlice = normalizeReferenceDocument(doc.sliceString(slice.from, slice.to), slice.from);
+		const { normalizedText, startOffsets } = normalizedSlice;
+		if (normalizedText.length === 0) continue;
+
+		for (const entry of plan.entries) {
+			if (selfOverlapFallbackDone.has(entry)) continue;
+			const { quote, items } = entry;
+			const qLen = quote.length;
+
+			if (entry.hasSelfOverlap && slice.from > 0) {
+				if (normalizedText.indexOf(quote) === -1) continue;
+				// Self-overlapping quotes (e.g. 'aaa') require greedy alignment from index 0.
+				selfOverlapFallbackDone.add(entry);
+				if (!prefixNormalizedDoc) {
+					prefixNormalizedDoc = normalizeReferenceDocument(doc.sliceString(0, maxSliceEnd), 0);
+				}
+				let pos = 0;
+				while ((pos = prefixNormalizedDoc.normalizedText.indexOf(quote, pos)) !== -1) {
+					const rawFrom = prefixNormalizedDoc.startOffsets[pos];
+					const rawTo = prefixNormalizedDoc.startOffsets[pos + qLen - 1] + 1;
+					if (mergedVisible.some(range => rawFrom < range.to && rawTo > range.from)) {
+						matches.push({ from: rawFrom, to: rawTo, items: [...items] });
+					}
+					pos += qLen;
+				}
+				continue;
+			}
+
+			let localPos = 0;
+			while ((localPos = normalizedText.indexOf(quote, localPos)) !== -1) {
+				const rawFrom = startOffsets[localPos];
+				const rawTo = startOffsets[localPos + qLen - 1] + 1;
+				if (mergedVisible.some(range => rawFrom < range.to && rawTo > range.from)) {
+					matches.push({ from: rawFrom, to: rawTo, items: [...items] });
+				}
+				localPos += qLen;
+			}
+		}
+	}
+
+	return mergeReferenceClusters(matches);
 }
 
 /** Match compiled quotes against a pre-normalized document within optional visible ranges. */
@@ -224,16 +365,7 @@ export function matchCompiledChapterReferences(
 		}
 	}
 
-	matches.sort((a, b) => a.from - b.from || b.to - a.to);
-	const clusters: ReferenceCluster[] = [];
-	for (const match of matches) {
-		const previous = clusters[clusters.length - 1];
-		if (previous && match.from < previous.to) {
-			previous.to = Math.max(previous.to, match.to);
-			for (const item of match.items) if (!previous.items.some(existing => existing.id === item.id)) previous.items.push(item);
-		} else clusters.push(match);
-	}
-	return clusters;
+	return mergeReferenceClusters(matches);
 }
 
 /** Match complete quotes, allowing only whitespace differences. */

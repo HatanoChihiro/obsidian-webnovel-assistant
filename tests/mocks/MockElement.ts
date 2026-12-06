@@ -11,6 +11,11 @@ export class MockElement {
 	selectionStart = 0;
 	selectionEnd = 0;
 	style: Record<string, string> = {};
+	dataset: Record<string, string> = {};
+	hidden = false;
+	checked = false;
+	disabled = false;
+	title?: string;
 	private classes = new Set<string>();
 	private attributes = new Map<string, string>();
 	private listeners = new Map<string, Array<(e?: unknown) => void>>();

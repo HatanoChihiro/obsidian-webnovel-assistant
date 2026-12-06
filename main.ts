@@ -379,6 +379,13 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 		this.addSettingTab(new AccurateCountSettingTab(this.app, this));
 	}
 
+	private dispatchWordCountGutterRefresh(view: MarkdownView): void {
+		const editor = view.editor;
+		if (editor && editor.cm) {
+			editor.cm.dispatch({ effects: forceWordCountGutterUpdate.of(null) });
+		}
+	}
+
 	public registerWordCountGutter(): void {
 		if (this.settings.enableWordCountGutter) {
 			this.wordCountExtensionHolder.push(
@@ -398,10 +405,41 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 
 			this.app.workspace.iterateAllLeaves(leaf => {
 				if (leaf.view.getViewType() === 'markdown') {
+					this.dispatchWordCountGutterRefresh(leaf.view as MarkdownView);
+				}
+			});
+		}));
+
+		this.registerEvent(this.app.workspace.on('file-open', (file) => {
+			if (!this.settings.enableWordCountGutter || !file) return;
+			this.app.workspace.iterateAllLeaves(leaf => {
+				if (leaf.view.getViewType() === 'markdown') {
 					const view = leaf.view as MarkdownView;
-					const editor = view.editor;
-					if (editor && editor.cm) {
-						editor.cm.dispatch({ effects: forceWordCountGutterUpdate.of(null) });
+					if (view.file?.path === file.path) {
+						this.dispatchWordCountGutterRefresh(view);
+					}
+				}
+			});
+		}));
+
+		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
+			if (!this.settings.enableWordCountGutter || !leaf) return;
+			if (leaf.view.getViewType() === 'markdown') {
+				this.dispatchWordCountGutterRefresh(leaf.view as MarkdownView);
+			}
+		}));
+
+		this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+			if (!this.settings.enableWordCountGutter) return;
+			const expectedEligible = this.cacheManager.isEligibleForWordCount(file);
+			const activeClass = isDesktop() ? 'webnovel-show-gutter' : 'wn-word-count-inline-active';
+			this.app.workspace.iterateAllLeaves(leaf => {
+				if (leaf.view.getViewType() === 'markdown') {
+					const view = leaf.view as MarkdownView;
+					if (view.file?.path !== file.path) return;
+					const cm = view.editor?.cm;
+					if (cm && cm.dom.classList.contains(activeClass) !== expectedEligible) {
+						cm.dispatch({ effects: forceWordCountGutterUpdate.of(null) });
 					}
 				}
 			});

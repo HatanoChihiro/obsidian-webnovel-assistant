@@ -465,7 +465,7 @@ export class WritingJourneyService {
 			}
 
 			let wordCount: number | undefined;
-			if (frozenContent !== null && typeof this.plugin.calculateAccurateWords === 'function') {
+			if (frozenContent !== null && this.plugin.calculateAccurateWords) {
 				try {
 					const count = this.plugin.calculateAccurateWords(frozenContent);
 					if (typeof count === 'number' && Number.isFinite(count) && count >= 0) {
@@ -481,8 +481,8 @@ export class WritingJourneyService {
 				try {
 					const nativeService = this.plugin.services?.getOptional?.('NativeSnapshotService')
 						?? (this.plugin as unknown as { nativeSnapshotService?: NativeSnapshotService }).nativeSnapshotService;
-					if (nativeService && typeof nativeService.saveSnapshot === 'function') {
-						if (typeof nativeService.checkStatus === 'function') {
+					if (nativeService?.saveSnapshot) {
+						if (nativeService.checkStatus) {
 							const statusRes = nativeService.checkStatus();
 							if (statusRes.status !== 'available') {
 								const reason = 'reason' in statusRes && statusRes.reason ? statusRes.reason : `Native snapshot service is ${statusRes.status}`;

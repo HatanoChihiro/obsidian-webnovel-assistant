@@ -5,6 +5,7 @@ import { getStickyNoteEditorContent } from '../src/ui/components/StickyNoteParag
 import type { TimelineEntry } from '../src/services/TimelineManager';
 import { Component, type App, type TFile } from 'obsidian';
 import { openFileAndFocus } from '../src/utils/leaf';
+import { TIMELINE_TYPE_THEME_COLORS } from '../src/utils/timelineColors';
 
 const { MockFile, modalMockOptions, pickerModalCaptures } = vi.hoisted(() => {
 	class HoistedMockFile {
@@ -596,9 +597,9 @@ describe('TrajectoryBoardRenderer', () => {
 			};
 		};
 
-		expect(render('Sub')).toEqual({ header: 'var(--color-green)', card: 'var(--color-green)', node: undefined });
-		expect(render('Main')).toEqual({ header: 'var(--color-blue)', card: 'var(--color-blue)', node: undefined });
-		expect(render('Sub')).toEqual({ header: 'var(--color-green)', card: 'var(--color-green)', node: undefined });
+		expect(render('Sub')).toEqual({ header: TIMELINE_TYPE_THEME_COLORS[1], card: TIMELINE_TYPE_THEME_COLORS[1], node: undefined });
+		expect(render('Main')).toEqual({ header: TIMELINE_TYPE_THEME_COLORS[0], card: TIMELINE_TYPE_THEME_COLORS[0], node: undefined });
+		expect(render('Sub')).toEqual({ header: TIMELINE_TYPE_THEME_COLORS[1], card: TIMELINE_TYPE_THEME_COLORS[1], node: undefined });
 	});
 
     it('should render chapter tooltip correctly', async () => {
@@ -1186,8 +1187,8 @@ describe('TrajectoryBoardRenderer', () => {
 			.querySelectorAll('.wn-trajectory-event')
 			.filter(el => el.className.split(' ').includes('wn-trajectory-event'));
 		expect(eventCards.length).toBe(2);
-		expect(eventCards[0].style['--wn-trajectory-type-color']).toBe('var(--color-blue)'); // Main
-		expect(eventCards[1].style['--wn-trajectory-type-color']).toBe('var(--color-green)'); // Sub
+		expect(eventCards[0].style['--wn-trajectory-type-color']).toBe(TIMELINE_TYPE_THEME_COLORS[0]); // Main
+		expect(eventCards[1].style['--wn-trajectory-type-color']).toBe(TIMELINE_TYPE_THEME_COLORS[1]); // Sub
 		expect(eventCards.map(c => c.querySelector('.wn-trajectory-type-badge')?.textContent)).toEqual(['Main', 'Sub']);
 	});
 
@@ -2828,8 +2829,8 @@ describe('TrajectoryBoardRenderer', () => {
 				items: [expect.objectContaining({ type: 'Sub', lores: ['Hero', 'Sword'] })]
 			}), expect.anything());
 			expect(cards[0].hasClass('is-undefined-type')).toBe(false);
-			expect(cards[0].style['--wn-trajectory-type-color']).toBe('var(--color-green)');
-			expect(cards[1].style['--wn-trajectory-type-color']).toBe('var(--color-green)');
+			expect(cards[0].style['--wn-trajectory-type-color']).toBe(TIMELINE_TYPE_THEME_COLORS[1]);
+			expect(cards[1].style['--wn-trajectory-type-color']).toBe(TIMELINE_TYPE_THEME_COLORS[1]);
 			expect(badges[0].textContent).toBe('Sub');
 			expect(badges[1].textContent).toBe('Sub');
 			expect(badges[0].hasClass('is-undefined-type')).toBe(false);
@@ -2869,8 +2870,8 @@ describe('TrajectoryBoardRenderer', () => {
 			expect(headers.map(h => h.textContent)).toEqual(['Time', 'Undefined type', 'Main', 'Sub']);
 			expect(headers[1].hasClass('is-unassociated')).toBe(true);
 			expect(headers[2].hasClass('has-type-color')).toBe(true);
-			expect(headers[2].style['--wn-trajectory-type-color']).toBe('var(--color-blue)');
-			expect(headers[3].style['--wn-trajectory-type-color']).toBe('var(--color-green)');
+			expect(headers[2].style['--wn-trajectory-type-color']).toBe(TIMELINE_TYPE_THEME_COLORS[0]);
+			expect(headers[3].style['--wn-trajectory-type-color']).toBe(TIMELINE_TYPE_THEME_COLORS[1]);
 
 			// No type badges in type trajectory mode; lore badges + edit-lore buttons are rendered instead
 			expect(container.querySelectorAll('.wn-trajectory-type-badge')).toHaveLength(0);

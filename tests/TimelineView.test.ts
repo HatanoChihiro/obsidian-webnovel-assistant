@@ -58,6 +58,11 @@ vi.mock('obsidian', () => {
 	return {
 		ItemView: MockItemView,
 		Modal: class {},
+		FuzzySuggestModal: class {
+			setPlaceholder() {}
+			open() {}
+			close() {}
+		},
 		Notice: vi.fn(),
 		setIcon: vi.fn(),
 		Platform: { isMobile: false },

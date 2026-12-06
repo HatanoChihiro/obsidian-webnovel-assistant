@@ -99,7 +99,7 @@ export class EditorTracker {
 			this.plugin.mobileFloatingStats?.update();
 			this.plugin.immersiveModeManager?.refreshMobileTopBar?.();
 		};
-		if (typeof this.plugin.statisticsManager?.withKnownChapterWords === 'function') {
+		if (this.plugin.statisticsManager?.withKnownChapterWords) {
 			this.plugin.statisticsManager.withKnownChapterWords(view.file.path, currentCount, refreshUi);
 		} else {
 			refreshUi();
@@ -139,7 +139,7 @@ export class EditorTracker {
 				this.plugin.refreshStatusViews();
 				this.plugin.mobileFloatingStats?.update();
 			};
-			if (isEligible && typeof this.plugin.statisticsManager?.withKnownChapterWords === 'function') {
+			if (isEligible && this.plugin.statisticsManager?.withKnownChapterWords) {
 				this.plugin.statisticsManager.withKnownChapterWords(file.path, count, refreshUi);
 			} else {
 				refreshUi();

@@ -197,7 +197,10 @@ describe('Japanese locale support', () => {
 		};
 		const formatted = manager.formatEntry(entry);
 
-		expect(formatted).toContain('**分類**：メイン');
+		expect(formatted).toContain('<!-- wn-type: メイン -->');
 		expect(manager.parseEntries(formatted)[0].type).toBe('メイン');
+		// Legacy Japanese section-header format remains backward-compatible
+		const legacyParsed = manager.parseEntries('## 1日目\n\n**分類**：メイン\n\n- 手がかりを発見 [[第一話]]\n\n---\n');
+		expect(legacyParsed[0].type).toBe('メイン');
 	});
 });

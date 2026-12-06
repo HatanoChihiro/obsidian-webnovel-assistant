@@ -1,4 +1,5 @@
 import type { GraphNode, GraphEdge, GraphData } from '../../services/RelationGraphManager';
+import { getTimelineTypeThemeColors } from '../../utils/timelineColors';
 
 export type GraphMarkerStyle = 'ring' | 'dot' | 'arrow' | 'none';
 
@@ -17,6 +18,7 @@ export interface ThemeColors {
 	protagonistOverlay: string;
 	protagonistOverlayHover: string;
 	protagonistShadow: string;
+	protagonistTypeColor?: string;
 	mentionLineColor: string;
 	mentionTextColor: string;
 	mentionBorderColor: string;
@@ -439,9 +441,20 @@ export class GraphRenderer {
 
 		const rawPulseColor = rootStyle?.getPropertyValue('--wna-rg-pulse-color').trim();
 
+		const resolvedAccent = getColor('--interactive-accent', fallbackAccent);
+		const protagonistRed = getColor('--color-red', '#ef4444');
+		const fallbackTypePalette = ['#7f6df2', '#22c55e', '#f97316', '#06b6d4', '#ec4899', '#eab308', '#3b82f6', '#a855f7'];
+		const resolvedTypePalette = getTimelineTypeThemeColors().map((expr, idx) =>
+			GraphRenderer.resolveCssColor(
+				expr.startsWith('oklch(') ? `color-mix(in srgb, ${expr} 100%, transparent)` : expr,
+				targetEl,
+				fallbackTypePalette[idx % fallbackTypePalette.length]
+			)
+		);
+
 		const colors: ThemeColors = {
 			isDark,
-			accent: getColor('--interactive-accent', fallbackAccent),
+			accent: resolvedAccent,
 			textNormal: getColor('--text-normal', fallbackTextNormal),
 			textMuted: getColor('--text-muted', fallbackTextMuted),
 			textFaint: getColor('--text-faint', fallbackTextFaint),
@@ -455,21 +468,13 @@ export class GraphRenderer {
 			protagonistOverlay: getColor('--wna-rg-protagonist-overlay', 'rgba(224, 108, 117, 0.5)'),
 			protagonistOverlayHover: getColor('--wna-rg-protagonist-overlay-hover', 'rgba(224, 108, 117, 0.8)'),
 			protagonistShadow: getColor('--wna-rg-protagonist-shadow', 'rgba(224, 108, 117, 0.8)'),
+			protagonistTypeColor: GraphRenderer.mixColors(resolvedAccent, protagonistRed, 0.8),
 			mentionLineColor: getColor('--wna-rg-mention-line-color', getColor('--text-faint', fallbackTextFaint)),
 			mentionTextColor: getColor('--wna-rg-mention-text-color', getColor('--text-faint', fallbackTextMuted)),
 			mentionBorderColor: getColor('--wna-rg-mention-border-color', getColor('--text-faint', fallbackGraphLine)),
 			mentionLineDash: (rootStyle?.getPropertyValue('--wna-rg-mention-line-dash').trim() || '4, 4').split(',').map(n => parseFloat(n.trim())),
 			mentionLabelDash: (rootStyle?.getPropertyValue('--wna-rg-mention-label-dash').trim() || '2, 2').split(',').map(n => parseFloat(n.trim())),
-			typePalette: [
-				getColor('--color-red', '#ef4444'),
-				getColor('--color-orange', '#f97316'),
-				getColor('--color-yellow', '#eab308'),
-				getColor('--color-green', '#22c55e'),
-				getColor('--color-cyan', '#06b6d4'),
-				getColor('--color-blue', '#3b82f6'),
-				getColor('--color-purple', '#a855f7'),
-				getColor('--color-pink', '#ec4899'),
-			],
+			typePalette: resolvedTypePalette,
 
 			// 连线与端点样式
 			lineGradientStartAlpha: parseNumber('--wna-rg-line-gradient-start-alpha', GRAPH_STYLE_DEFAULTS.LINE_GRADIENT_START_ALPHA),
@@ -959,6 +964,14 @@ export class GraphRenderer {
 		}
 		const rgbMatch = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(s);
 		if (rgbMatch) return [parseInt(rgbMatch[1], 10), parseInt(rgbMatch[2], 10), parseInt(rgbMatch[3], 10)];
+		const srgbMatch = /^color\(\s*srgb\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/.exec(s);
+		if (srgbMatch) {
+			return [
+				Math.round(Math.max(0, Math.min(1, parseFloat(srgbMatch[1]))) * 255),
+				Math.round(Math.max(0, Math.min(1, parseFloat(srgbMatch[2]))) * 255),
+				Math.round(Math.max(0, Math.min(1, parseFloat(srgbMatch[3]))) * 255)
+			];
+		}
 		return defaultRgb;
 	}
 
@@ -1534,9 +1547,8 @@ export class GraphRenderer {
 
 	static getNodeTypeColor(typeStr: string, colors: ThemeColors): string {
 		if (typeStr.includes('主角') || typeStr.toLowerCase().includes('protagonist')) {
-			const redColor = colors.typePalette[0] || '#ef4444';
-			// 主角类型默认分配红色混色，且红色占比设为 0.8，使其色彩显著且突出
-			return GraphRenderer.mixColors(colors.accent, redColor, 0.8);
+			// 主角类型保持显著高亮，优先使用专属主角混色
+			return colors.protagonistTypeColor || GraphRenderer.mixColors(colors.accent, '#ef4444', 0.8);
 		}
 
 		let hash = 0;
@@ -1544,8 +1556,7 @@ export class GraphRenderer {
 			hash = typeStr.charCodeAt(i) + ((hash << 5) - hash);
 		}
 		const index = Math.abs(hash) % colors.typePalette.length;
-		const rawCategoryColor = colors.typePalette[index];
-		// 结合主题强调色与类别彩盘混色，使用户在更改主题强调色时，图谱节点呈现显著且和谐的色彩联动
-		return GraphRenderer.mixColors(colors.accent, rawCategoryColor, 0.55);
+		// typePalette 已基于 --interactive-accent 在 oklch 空间生成，直接使用避免 sRGB 二次混色发灰
+		return colors.typePalette[index] || colors.accent;
 	}
 }

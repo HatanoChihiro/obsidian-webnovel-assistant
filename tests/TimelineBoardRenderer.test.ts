@@ -411,6 +411,15 @@ vi.mock('obsidian', () => ({
 			(this as unknown as { onClose?: () => void }).onClose?.();
 		}
 	},
+	FuzzySuggestModal: class {
+		app: unknown;
+		constructor(app: unknown) {
+			this.app = app;
+		}
+		setPlaceholder() {}
+		open() {}
+		close() {}
+	},
 	Component: class {
 		private cleanups: Array<() => void> = [];
 		load = vi.fn();
@@ -1281,9 +1290,9 @@ describe('TimelineBoardRenderer', () => {
 		expect(rows[1].getAttribute('data-item-index')).toBe('1');
 		expect(rows[0].textContent).toContain('甲事件');
 		expect(rows[1].textContent).toContain('乙事件');
-		const loreBadges = container.querySelector('.wn-timeline-item-lore-badges');
-		expect(loreBadges).not.toBeNull();
-		expect(loreBadges?.querySelectorAll('.wn-badge-lore')).toHaveLength(1);
+		const typeRow = rows[1].querySelector('.wn-timeline-item-type-row');
+		expect(typeRow).not.toBeNull();
+		expect(typeRow?.querySelectorAll('.wn-badge-lore')).toHaveLength(1);
 	});
 
 	describe('descending viewing order and index invariants', () => {
@@ -3330,6 +3339,8 @@ describe('TimelineBoardRenderer', () => {
 
 			const inlineForm = container.querySelector('.wn-timeline-inline-node-form') as unknown as MockElement;
 			expect(inlineForm).not.toBeNull();
+			expect(inlineForm.querySelector('.wn-timeline-inline-type-select')).toBeNull();
+			expect(inlineForm.querySelector('select')).toBeNull();
 			const timeInput = inlineForm.querySelector('.wn-timeline-inline-time-input') as unknown as MockElement;
 			const pendingCheckbox = inlineForm.querySelector('.wn-timeline-time-pending-checkbox') as unknown as MockElement & { checked?: boolean };
 			expect(timeInput.focus).toHaveBeenCalled();
@@ -3359,7 +3370,7 @@ describe('TimelineBoardRenderer', () => {
 			await vi.waitFor(() => expect(createNodeSpy).toHaveBeenCalledTimes(1));
 			expect(createNodeSpy).toHaveBeenCalledWith(
 				'pe_drop',
-				expect.objectContaining({ time: '', timePending: true }),
+				{ time: '', timePending: true },
 				expect.objectContaining({ afterEntryIndex: 0, beforeEntryIndex: 2 }),
 				'FictionalBook',
 				expect.objectContaining({ id: 'pe_drop' })

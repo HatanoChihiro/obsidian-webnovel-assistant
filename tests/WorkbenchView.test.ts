@@ -349,7 +349,10 @@ describe('WorkbenchView', () => {
 				isEligibleForChapterList: vi.fn().mockReturnValue(true),
 				getFileCache: vi.fn()
 			},
-			timelineManager: { loadEntries: vi.fn().mockResolvedValue([]) },
+			timelineManager: {
+				loadEntries: vi.fn().mockResolvedValue([]),
+				getTimelineFile: vi.fn().mockReturnValue(null)
+			},
 			adaptiveDebounceManager: {
 				debounceFixed: vi.fn((_key: string, fn: () => void) => { fn(); }),
 				cancel: vi.fn()

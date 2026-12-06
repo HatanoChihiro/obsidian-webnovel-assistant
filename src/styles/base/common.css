@@ -27,4 +27,6 @@ body .wn-show-block,
 
 body .tooltip.wn-tooltip-left {
 	text-align: left;
+	white-space: pre-wrap;
+	max-width: 320px;
 }

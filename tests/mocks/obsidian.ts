@@ -197,6 +197,20 @@ export class Modal {
 	}
 }
 
+export class FuzzySuggestModal<T = unknown> extends Modal {
+	placeholder = '';
+	setPlaceholder(placeholder: string): void {
+		this.placeholder = placeholder;
+	}
+	getItems(): T[] {
+		return [];
+	}
+	getItemText(_item: T): string {
+		return '';
+	}
+	onChooseItem(_item: T, _evt?: MouseEvent | KeyboardEvent): void {}
+}
+
 type SettingElementStub = {
 	addClass: (...tokens: string[]) => SettingElementStub;
 	removeClass: (...tokens: string[]) => SettingElementStub;

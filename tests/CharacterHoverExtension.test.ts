@@ -141,7 +141,7 @@ describe('character highlight cache', () => {
 				viewData.visibleRanges = [{ from: index * 100, to: index * 100 + 500 }];
 				instance.update({ view, transactions: [], viewportChanged: true } as unknown as ViewUpdate);
 			}
-			expect(flatten.mock.calls.length).toBeLessThanOrEqual(1);
+			expect(flatten.mock.calls.length).toBe(0);
 		} finally {
 			instance.destroy();
 			flatten.mockRestore();
@@ -163,7 +163,7 @@ describe('character highlight cache', () => {
 		};
 		const plugin = { chapterReferenceService: service } as unknown as WebNovelAssistantPlugin;
 		const extension = buildChapterReferenceExtension({ workspace: {} } as App, plugin) as unknown as {
-			create(view: EditorView): { decorations: DecorationSet; normalizedDoc: unknown; quotePlan: unknown; update(update: ViewUpdate): void; destroy(): void };
+			create(view: EditorView): { decorations: DecorationSet; lastDoc: unknown; quotePlan: unknown; update(update: ViewUpdate): void; destroy(): void };
 		};
 		let instance: ReturnType<typeof extension.create>;
 		const view = {
@@ -174,7 +174,7 @@ describe('character highlight cache', () => {
 			})
 		} as unknown as EditorView;
 		instance = extension.create(view);
-		expect(instance.normalizedDoc).not.toBeNull();
+		expect(instance.lastDoc).not.toBeNull();
 		expect(instance.quotePlan).not.toBeNull();
 		let count = 0;
 		instance.decorations.between(1000, 1100, (from, to) => { count++; expect(from).toBe(7); expect(to).toBe(2507); });
@@ -184,13 +184,13 @@ describe('character highlight cache', () => {
 		enabled = false;
 		refresh!();
 		expect(instance.decorations.size).toBe(0);
-		expect(instance.normalizedDoc).toBeNull();
+		expect(instance.lastDoc).toBeNull();
 		expect(instance.quotePlan).toBeNull();
 		enabled = true;
 		refresh!();
-		expect(instance.normalizedDoc).not.toBeNull();
+		expect(instance.lastDoc).not.toBeNull();
 		instance.destroy();
-		expect(instance.normalizedDoc).toBeNull();
+		expect(instance.lastDoc).toBeNull();
 		expect(instance.quotePlan).toBeNull();
 		expect(unsubscribe).toHaveBeenCalledOnce();
 	});

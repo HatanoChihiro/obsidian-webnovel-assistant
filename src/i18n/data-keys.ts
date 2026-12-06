@@ -130,21 +130,25 @@ const TIMELINE_LABELS = {
 		type: '类型',
 		timePending: '时间待定',
 		pendingSection: '待排事件',
+		spansSection: '大事件',
 	},
 	'zh-TW': {
 		type: '類型',
 		timePending: '時間待定',
 		pendingSection: '待排事件',
+		spansSection: '大事件',
 	},
 	'en': {
 		type: 'Type',
 		timePending: 'Time TBD',
 		pendingSection: 'Pending Events',
+		spansSection: 'Major Events',
 	},
 	'ja': {
 		type: '分類',
 		timePending: '日時未定',
 		pendingSection: '未定イベント',
+		spansSection: '大イベント',
 	},
 } as const;
 

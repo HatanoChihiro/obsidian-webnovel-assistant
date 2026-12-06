@@ -436,9 +436,9 @@ export class ImmersiveChapterListView extends ItemView {
 					this.renderedCountEls.set(file.path, countEl);
 				}
 
-				const canToggleOverride = isManuscript && typeof this.plugin.immersiveManuscriptManager?.toggleChapterManuscriptOverride === 'function';
+				const canToggleOverride = isManuscript && Boolean(this.plugin.immersiveManuscriptManager?.toggleChapterManuscriptOverride);
 				const navigateToChapter = () => {
-					if (this.isManuscriptMode() && typeof this.plugin.immersiveModeManager?.navigateManuscriptChapter === 'function') {
+					if (this.isManuscriptMode() && this.plugin.immersiveModeManager?.navigateManuscriptChapter) {
 						void this.plugin.immersiveModeManager.navigateManuscriptChapter(file);
 						this.plugin.immersiveModeManager.onMobileDirectoryChapterSelected?.();
 						return;
@@ -566,7 +566,7 @@ export class ImmersiveChapterListView extends ItemView {
 					if (refLeaf) {
 						refLeaf.containerEl.classList.add('wn-immersive-reference-view');
 						const imm = this.plugin.immersiveModeManager;
-						if (imm && typeof imm.openReferenceFile === 'function') {
+						if (imm?.openReferenceFile) {
 							void imm.openReferenceFile(file, refLeaf);
 						} else {
 							void refLeaf.openFile(file, { active: false, state: { mode: 'preview' } }).then(() => {
@@ -707,7 +707,7 @@ export class ImmersiveChapterListView extends ItemView {
 
 		this.plugin.immersiveModeManager?.handleManuscriptVisibleStatusesChanged?.();
 
-		if (result.action === 'included' && typeof this.plugin.immersiveModeManager?.navigateManuscriptChapter === 'function') {
+		if (result.action === 'included' && this.plugin.immersiveModeManager?.navigateManuscriptChapter) {
 			await this.plugin.immersiveModeManager.navigateManuscriptChapter(file);
 			this.plugin.immersiveModeManager.onMobileDirectoryChapterSelected?.();
 		}
@@ -716,7 +716,7 @@ export class ImmersiveChapterListView extends ItemView {
 	private isManuscriptMode(): boolean {
 		if (!this.plugin.settings.immersive?.manuscriptModeEnabled) return false;
 		if (!this.plugin.immersiveManuscriptManager) return false;
-		if (typeof this.plugin.immersiveModeManager?.isManuscriptModeActive === 'function') {
+		if (this.plugin.immersiveModeManager?.isManuscriptModeActive) {
 			return this.plugin.immersiveModeManager.isManuscriptModeActive();
 		}
 		return true;
@@ -725,7 +725,7 @@ export class ImmersiveChapterListView extends ItemView {
 	private isVisibleManuscriptChapter(file: TFile, activeFilePath: string | null): boolean {
 		const manager = this.plugin.immersiveManuscriptManager;
 		if (!manager) return false;
-		if (typeof manager.isChapterVisibleInManuscript === 'function') {
+		if (manager.isChapterVisibleInManuscript) {
 			return manager.isChapterVisibleInManuscript(file, activeFilePath);
 		}
 		return manager.isEligibleManuscriptChapter(file);

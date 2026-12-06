@@ -373,7 +373,9 @@
 .wn-manuscript-status-option {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
+	gap: 6px;
+	flex: 0 0 auto;
+	width: auto;
 	font-size: var(--font-ui-small);
 	color: var(--text-normal);
 	cursor: pointer;
@@ -381,7 +383,22 @@
 	white-space: nowrap;
 }
 
-.wn-manuscript-status-checkbox {
+.setting-item.wn-manuscript-status-subsetting .setting-item-control input[type="checkbox"].wn-manuscript-status-checkbox {
+	width: var(--checkbox-size, 16px);
+	min-width: var(--checkbox-size, 16px);
+	max-width: var(--checkbox-size, 16px);
+	height: var(--checkbox-size, 16px);
+	flex: 0 0 auto;
 	margin: 0;
 	cursor: pointer;
+}
+
+body.is-phone .setting-item.wn-manuscript-status-subsetting .setting-item-control,
+body.is-phone .setting-item.wn-manuscript-status-subsetting .wn-manuscript-status-checkboxes {
+	width: 100%;
+	justify-content: flex-start;
+}
+
+body.is-phone .setting-item.wn-manuscript-status-subsetting .wn-manuscript-status-checkboxes {
+	gap: 10px 14px;
 }

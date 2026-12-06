@@ -14,7 +14,7 @@ import { CorkboardGridRenderer, type CorkboardGridPlugin } from './components/Co
 import { ChapterCard } from './components/ChapterCard';
 import { TimelineBoardRenderer, type TimelineBoardPlugin, type TimelineBoardTimelineManager } from './components/TimelineBoardRenderer';
 import { clearTrajectoryViewport, type TrajectoryLaneMode } from './components/TrajectoryBoardRenderer';
-import { getTimelineEntryLores, type PendingTimelineEvent, type TimelineEntry } from '../services/TimelineManager';
+import { getTimelineEntryLores, type PendingTimelineEvent, type TimelineEntry, type TimelineSpan } from '../services/TimelineManager';
 import {
 	LoreBoardRenderer,
 	type LoreBoardPlugin,
@@ -728,14 +728,14 @@ export class WorkbenchView extends ItemView {
     }
 
     private isCurrentBookTimelineFile(file: TFile): boolean {
-        if (!this.currentBookPath || !this.plugin.timelineManager || typeof this.plugin.timelineManager.getTimelineFile !== 'function') return false;
+        if (!this.currentBookPath || !this.plugin.timelineManager) return false;
         const folder = this.currentBookPath === '/' ? '' : this.currentBookPath.replace(/^\/+|\/+$/g, '');
         const timelineFile = this.plugin.timelineManager.getTimelineFile(folder);
         return timelineFile !== null && timelineFile.path === file.path;
     }
 
     private isCurrentBookNovelInfoFile(file: TFile): boolean {
-        if (!this.currentBookPath || !this.plugin.homepageManager || typeof this.plugin.homepageManager.findNovelInfoFile !== 'function') return false;
+        if (!this.currentBookPath || !this.plugin.homepageManager) return false;
         const infoFile = this.plugin.homepageManager.findNovelInfoFile(this.currentBookPath);
         return infoFile !== null && infoFile.path === file.path;
     }
@@ -2304,6 +2304,7 @@ export class WorkbenchView extends ItemView {
 
         let loadedTimelineEntries: TimelineEntry[] | null | undefined;
         let loadedPendingEvents: PendingTimelineEvent[] | undefined;
+        let loadedSpans: TimelineSpan[] | undefined;
         if (this.sortMode === 'timeline') {
             const bar = header.createDiv('wn-workbench-filter-bar wn-workbench-timeline-layout-bar');
 
@@ -2311,13 +2312,15 @@ export class WorkbenchView extends ItemView {
 
             const timelineManager = this.plugin.timelineManager;
             const bookFolder = this.currentBookPath === '/' ? '' : (this.currentBookPath || '');
-            if (typeof timelineManager.loadDocument === 'function') {
+            if (timelineManager.loadDocument) {
                 const loadedDoc = await timelineManager.loadDocument(bookFolder);
                 loadedTimelineEntries = loadedDoc ? loadedDoc.entries : null;
                 loadedPendingEvents = loadedDoc ? loadedDoc.pendingEvents : [];
+                loadedSpans = loadedDoc ? (loadedDoc.spans || []) : [];
             } else {
                 loadedTimelineEntries = await timelineManager.loadEntries(bookFolder);
                 loadedPendingEvents = [];
+                loadedSpans = [];
             }
             const allEntries = loadedTimelineEntries || [];
 
@@ -2325,7 +2328,7 @@ export class WorkbenchView extends ItemView {
             const typeOptions = collectTimelineTypeOptions(
                 this.plugin.settings.timeline?.defaultTypes || [],
                 allEntries,
-                loadedPendingEvents
+                [...loadedPendingEvents, ...loadedSpans]
             );
 
             if (typeOptions.length > 0) {
@@ -2497,6 +2500,7 @@ export class WorkbenchView extends ItemView {
                     currentBookPath: this.currentBookPath || '',
                     loadedEntries: loadedTimelineEntries,
                     loadedPendingEvents,
+                    loadedSpans,
                     currentTimelineFilter: this.currentTimelineFilter,
                     currentTimelineLoreFilter: this.currentTimelineLoreFilter,
                     onSaveStateChange: (isSaving) => { this.handleSaveStateChange(isSaving); },

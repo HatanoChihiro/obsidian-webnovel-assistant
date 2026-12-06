@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { App } from 'obsidian';
 import { MockElement } from './mocks/MockElement';
-import { TimelineFormComponent, type TimelineFormContext } from '../src/ui/components/TimelineFormComponent';
+import { TimelineFormComponent, TimelineChapterSuggestModal, type TimelineFormContext } from '../src/ui/components/TimelineFormComponent';
 import { TimelineAddModal } from '../src/ui/TimelineAddModal';
 import { ForeshadowingInputModal, type ForeshadowingInputModalPlugin } from '../src/ui/ForeshadowingModal';
 
@@ -24,6 +24,51 @@ describe('QuickMergeSelectors', () => {
 			save?.onclick?.();
 			expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ time: '同名节点', type: '支线' }));
 			expect(onSubmit.mock.calls[0][0].items[0].type).toBe('支线');
+		});
+
+		it('uses searchable chapter picker button instead of native select and submits chosen chapter', () => {
+			const container = new MockElement('container');
+			const onSubmit = vi.fn();
+			const openSpy = vi.spyOn(TimelineChapterSuggestModal.prototype, 'open').mockImplementation(function (this: TimelineChapterSuggestModal) {
+				const items = this.getItems();
+				const target = items.find(opt => opt.value === '第一章');
+				if (target) this.onChooseItem(target);
+			});
+			try {
+				new TimelineFormComponent({
+					container: container as unknown as HTMLElement,
+					app: { vault: { getAbstractFileByPath: () => null } } as unknown as App,
+					context: {
+						settings: { timeline: { defaultTypes: ['主线'] } },
+						isPluginGeneratedFile: () => false,
+						getVaultMarkdownFiles: () => [{ path: 'Book 1/第一章.md', basename: '第一章', name: '第一章.md', extension: 'md' }]
+					} as unknown as TimelineFormContext,
+					folderPath: 'Book 1',
+					initialEntry: { time: '第一天', description: '事件一' },
+					typeOptions: ['主线'],
+					onCancel: vi.fn(),
+					onSubmit
+				}).render();
+
+				expect(container.querySelectorAll('.wn-timeline-chapter-list select')).toHaveLength(0);
+				const pickerBtn = container.querySelector('.wn-timeline-chapter-picker-btn');
+				expect(pickerBtn).not.toBeNull();
+				expect(pickerBtn?.hasClass('is-placeholder')).toBe(true);
+
+				pickerBtn?.onclick?.();
+				expect(openSpy).toHaveBeenCalledTimes(1);
+				expect(pickerBtn?.hasClass('is-placeholder')).toBe(false);
+				expect(pickerBtn?.getAttribute('data-chapter-value')).toBe('第一章');
+
+				const save = container.querySelector('.mod-cta');
+				save?.onclick?.();
+				expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+					time: '第一天',
+					chapter: '第一章'
+				}));
+			} finally {
+				openSpy.mockRestore();
+			}
 		});
 
 		it('deduplicates same-name existing nodes with matching lores and allows picking per-event type', () => {

@@ -1,7 +1,24 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import type { App, WorkspaceLeaf, TFile } from 'obsidian';
-import { setIcon } from 'obsidian';
-import { deepCloneEntry, filterTimelineEntries, getTimelineEntryItems, getTimelineEntryLocateCandidates, getTimelineEntryLores, getTimelineItemLores, getTimelineItemType, getTimelineNodeDisplayTime, parseTimelineChapterList, type TimelineEntry, type TimelineItem, type TimelineManager } from '../services/TimelineManager';
+import { setIcon, setTooltip } from 'obsidian';
+import {
+	deepCloneEntry,
+	deepCloneSpan,
+	filterTimelineEntries,
+	filterTimelineSpans,
+	getTimelineEntryItems,
+	getTimelineEntryLocateCandidates,
+	getTimelineEntryLores,
+	getTimelineItemLores,
+	getTimelineItemType,
+	getTimelineNodeDisplayTime,
+	parseTimelineChapterList,
+	resolveTimelineNodeRefIndex,
+	type TimelineEntry,
+	type TimelineItem,
+	type TimelineManager,
+	type TimelineSpan
+} from '../services/TimelineManager';
 import { collectTimelineTypeOptions, getTimelineTypeColor } from '../utils/timelineColors';
 import { CreativeView } from './CreativeView';
 import { rafThrottle } from '../utils/dom';
@@ -9,9 +26,11 @@ import { t } from '../i18n';
 import { getDefaultFileName } from '../i18n/data-keys';
 import { ChapterSorter } from '../services/ChapterSorter';
 import { TimelineAddModal } from './TimelineAddModal';
+import { TimelineSpanModal, buildTimelineNodeRefOptions } from './TimelineSpanModal';
+import { renderWaterfallSpanGutter } from './components/timeline/TimelineWaterfallSpans';
 import { smartLocateAndHighlight } from '../utils/leaf';
 import type { CurrentBookContextPlugin } from '../utils/path';
-import { TimelineFormComponent, type TimelineFormContext, type TimelineFormSettings } from './components/TimelineFormComponent';
+import { TimelineFormComponent, type TimelineFormContext, type TimelineFormSettings, type TimelineNodeOption } from './components/TimelineFormComponent';
 import { MultiSelectFilterRow } from './components/MultiSelectFilterRow';
 import { renderLoreBadges, type LoreBadgePlugin } from '../utils/badge';
 
@@ -32,7 +51,13 @@ export type TimelineViewManager = Pick<
 	| 'updateEntry'
 	| 'deleteEntry'
 	| 'moveEntry'
->;
+> & Partial<Pick<
+	TimelineManager,
+	| 'parseSpans'
+	| 'addSpan'
+	| 'updateSpan'
+	| 'deleteSpan'
+>>;
 
 export type TimelineViewSettings = TimelineFormSettings &
 	Pick<AccurateCountSettings, 'workspaceFolders' | 'loreFolderName' | 'foreshadowing' | 'novelInfo' | 'enableLorePopover' | 'enableMobileLorePopover' | 'lorePopoverCollapse'>;
@@ -75,6 +100,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 	private isDescending: boolean = false;
 	private dragTimeout: { win: Window; id: number } | null = null;
 	private dragFrameCleanups = new Set<() => void>();
+	private spanGutterCleanup: (() => void) | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: TimelineViewPlugin) {
 		super(leaf, plugin);
@@ -111,6 +137,8 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 	async onClose() {
 		this.cancelDragFrames();
 		this.cancelDragTimeout();
+		this.spanGutterCleanup?.();
+		this.spanGutterCleanup = null;
 		await super.onClose();
 	}
 
@@ -121,9 +149,9 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		await smartLocateAndHighlight(this.app, file, [searchText], { sourceLeaf: this.leaf });
 	}
 
-	private getTypeFilterOptions(entries: TimelineEntry[]): string[] {
+	private getTypeFilterOptions(entries: TimelineEntry[], spans: readonly TimelineSpan[] = []): string[] {
 		const fromSettings = this.plugin.settings.timeline?.defaultTypes || [];
-		return collectTimelineTypeOptions(fromSettings, entries);
+		return collectTimelineTypeOptions(fromSettings, entries, spans);
 	}
 
 	private getLoreFilterOptions(entries: TimelineEntry[]): string[] {
@@ -166,6 +194,8 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		const generation = ++this.refreshGeneration;
 		this.cancelDragFrames();
 		this.cancelDragTimeout();
+		this.spanGutterCleanup?.();
+		this.spanGutterCleanup = null;
 		const container = this.containerEl.children[1] as HTMLElement;
 		container.empty();
 		container.addClass('wn-timeline-view-container');
@@ -197,6 +227,21 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 			}
 		});
 
+		const entries = content !== null ? this.manager.parseEntries(content, folder) : [];
+		const spans: TimelineSpan[] = (content !== null && this.manager.parseSpans)
+			? this.manager.parseSpans(content)
+			: [];
+		const typeOptions = this.getTypeFilterOptions(entries, spans);
+		const loreOptions = this.getLoreFilterOptions(entries);
+		const nodeRefOptions = buildTimelineNodeRefOptions(entries);
+		const existingNodeOptions: TimelineNodeOption[] = entries.map(e => ({
+			time: e.time,
+			nodeId: e.nodeId,
+			timePending: e.timePending,
+			type: e.type,
+			lores: getTimelineEntryLores(e)
+		}));
+
 		const addBtn = actionRow.createEl('button', { cls: 'clickable-icon wn-timeline-toolbar-button wn-timeline-add-btn' });
 		addBtn.setAttr('aria-label', t('modal.new-event'));
 		setIcon(addBtn, 'plus');
@@ -220,7 +265,8 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 				true,
 				typeOptions,
 				undefined,
-				t('modal.new-event')
+				t('modal.new-event'),
+				existingNodeOptions
 			);
 			modal.open();
 		};
@@ -247,10 +293,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 			return;
 		}
 
-		const entries = this.manager.parseEntries(content, folder);
-
 		// 类型筛选
-		const typeOptions = this.getTypeFilterOptions(entries);
 		if (typeOptions.length > 0) {
 			new MultiSelectFilterRow({
 				container: header,
@@ -267,7 +310,6 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		}
 
 		// 设定多选筛选
-		const loreOptions = this.getLoreFilterOptions(entries);
 		if (loreOptions.length > 0) {
 			new MultiSelectFilterRow({
 				container: header,
@@ -301,18 +343,62 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		entries.forEach((entry, idx) => {
 			entryIndexMap.set(entry, idx);
 		});
+		const displayPositionByEntryIndex = new Map<number, number>();
+		const itemElByDisplayPos = new Map<number, HTMLElement>();
 		displayEntries.forEach((entry, displayIndex) => {
 			const originalIndex = entryIndexMap.get(entry) ?? -1;
+			if (originalIndex >= 0) {
+				displayPositionByEntryIndex.set(originalIndex, displayIndex);
+			}
 			const isLast = displayIndex === displayEntries.length - 1;
 			if (this.editingIndex === originalIndex) {
-				this.renderEditForm(timeline, entry, originalIndex, entries, folder);
+				const formEl = this.renderEditForm(timeline, entry, originalIndex, entries, folder);
+				itemElByDisplayPos.set(displayIndex, formEl);
 			} else {
-				this.renderEntry(timeline, entry, originalIndex, entries, folder, isLast, typeOptions);
+				const itemEl = this.renderEntry(timeline, entry, originalIndex, entries, folder, isLast, typeOptions);
+				itemElByDisplayPos.set(displayIndex, itemEl);
 			}
 		});
+
+		const filteredSpans = filterTimelineSpans(spans, this.selectedTypes);
+		if (filteredSpans.length > 0) {
+			const configuredTypes = this.plugin.settings.timeline?.defaultTypes || [];
+			this.spanGutterCleanup = renderWaterfallSpanGutter({
+				mainCol: timeline,
+				allEntries: entries,
+				displayPositionByEntryIndex,
+				nodeElByDisplayPos: itemElByDisplayPos,
+				spans: filteredSpans,
+				spanningItems: [],
+				getTypeColor: (type) => getTimelineTypeColor(type, configuredTypes, typeOptions) || '',
+				onEditSpan: this.manager.updateSpan
+					? (span) => {
+						const expected = deepCloneSpan(span);
+						const actionFolder = folder;
+						new TimelineSpanModal(this.app, {
+							initialSpan: expected,
+							nodeOptions: nodeRefOptions,
+							typeOptions,
+							onSubmit: async (payload) => {
+								const nextContent = await this.manager.updateSpan!(span.id, payload, actionFolder, expected);
+								if (!this.isRefreshCurrent(generation, actionFolder)) return;
+								await this.renderFromContent(nextContent, actionFolder);
+							},
+							onDelete: this.manager.deleteSpan
+								? async () => {
+									const nextContent = await this.manager.deleteSpan!(span.id, actionFolder, expected);
+									if (!this.isRefreshCurrent(generation, actionFolder)) return;
+									await this.renderFromContent(nextContent, actionFolder);
+								}
+								: undefined
+						}).open();
+					}
+					: undefined
+			});
+		}
 	}
 
-	private renderEntry(container: HTMLElement, entry: TimelineEntry, index: number, allEntries: TimelineEntry[], folder: string, isLast?: boolean, precomputedTypeOptions?: string[]) {
+	private renderEntry(container: HTMLElement, entry: TimelineEntry, index: number, allEntries: TimelineEntry[], folder: string, isLast?: boolean, precomputedTypeOptions?: string[]): HTMLElement {
 		const generation = this.refreshGeneration;
 		const ownerWindow = this.containerEl.ownerDocument?.defaultView ?? null;
 		const item = container.createDiv({ cls: 'wn-timeline-item' });
@@ -478,7 +564,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		const allTypeOptions = precomputedTypeOptions ?? this.getTypeFilterOptions(allEntries);
 
 		for (const it of itemsToRender) {
-			if (!it.description && !it.chapter) continue;
+			if (!it.description && !it.chapter && !it.endNode) continue;
 			const itemEl = content.createDiv({ cls: 'wn-timeline-list-item' });
 			const itemType = getTimelineItemType(it, entry);
 			const itemLores = getTimelineItemLores(it, entry);
@@ -500,17 +586,27 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 					renderLoreBadges(loreWrap, itemLores, folder, this.plugin, true, 0, { colorizeByName: true });
 				}
 			}
-			if (it.description) {
+			const endNodeRef = it.endNode?.trim();
+			if (it.description || endNodeRef) {
 				const descEl = itemEl.createDiv({ cls: 'wn-timeline-desc' });
 				const descTextEl = descEl.createSpan({ cls: 'wn-timeline-desc-text' });
-				// 支持多行描述：将换行符转换为 <br> 标签
-				const lines = it.description.split('\n');
-				lines.forEach((line, index) => {
-					descTextEl.appendText(line);
-					if (index < lines.length - 1) {
-						descTextEl.createEl('br');
-					}
-				});
+				if (it.description) {
+					// 支持多行描述：将换行符转换为 <br> 标签
+					const lines = it.description.split('\n');
+					lines.forEach((line, lineIndex) => {
+						descTextEl.appendText(line);
+						if (lineIndex < lines.length - 1) {
+							descTextEl.createEl('br');
+						}
+					});
+				}
+				if (endNodeRef) {
+					const targetIdx = resolveTimelineNodeRefIndex(allEntries, endNodeRef);
+					const endLabel = targetIdx !== -1 ? getTimelineNodeDisplayTime(allEntries[targetIdx]) : endNodeRef;
+					const continuesIcon = descTextEl.createSpan({ cls: 'wn-timeline-view-continues-icon' });
+					setIcon(continuesIcon, 'arrow-right-from-line');
+					setTooltip(continuesIcon, t('timeline.continues-to', { node: endLabel }));
+				}
 			}
 
 			// 按完整章节引用显示多个链接，保留名称中的逗号
@@ -590,9 +686,11 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 				} catch (e) { console.error(e); }
 			})();
 		};
+
+		return item;
 	}
 
-	private renderEditForm(container: HTMLElement, entry: TimelineEntry, index: number, allEntries: TimelineEntry[], folder: string) {
+	private renderEditForm(container: HTMLElement, entry: TimelineEntry, index: number, allEntries: TimelineEntry[], folder: string): HTMLElement {
 		const generation = this.refreshGeneration;
 		const originalEntrySnapshot: TimelineEntry = deepCloneEntry(entry);
 		const actionFolder = folder;
@@ -603,6 +701,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 			folderPath: actionFolder,
 			initialEntry: entry,
 			typeOptions: this.getTypeFilterOptions(allEntries),
+			endNodeOptions: buildTimelineNodeRefOptions(allEntries),
 			submitText: t('common.save'),
 			onCancel: () => {
 				if (this.isViewClosed) return;
@@ -620,7 +719,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 				})();
 			}
 		});
-		component.render();
+		return component.render();
 	}
 
 	// ─── 文件操作 ───────────────────────────────────────

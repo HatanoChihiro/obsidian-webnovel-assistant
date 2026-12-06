@@ -343,7 +343,7 @@ export class ImmersiveManuscriptManager implements Destroyable {
 	}
 
 	private isInsideWorkspace(file: TFile): boolean {
-		if (typeof this.plugin.isFileInWorkspace === 'function') {
+		if (this.plugin.isFileInWorkspace) {
 			return this.plugin.isFileInWorkspace(file);
 		}
 		const folders = this.plugin.settings.workspaceFolders || [];
@@ -356,7 +356,7 @@ export class ImmersiveManuscriptManager implements Destroyable {
 	}
 
 	private isInsideStrictException(file: TFile): boolean {
-		if (typeof this.plugin.isFileInStrictChapterException === 'function') {
+		if (this.plugin.isFileInStrictChapterException) {
 			return this.plugin.isFileInStrictChapterException(file);
 		}
 		const exceptions = this.plugin.settings.strictChapterExceptions || [];
@@ -370,7 +370,7 @@ export class ImmersiveManuscriptManager implements Destroyable {
 
 	private isFunctionalOrExcludedFile(file: TFile): boolean {
 		if (file.basename.includes('_合并章节')) return true;
-		if (typeof this.plugin.isPluginGeneratedFile === 'function' && this.plugin.isPluginGeneratedFile(file.basename)) {
+		if (this.plugin.isPluginGeneratedFile?.(file.basename)) {
 			return true;
 		}
 		if (ChapterSorter.isFunctionalDoc(file, {
