@@ -140,12 +140,14 @@
 }
 
 
-.wn-merge-btn-bulk {
+button.wn-merge-btn-bulk {
 	font-size: 0.7em;
 	padding: 2px 6px;
 	height: 22px;
+	min-height: 0;
 	line-height: 1;
 	background: var(--background-modifier-form-field);
+	box-shadow: none;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	color: var(--text-muted);
@@ -154,9 +156,10 @@
 }
 
 
-.wn-merge-btn-bulk:hover {
+button.wn-merge-btn-bulk:hover {
 	color: var(--text-normal);
 	background: var(--background-modifier-hover);
+	box-shadow: none;
 }
 
 
@@ -358,11 +361,13 @@
 }
 
 
-.wn-merge-card-btn-reset {
+button.wn-merge-card-btn-reset {
 	padding: 4px 8px;
+	height: auto;
 	border-radius: 4px;
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-secondary);
+	box-shadow: none;
 	color: var(--text-muted);
 	cursor: pointer;
 	display: flex;
@@ -372,14 +377,15 @@
 }
 
 
-.wn-merge-card-btn-reset:hover:not(:disabled) {
+button.wn-merge-card-btn-reset:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
 	color: var(--interactive-accent);
 	border-color: var(--interactive-accent);
+	box-shadow: none;
 }
 
 
-.wn-merge-card-btn-reset:disabled {
+button.wn-merge-card-btn-reset:disabled {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
@@ -412,6 +418,10 @@
 .wn-merge-picker-results {
 	max-height: 50dvh;
 	overflow-y: auto;
+}
+
+.wn-modal-scroll-body.wn-merge-picker-results {
+	max-height: none;
 }
 
 .wn-merge-picker-result {

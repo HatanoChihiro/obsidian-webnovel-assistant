@@ -1,8 +1,8 @@
 import { showPluginNotice } from './PluginNoticeService';
 import type { App } from 'obsidian';
 import { MarkdownView, TFile, TFolder } from 'obsidian';
-import type { NativeSnapshotService } from './NativeSnapshotService';
-import type { ChapterSnapshotRef, WritingJourneyEvent } from '../types/writingJourney';
+import { matchesSnapshotRefScope, type NativeSnapshotService } from './NativeSnapshotService';
+import { getSnapshotRefKey, type ChapterSnapshotRef, type WritingJourneyEvent } from '../types/writingJourney';
 import { ChapterSnapshotPanel, type ChapterSnapshotReplayActionRequest } from '../ui/ChapterSnapshotPanel';
 import { RestoreSnapshotConfirmModal } from '../ui/ChapterSnapshotRestoreModal';
 import { t } from '../i18n';
@@ -177,7 +177,7 @@ export class ChapterSnapshotManager {
 			chapterFile: file,
 			chapterPath,
 			chapterTitle,
-			initialLeftSnapshotKey: options.snapshotKey ?? options.snapshotRef?.key,
+			initialLeftSnapshotKey: options.snapshotKey ?? getSnapshotRefKey(options.snapshotRef),
 			initialSnapshotRef: options.snapshotRef,
 			journeyEvent: options.journeyEvent,
 			sourceEditor,
@@ -238,21 +238,21 @@ export class ChapterSnapshotManager {
 		this.assertScopeValid(request.scope);
 
 		let content: string;
-		if (request.snapshotRef && (
-			request.snapshotRef.key !== request.meta.key ||
-			request.snapshotRef.path !== request.meta.path ||
-			request.snapshotRef.ts !== request.meta.ts ||
-			request.snapshotRef.deviceId !== request.scope.deviceId ||
-			request.snapshotRef.dbName !== request.scope.dbName
-		)) {
-			throw new ReplayActionError(t('snapshot.missing-ref'));
-		}
-		if (
-			request.snapshotRef &&
-			request.snapshotRef.key === request.meta.key &&
-			request.snapshotRef.deviceId === request.scope.deviceId &&
-			request.snapshotRef.dbName === request.scope.dbName
-		) {
+		if (request.snapshotRef) {
+			const refKey = getSnapshotRefKey(request.snapshotRef);
+			const scopeMatched = matchesSnapshotRefScope(request.snapshotRef, request.scope);
+			if (request.snapshotRef.provider === 'file-recovery') {
+				if (
+					refKey !== request.meta.key ||
+					request.snapshotRef.path !== request.meta.path ||
+					request.snapshotRef.ts !== request.meta.ts ||
+					!scopeMatched
+				) {
+					throw new ReplayActionError(t('snapshot.missing-ref'));
+				}
+			} else if (refKey !== request.meta.key || !scopeMatched) {
+				throw new ReplayActionError(t('snapshot.missing-ref'));
+			}
 			content = await this.nativeSnapshotService.readSnapshot(request.snapshotRef);
 		} else {
 			content = await this.nativeSnapshotService.readSnapshotByKey(
@@ -428,11 +428,19 @@ export class ChapterSnapshotManager {
 						throw new ReplayActionError(t('snapshot.replay-restore-content-changed'));
 					}
 
-					try {
-						await this.nativeSnapshotService.saveSnapshot(file.path, currentText);
-					} catch (backupErr) {
-						Logger.error('[ChapterSnapshotManager] Failed to backup current content before restore:', backupErr);
-						throw new ReplayActionError(t('snapshot.replay-restore-backup-failed'));
+					if (this.nativeSnapshotService.getActiveProvider?.() === 'fast-note-sync') {
+						try {
+							await this.nativeSnapshotService.saveLocalBackupIfAvailable?.(file.path, currentText);
+						} catch (backupErr) {
+							Logger.warn('[ChapterSnapshotManager] Optional local backup before cloud restore failed:', backupErr);
+						}
+					} else {
+						try {
+							await this.nativeSnapshotService.saveSnapshot(file.path, currentText);
+						} catch (backupErr) {
+							Logger.error('[ChapterSnapshotManager] Failed to backup current content before restore:', backupErr);
+							throw new ReplayActionError(t('snapshot.replay-restore-backup-failed'));
+						}
 					}
 
 					this.assertRequestActive(request);

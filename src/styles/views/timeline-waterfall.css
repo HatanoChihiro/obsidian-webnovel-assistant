@@ -8,7 +8,7 @@
 	height: 100%;
 	overflow: hidden;
 	position: relative;
-	margin-left: -18px;
+	margin-left: -8px;
 }
 
 
@@ -46,7 +46,7 @@
 .wn-timeline-node-title {
 	font-weight: 600;
 	margin-bottom: 10px;
-	font-size: 0.95em;
+	font-size: var(--wn-font-title);
 	color: var(--text-normal);
 	position: relative;
 	display: flex;
@@ -191,7 +191,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	border: 1px dashed var(--background-modifier-border);
 	border-radius: 6px;
 	color: var(--text-faint);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-family: var(--font-interface);
 	transition: border-color 0.2s, background-color 0.2s, color 0.2s;
 }
@@ -237,7 +237,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	display: flex;
 	align-items: baseline;
 	gap: 6px;
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	min-width: 0;
 }
@@ -312,7 +312,26 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	border-radius: 6px;
 	transition: background 0.2s;
 	position: relative;
-	min-height: 160px;
+	min-height: 64px;
+}
+
+.wn-timeline-item-row.is-no-chapters {
+	min-height: 0;
+}
+
+.wn-timeline-item-row.is-no-chapters > .wn-timeline-item-desc-shell {
+	position: relative;
+	left: auto;
+	top: auto;
+	bottom: auto;
+	flex: 0 0 200px;
+	min-height: 64px;
+	max-height: 160px;
+}
+
+.wn-timeline-item-row.is-no-chapters > .wn-timeline-cards-container {
+	min-height: 0;
+	margin-left: 0;
 }
 
 
@@ -349,11 +368,11 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	margin-bottom: 0;
 	overflow-y: auto;
 	scrollbar-gutter: stable;
-	padding: 8px var(--wn-timeline-item-action-space, 20px) 6px 10px;
+	padding: 8px var(--wn-timeline-item-action-space, 26px) 6px 10px;
 	background: transparent;
 	border: none;
 	border-radius: 0;
-	font-size: 0.9em;
+	font-size: var(--wn-font-title);
 	line-height: 1.5;
 	color: var(--text-normal);
 	text-align: justify;
@@ -388,13 +407,19 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 
 .wn-timeline-item-actions {
 	position: absolute;
-	right: 4px;
-	top: 3px;
+	right: 1px;
+	top: 6px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	gap: 2px;
 	z-index: 4;
+}
+
+.wn-timeline-item-actions button.wn-card-importance-btn {
+	width: 22px;
+	height: 22px;
+	padding: 2px;
 }
 
 .wn-timeline-item-desc-shell > .wn-timeline-item-actions {
@@ -407,44 +432,59 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 }
 
 
-.wn-timeline-item-delete-btn {
+.wn-timeline-item-actions button.wn-timeline-item-more-btn {
+	appearance: none;
+	background: transparent;
+	border: none;
+	box-shadow: none;
 	color: var(--text-muted);
-	opacity: 0;
+	opacity: 0.45;
 	cursor: pointer;
 	padding: 2px;
+	margin: 0;
+	width: 22px;
+	height: 22px;
+	min-height: 0;
 	border-radius: 4px;
-	transition: opacity 0.2s, background-color 0.2s;
-	display: flex;
+	transition: opacity 0.2s, background-color 0.2s, color 0.2s;
+	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	flex-shrink: 0;
 	z-index: 2;
 }
 
 
-.wn-timeline-item-delete-btn svg {
+.wn-timeline-item-actions button.wn-timeline-item-more-btn svg {
 	width: 14px;
 	height: 14px;
 }
 
 
-.wn-timeline-item-row:hover .wn-timeline-item-delete-btn,
-.wn-timeline-pending-card:is(:hover, :focus-within) .wn-timeline-item-delete-btn {
-	opacity: 0.6;
+.wn-timeline-item-row:hover .wn-timeline-item-actions button.wn-timeline-item-more-btn,
+.wn-timeline-item-row:focus-within .wn-timeline-item-actions button.wn-timeline-item-more-btn,
+.wn-timeline-pending-card:is(:hover, :focus-within) .wn-timeline-item-actions button.wn-timeline-item-more-btn {
+	opacity: 0.78;
 }
 
 
-.wn-timeline-item-row:hover .wn-timeline-item-delete-btn:hover,
-.wn-timeline-pending-card .wn-timeline-item-delete-btn:is(:hover, :focus-visible) {
+.wn-timeline-item-row:hover .wn-timeline-item-actions button.wn-timeline-item-more-btn:hover,
+.wn-timeline-item-row .wn-timeline-item-actions button.wn-timeline-item-more-btn:focus-visible,
+.wn-timeline-pending-card .wn-timeline-item-actions button.wn-timeline-item-more-btn:is(:hover, :focus-visible) {
 	opacity: 1;
 	background-color: var(--background-modifier-hover);
-	color: var(--text-error);
+	color: var(--text-normal);
 }
 
-.wn-timeline-type-badge {
-	font-size: 0.8em;
+.wn-timeline-type-badge,
+button.wn-timeline-type-badge {
+	font-size: var(--wn-font-badge);
+	height: auto;
+	min-height: 0;
 	padding: 1px 6px;
 	border-radius: 4px;
 	background: transparent;
+	box-shadow: none;
 	border: 1px solid var(--wn-timeline-type-color, var(--interactive-accent));
 	color: var(--wn-timeline-type-color, var(--interactive-accent));
 	margin-right: 8px;
@@ -454,7 +494,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 
 
 .wn-timeline-cards-container {
-	min-height: 160px;
+	min-height: 64px;
 	flex: 1;
 	margin-left: 215px;
 	min-width: 0;
@@ -471,7 +511,18 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	width: 100%;
 	min-width: 0;
 	max-width: 260px;
+	min-height: 0;
+	max-height: 160px;
 	box-sizing: border-box;
+}
+
+.wn-timeline-cards-container .wn-corkboard-card-content {
+	min-height: 0;
+	padding: 8px 10px;
+}
+
+body .wn-timeline-cards-container .wn-corkboard-card-content .wn-corkboard-textarea {
+	min-height: 44px;
 }
 
 
@@ -630,7 +681,7 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 	color: var(--text-normal);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-family: var(--font-text);
 	box-sizing: border-box;
 }
@@ -733,13 +784,7 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 	position: static;
 	align-self: start;
 	justify-self: end;
-	margin: 3px 4px;
-}
-
-
-.wn-timeline-pending-card .wn-timeline-item-delete-btn {
-	height: auto;
-	box-shadow: none;
+	margin: 4px 1px;
 }
 
 
@@ -751,8 +796,9 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 
 .wn-timeline-pending-card > .wn-timeline-item-continues-btn {
 	position: absolute;
-	right: 7px;
+	right: 1px;
 	bottom: 8px;
+	width: 22px;
 	margin-top: 0;
 	z-index: 4;
 }
@@ -768,7 +814,7 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 
 .wn-timeline-pending-chapter-pill {
 	font-family: var(--font-interface);
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
 	padding: 1px 5px;
 	border-radius: var(--radius-s, 4px);
 	background: var(--background-modifier-hover);
@@ -849,7 +895,7 @@ body:not(.is-phone) .wn-timeline-waterfall-sidebar.is-collapsed .wn-timeline-sid
 	justify-content: space-between;
 	gap: 6px;
 	font-weight: 600;
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-family: var(--font-interface);
 	margin-bottom: 8px;
 	color: var(--text-muted);
@@ -963,6 +1009,32 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 	background: var(--background-modifier-hover);
 }
 
+.wn-timeline-waterfall-layout .wn-timeline-item-row.drag-over-chapter-append,
+.wn-timeline-waterfall-layout .wn-timeline-gap.drag-over-chapter-append,
+.wn-timeline-waterfall-layout .wn-timeline-empty-node-dropzone.drag-over-chapter-append {
+	position: relative;
+	outline: 1.5px dashed var(--interactive-accent);
+	outline-offset: -2px;
+	background: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-modifier-hover));
+}
+
+.wn-timeline-waterfall-layout .drag-over-chapter-append[data-append-hint]::after {
+	content: attr(data-append-hint);
+	position: absolute;
+	top: 6px;
+	right: 8px;
+	z-index: 6;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	line-height: 1.3;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
 
 /* 拖动事件卡片：位置指示线 */
 .wn-timeline-item-row.drag-over-event-top .wn-timeline-item-desc {
@@ -1024,10 +1096,10 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 
 
 .wn-timeline-empty-msg {
-	color: var(--text-faint);
+	color: var(--text-muted);
+	font-size: var(--wn-font-body);
 	text-align: center;
 	padding: 40px 20px;
-	font-style: italic;
 	border-radius: 8px;
 	transition: background-color 0.2s, border-color 0.2s;
 }
@@ -1070,7 +1142,7 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 }
 
 .webnovel-tl-remove-btn-sm,
-body .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm {
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-remove-btn-sm {
 	width: 28px;
 	height: 28px;
 	padding: 0;
@@ -1090,7 +1162,7 @@ body .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm {
 }
 
 .webnovel-tl-add-btn-sm,
-body .wn-timeline-edit-form button.webnovel-tl-add-btn-sm {
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-btn-sm {
 	width: 100%;
 	padding: 4px 10px;
 	border-radius: 4px;
@@ -1099,7 +1171,7 @@ body .wn-timeline-edit-form button.webnovel-tl-add-btn-sm {
 	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
 	cursor: pointer;
 	font-family: var(--font-interface);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	margin-top: 4px;
 }
@@ -1110,7 +1182,7 @@ body .wn-timeline-edit-form button.webnovel-tl-add-btn-sm {
 }
 
 .webnovel-tl-delete-event-btn,
-body .wn-timeline-edit-form button.webnovel-tl-delete-event-btn {
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-delete-event-btn {
 	width: 100%;
 	padding: 6px 10px;
 	border-radius: 4px;
@@ -1119,13 +1191,13 @@ body .wn-timeline-edit-form button.webnovel-tl-delete-event-btn {
 	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 60%, var(--background-modifier-border));
 	cursor: pointer;
 	font-family: var(--font-interface);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	margin-top: 8px;
 }
 
 .webnovel-tl-add-event-btn,
-body .wn-timeline-edit-form button.webnovel-tl-add-event-btn {
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-event-btn {
 	width: 100%;
 	padding: 6px 10px;
 	border-radius: 4px;
@@ -1134,29 +1206,31 @@ body .wn-timeline-edit-form button.webnovel-tl-add-event-btn {
 	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
 	cursor: pointer;
 	font-family: var(--font-interface);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	margin-top: 8px;
 }
 
-body .wn-timeline-edit-form button.webnovel-tl-add-btn-sm:hover,
-body .wn-timeline-edit-form button.webnovel-tl-add-event-btn:hover {
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-btn-sm:hover,
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-event-btn:hover {
 	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
 	border-color: var(--interactive-accent);
 }
 
-body .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm:hover,
-body .wn-timeline-edit-form button.webnovel-tl-delete-event-btn:hover {
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-remove-btn-sm:hover,
+body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-delete-event-btn:hover {
 	background: color-mix(in srgb, var(--wn-status-failed) 24%, var(--background-primary));
 	border-color: var(--wn-status-failed);
 }
 
-body .wn-timeline-edit-form :is(button.webnovel-tl-remove-btn-sm, button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn):focus-visible {
+body .wn-timeline-edit-form :is(button.webnovel-tl-remove-btn-sm, button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn):focus-visible,
+body .wn-timeline-modal-body :is(button.webnovel-tl-remove-btn-sm, button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn):focus-visible {
 	outline: 2px solid var(--wn-control-focus);
 	outline-offset: 1px;
 }
 
-body:is(.is-phone, .is-tablet) .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm {
+body:is(.is-phone, .is-tablet) .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm,
+body:is(.is-phone, .is-tablet) .wn-timeline-modal-body button.webnovel-tl-remove-btn-sm {
 	width: 32px;
 	min-width: 32px;
 	height: 32px;
@@ -1165,7 +1239,8 @@ body:is(.is-phone, .is-tablet) .wn-timeline-edit-form button.webnovel-tl-remove-
 	flex: 0 0 32px;
 }
 
-body:is(.is-phone, .is-tablet) .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
+body:is(.is-phone, .is-tablet) .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn),
+body:is(.is-phone, .is-tablet) .wn-timeline-modal-body :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
 	width: auto;
 	max-width: 100%;
 	height: auto;
@@ -1179,7 +1254,8 @@ body:is(.is-phone, .is-tablet) .wn-timeline-edit-form :is(button.webnovel-tl-add
 	box-sizing: border-box;
 }
 
-body.is-phone .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
+body.is-phone .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn),
+body.is-phone .wn-timeline-modal-body :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
 	font-size: var(--wn-phone-font-control);
 }
 
@@ -1202,6 +1278,8 @@ body.is-phone .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.w
 	justify-content: flex-start;
 	flex-wrap: wrap;
 	gap: 4px;
+	min-height: 26px;
+	box-sizing: border-box;
 	padding: 3px 8px 6px 10px;
 }
 
@@ -1243,7 +1321,7 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge {
 	margin: 0;
 	box-sizing: border-box;
 	font-family: var(--font-interface);
-	font-size: var(--font-smallest);
+	font-size: var(--wn-font-badge);
 	font-weight: 500;
 	line-height: 1.4;
 	border-radius: var(--radius-s);
@@ -1263,21 +1341,6 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	box-shadow: none;
 }
 
-.wn-timeline-item-type-btn {
-	color: var(--text-muted);
-	opacity: 0;
-	cursor: pointer;
-	padding: 2px;
-	width: 18px;
-	height: 18px;
-	border-radius: var(--radius-s);
-	transition: opacity 0.2s, background-color 0.2s, color 0.2s;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-.wn-timeline-item-lore-btn,
 .wn-timeline-item-continues-btn {
 	color: var(--text-muted);
 	cursor: pointer;
@@ -1290,34 +1353,15 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
-}
-
-.wn-timeline-item-lore-btn {
-	opacity: 0.72;
-}
-
-.wn-timeline-item-continues-btn {
 	margin-top: auto;
 	opacity: 0.85;
 }
 
-.wn-timeline-item-type-btn svg,
-.wn-timeline-item-lore-btn svg,
 .wn-timeline-item-continues-btn svg {
 	width: 13px;
 	height: 13px;
 }
 
-.wn-timeline-item-row:hover .wn-timeline-item-type-btn,
-.wn-timeline-item-row:focus-within .wn-timeline-item-type-btn,
-.wn-timeline-pending-card:hover .wn-timeline-item-type-btn,
-.wn-timeline-pending-card:focus-within .wn-timeline-item-type-btn {
-	opacity: 0.78;
-}
-
-.wn-timeline-item-type-btn:hover,
-.wn-timeline-item-lore-btn:hover,
-.wn-timeline-item-lore-btn:focus-visible,
 .wn-timeline-item-continues-btn:hover,
 .wn-timeline-item-continues-btn:focus-visible {
 	opacity: 1;
@@ -1343,7 +1387,7 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--background-secondary)) 10%, var(--background-secondary));
 	color: var(--text-normal);
 	font-family: var(--font-interface);
-	font-size: var(--font-ui-small);
+	font-size: var(--wn-font-title);
 	cursor: pointer;
 	transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -1428,7 +1472,7 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-secondary));
 	color: var(--text-normal);
 	font-family: var(--font-interface);
-	font-size: var(--font-smallest);
+	font-size: var(--wn-font-badge);
 	cursor: pointer;
 }
 
@@ -1454,6 +1498,11 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	background: var(--background-primary);
 }
 
+.wn-modal-scroll-body .wn-timeline-lore-picker-list {
+	max-height: none;
+	overflow-y: visible;
+}
+
 .wn-timeline-type-picker-modal .wn-timeline-lore-picker-option {
 	display: flex;
 	align-items: center;
@@ -1467,7 +1516,7 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	background: transparent;
 	color: var(--text-normal);
 	font-family: var(--font-interface);
-	font-size: var(--font-ui-small);
+	font-size: var(--wn-font-title);
 	text-align: left;
 	box-shadow: none;
 	cursor: pointer;
@@ -1493,7 +1542,7 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	padding: 12px;
 	text-align: center;
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
+	font-size: var(--wn-font-body);
 }
 
 
@@ -1604,7 +1653,7 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 	border: 1px solid color-mix(in srgb, var(--wn-timeline-rail-accent) 45%, var(--background-modifier-border));
 	color: var(--text-normal);
 	font-family: var(--font-interface);
-	font-size: 12px;
+	font-size: var(--wn-font-body);
 	overflow: hidden;
 	pointer-events: auto;
 	cursor: pointer;
@@ -1640,4 +1689,118 @@ body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
 .wn-timeline-node.is-span-highlighted {
 	border-radius: var(--radius-s);
 	background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
+}
+
+/* ========== Timeline Projected Lore Evolution Cards ========== */
+.wn-timeline-item-desc-shell.is-lore-evolution {
+	cursor: pointer;
+	border-width: 1px;
+	border-style: dashed;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-state-evo {
+	--wn-timeline-type-color: var(--color-green);
+
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 11%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
+	border-left-width: 1px;
+	border-left-style: dashed;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-relation-evo {
+	--wn-timeline-type-color: var(--color-purple);
+
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 11%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
+	border-left-width: 1px;
+	border-left-style: dashed;
+}
+
+.wn-timeline-item-row.is-lore-evolution.is-exit-evo {
+	min-height: 0;
+	height: auto;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo {
+	--wn-timeline-type-color: var(--wn-status-failed);
+
+	min-height: 0;
+	height: auto;
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
+	border-left-width: 1px;
+	border-left-style: dashed;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo .wn-timeline-item-type-row.is-evo-top {
+	padding: 6px 1px 6px 10px;
+	min-height: 0;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution:hover,
+.wn-timeline-item-desc-shell.is-lore-evolution:focus-visible {
+	border-style: solid;
+	border-left-style: solid;
+	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
+	outline: none;
+}
+
+.wn-timeline-item-desc-shell .wn-timeline-item-type-row.is-evo-top {
+	padding: 6px 1px 2px 10px;
+	min-height: 24px;
+}
+
+.wn-timeline-item-type-row.is-evo-top button.wn-card-importance-btn {
+	margin-left: auto;
+	width: 22px;
+	height: 22px;
+	padding: 2px;
+}
+
+.wn-timeline-item-desc.is-lore-evolution {
+	cursor: pointer;
+	white-space: normal;
+	text-align: left;
+	padding-top: 4px;
+	padding-bottom: 8px;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.has-continues-btn .wn-timeline-item-desc.is-lore-evolution {
+	padding-right: calc(var(--wn-timeline-item-action-space, 20px) + 6px);
+}
+
+.wn-timeline-evo-chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+}
+
+.wn-timeline-evo-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 1px 6px;
+	border-radius: var(--radius-s);
+	border: 1px solid color-mix(in srgb, var(--wn-timeline-type-color, var(--background-modifier-border)) 28%, var(--background-modifier-border));
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	line-height: 1.4;
+}
+
+.wn-timeline-evo-chip.is-removed {
+	text-decoration: line-through;
+	color: var(--text-faint);
+}
+
+.wn-timeline-item-type-row .wn-timeline-evo-kind-badge {
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1.35;
+	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 12%, transparent);
+	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
+	color: var(--wn-timeline-type-color, var(--interactive-accent));
 }

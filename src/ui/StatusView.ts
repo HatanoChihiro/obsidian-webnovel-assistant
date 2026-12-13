@@ -8,6 +8,8 @@ import { HistoryStatsModal, type HistoryStatsModalPlugin } from './HistoryModal'
 import { bindDailyStatsTrigger } from './DailyStatsModal';
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { CORKBOARD_STATUS_MAP, getCorkboardStatusText, getCorkboardStatusKeys } from '../i18n/data-keys';
+import { ForeshadowingRecoveryModal } from './ForeshadowingModal';
+import { executeForeshadowingRecovery } from './components/ForeshadowingModalHelpers';
 import { findBookRoot, getCurrentBookContext, type CurrentBookContextPlugin } from '../utils/path';
 import { t } from '../i18n';
 import type { TaskType } from '../types/task';
@@ -17,7 +19,14 @@ import type { TaskManager } from '../services/TaskManager';
 import type { HomepageManager } from '../services/HomepageManager';
 import type { CharacterManager } from '../services/CharacterManager';
 import type { ForeshadowingManager } from '../services/ForeshadowingManager';
-import { getTimelineNodeDisplayTime, type TimelineManager, type ChapterTimelineNode } from '../services/TimelineManager';
+import {
+	matchExpectedRecoveryReminders,
+	resolveCurrentChapterNumber,
+	resolveCurrentChapterTimelineIndices,
+	type ForeshadowingReminderMatch
+} from '../services/ForeshadowingReminderService';
+import { getTimelineItemType, getTimelineNodeDisplayTime, type TimelineEntry, type TimelineManager, type ChapterTimelineNode } from '../services/TimelineManager';
+import { collectTimelineTypeOptions, getTimelineTypeColor } from '../utils/timelineColors';
 import type { StatisticsManager } from '../services/StatisticsManager';
 import type { WritingJourneyService } from '../services/WritingJourneyService';
 import type { ImmersiveModeManager } from './ImmersiveModeManager';
@@ -64,7 +73,7 @@ export type StatusViewCharacterManager = Pick<
 export type StatusViewForeshadowingManager = Pick<
 	ForeshadowingManager,
 	'findForeshadowingFile' | 'parseEntries'
->;
+> & Partial<Pick<ForeshadowingManager, 'markAsPartiallyRecovered' | 'markAsRecovered'>>;
 
 export type StatusViewTimelineManager = Pick<
 	TimelineManager,
@@ -181,6 +190,8 @@ export class WritingStatusView extends ItemView {
 	private lastRenderedChapterPath: string | null = null;
 	private updateGeneration = 0;
 	private chapterEmptyStateEl: HTMLElement | null = null;
+	private collapsedChapterSections = new Set<string>();
+	private isEditingChapterSynopsis = false;
 	private activeTaskContext: { folderPath: string; period: number; taskType: TaskType } | null = null;
 	private lastReconciledDateByFolder = new Map<string, string>();
 	private inFlightReconcile = new Map<string, Promise<boolean>>();
@@ -1203,7 +1214,9 @@ export class WritingStatusView extends ItemView {
 		pendingEntries: ParsedForeshadowingEntry[];
 		recoveredHereEntries: ParsedForeshadowingEntry[];
 		resolvedOriginEntries: ParsedForeshadowingEntry[];
+		expectedReminders: ForeshadowingReminderMatch[];
 		timelineNodes: ChapterTimelineNode[];
+		timelineTypeOptions: string[];
 		isMatch: (target: string | undefined) => boolean;
 	} | null = null;
 	private lastRenderedChapterSignature: {
@@ -1250,6 +1263,182 @@ export class WritingStatusView extends ItemView {
 			if (!target) return false;
 			return chapterIndex.resolve(target)?.path === file.path;
 		};
+	}
+
+	private createChapterSubCard(
+		container: HTMLElement,
+		sectionId: string,
+		title: string,
+		iconName: string,
+		options?: { cls?: string; count?: number; titleCls?: string }
+	): HTMLElement {
+		const isCollapsed = this.collapsedChapterSections.has(sectionId);
+		const sectionCls = [
+			'wn-chapter-status-section',
+			options?.cls ?? '',
+			isCollapsed ? 'is-collapsed' : ''
+		].filter(Boolean).join(' ');
+		const sectionEl = container.createDiv({ cls: sectionCls });
+
+		const headerBtn = sectionEl.createDiv({
+			cls: 'wn-chapter-status-section-header',
+			attr: {
+				role: 'button',
+				tabindex: '0',
+				'aria-expanded': String(!isCollapsed)
+			}
+		});
+		this.preventWorkspaceFocus(headerBtn);
+
+		const titleEl = headerBtn.createSpan({
+			cls: ['wn-chapter-status-section-title', options?.titleCls ?? ''].filter(Boolean).join(' ')
+		});
+		const iconEl = titleEl.createSpan({ cls: 'wn-chapter-status-section-icon' });
+		setIcon(iconEl, iconName);
+		titleEl.createSpan({ text: title });
+
+		if (options?.count !== undefined) {
+			headerBtn.createSpan({
+				cls: 'wn-chapter-status-section-count',
+				text: String(options.count)
+			});
+		}
+
+		const toggleSection = (e: Event) => {
+			e.stopPropagation();
+			e.preventDefault();
+			const nextCollapsed = !sectionEl.hasClass('is-collapsed');
+			if (nextCollapsed) {
+				sectionEl.addClass('is-collapsed');
+				this.collapsedChapterSections.add(sectionId);
+			} else {
+				sectionEl.removeClass('is-collapsed');
+				this.collapsedChapterSections.delete(sectionId);
+			}
+			headerBtn.setAttr('aria-expanded', String(!nextCollapsed));
+		};
+
+		headerBtn.addEventListener('click', toggleSection);
+		headerBtn.addEventListener('keydown', (e: KeyboardEvent) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				toggleSection(e);
+			}
+		});
+
+		return sectionEl;
+	}
+
+	private startInlineSynopsisEdit(
+		synopsisCard: HTMLElement,
+		synopsisEl: HTMLElement,
+		file: TFile,
+		initialValue: string
+	): void {
+		if (this.isEditingChapterSynopsis) return;
+		this.isEditingChapterSynopsis = true;
+
+		const currentVal = synopsisEl.hasClass('is-empty') ? '' : initialValue;
+		synopsisEl.hide();
+
+		const textarea = synopsisCard.createEl('textarea', {
+			cls: 'wn-chapter-synopsis-editor',
+			placeholder: t('modal.synopsis-placeholder')
+		});
+		textarea.value = currentVal;
+
+		const autoResize = () => {
+			const lineCount = textarea.value.split('\n').length;
+			textarea.rows = Math.min(7, Math.max(3, lineCount + 1));
+		};
+		textarea.addEventListener('input', autoResize);
+		autoResize();
+
+		let finished = false;
+		const finishEdit = async (save: boolean) => {
+			if (finished) return;
+			finished = true;
+			const nextVal = save ? textarea.value.trim() : currentVal;
+			textarea.remove();
+			synopsisEl.show();
+			this.isEditingChapterSynopsis = false;
+
+			if (!save || nextVal === currentVal) {
+				return;
+			}
+
+			synopsisEl.setText(nextVal || t('common.click-add-synopsis'));
+			synopsisEl.toggleClass('is-empty', !nextVal);
+
+			try {
+				await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+					if (nextVal) {
+						fm['synopsis'] = nextVal;
+					} else {
+						delete fm['synopsis'];
+						delete fm['Synopsis'];
+						delete fm['摘要'];
+					}
+				});
+				if (this.lastRenderedChapterSignature && this.lastRenderedChapterSignature.chapterPath === file.path) {
+					this.lastRenderedChapterSignature.synopsis = nextVal;
+				}
+				showPluginNotice(t('common.synopsis-saved', { name: file.basename }));
+			} catch (err) {
+				window.console.error('[WritingStatusView] Failed to save chapter synopsis:', err);
+				synopsisEl.setText(currentVal || t('common.click-add-synopsis'));
+				synopsisEl.toggleClass('is-empty', !currentVal);
+				showPluginNotice(t('corkboard.synopsis-save-failed'));
+			}
+		};
+
+		textarea.addEventListener('blur', () => {
+			void finishEdit(true);
+		});
+		textarea.addEventListener('keydown', (e: KeyboardEvent) => {
+			if (e.isComposing) return;
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				e.stopPropagation();
+				void finishEdit(false);
+			} else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+				e.preventDefault();
+				e.stopPropagation();
+				void finishEdit(true);
+			}
+		});
+
+		textarea.focus();
+		textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+	}
+
+	private getSelectedTextForChapter(chapterFile: TFile): string {
+		const readSelection = (view: unknown): string => {
+			if (!view || typeof view !== 'object') return '';
+			const candidate = view as {
+				file?: { path?: string } | null;
+				editor?: { getSelection?: () => string };
+			};
+			if (candidate.file?.path !== chapterFile.path) return '';
+			return candidate.editor?.getSelection?.().trim() || '';
+		};
+
+		const activeView = this.app.workspace.getActiveViewOfType?.(MarkdownView);
+		const activeSelection = readSelection(activeView);
+		if (activeSelection) return activeSelection;
+
+		const imm = this.plugin.immersiveModeManager;
+		const scopedSelection = readSelection(imm?.getDataScopedMainLeaf?.()?.view);
+		if (scopedSelection) return scopedSelection;
+
+		const mainSelection = readSelection(imm?.getMainEditorLeaf?.()?.view);
+		if (mainSelection) return mainSelection;
+
+		const mdLeaves = this.app.workspace.getLeavesOfType?.('markdown') ?? [];
+		for (const leaf of mdLeaves) {
+			const sel = readSelection(leaf.view);
+			if (sel) return sel;
+		}
+		return '';
 	}
 
 	private async updateChapterStatus(generation: number = this.updateGeneration) {
@@ -1354,7 +1543,12 @@ export class WritingStatusView extends ItemView {
 			lastSig.validLoresKey === validLoresKey &&
 			lastSig.associationRef === cachedAssoc
 		) {
-			this.setChapterEmptyStateVisible(false);
+			if (this.isEditingChapterSynopsis && this.lastRenderedChapterPath === file.path) {
+			return;
+		}
+		this.isEditingChapterSynopsis = false;
+
+		this.setChapterEmptyStateVisible(false);
 			this.chapterStatusCardEl.show();
 			return;
 		}
@@ -1362,22 +1556,32 @@ export class WritingStatusView extends ItemView {
 		let pendingEntries: ParsedForeshadowingEntry[];
 		let recoveredHereEntries: ParsedForeshadowingEntry[];
 		let resolvedOriginEntries: ParsedForeshadowingEntry[];
+		let expectedReminders: ForeshadowingReminderMatch[];
 		let timelineNodes: ChapterTimelineNode[];
+		let timelineTypeOptions: string[];
 		let isMatch: (target: string | undefined) => boolean;
 		let activeAssocRef: typeof this.chapterAssociationCache = null;
+
+		const configuredTimelineTypes = this.plugin.settings.timeline?.defaultTypes ?? [];
 
 		if (isAssociationValid && cachedAssoc) {
 			pendingEntries = cachedAssoc.pendingEntries;
 			recoveredHereEntries = cachedAssoc.recoveredHereEntries;
 			resolvedOriginEntries = cachedAssoc.resolvedOriginEntries;
+			expectedReminders = cachedAssoc.expectedReminders;
 			timelineNodes = cachedAssoc.timelineNodes;
+			timelineTypeOptions = cachedAssoc.timelineTypeOptions;
 			isMatch = cachedAssoc.isMatch;
 			activeAssocRef = cachedAssoc;
 		} else {
 			pendingEntries = [];
 			recoveredHereEntries = [];
 			resolvedOriginEntries = [];
+			expectedReminders = [];
 			timelineNodes = [];
+			timelineTypeOptions = [];
+			let parsedForeshadowingEntries: ParsedForeshadowingEntry[] = [];
+			let parsedTimelineEntries: TimelineEntry[] = [];
 			let referenceReadFailed = false;
 
 			isMatch = fFile
@@ -1390,6 +1594,7 @@ export class WritingStatusView extends ItemView {
 					if (generation !== this.updateGeneration) return;
 					if (this.currentChapterFile !== file || this.currentChapterFile?.path !== file.path) return;
 					const entries = this.plugin.foreshadowingManager.parseEntries(content);
+					parsedForeshadowingEntries = entries;
 
 					for (const entry of entries) {
 						const matchSource = isMatch(entry.sourceFile) || (entry.contents || []).some(c => isMatch(c.source));
@@ -1421,16 +1626,53 @@ export class WritingStatusView extends ItemView {
 					if (generation !== this.updateGeneration) return;
 					if (this.currentChapterFile !== file || this.currentChapterFile?.path !== file.path) return;
 					const entries = this.plugin.timelineManager.parseEntries(content, fmFolder);
+					parsedTimelineEntries = entries;
 					timelineNodes = this.plugin.timelineManager.getTimelineNodesForChapter(
 						file,
 						entries,
 						fmFolder,
 						tlFile
 					);
+					timelineTypeOptions = collectTimelineTypeOptions(
+						configuredTimelineTypes,
+						[
+							...entries,
+							...timelineNodes.map(n => ({ type: n.type, items: n.items }))
+						]
+					);
 				} catch (err) {
 					referenceReadFailed = true;
 					(window.console || console).error('[WritingStatusView] Failed to read timeline file:', err);
 				}
+			}
+
+			if (parsedForeshadowingEntries.length > 0) {
+				const allChapters = ChapterSorter.getAllChapters(this.app, this.plugin, fmFolder);
+				const currentChapterNumber = resolveCurrentChapterNumber(file, allChapters);
+				const chapterRefIndex = timelineNodes.length === 0 && parsedTimelineEntries.length > 0
+					? ChapterSorter.createReferenceIndex(this.app, this.plugin, fmFolder, {
+						eligibleChapters: allChapters,
+						sourcePath: tlFile?.path
+					})
+					: undefined;
+				const currentTimelineNodeIndices = resolveCurrentChapterTimelineIndices(
+					file,
+					fmFolder,
+					allChapters,
+					parsedTimelineEntries,
+					timelineNodes,
+					this.plugin.timelineManager?.getTimelineNodesForChapter
+						? (ch, entries, folder, tFile) => this.plugin.timelineManager!.getTimelineNodesForChapter(ch, entries, folder, tFile ?? undefined)
+						: undefined,
+					tlFile,
+					chapterRefIndex
+				);
+				expectedReminders = matchExpectedRecoveryReminders({
+					entries: parsedForeshadowingEntries,
+					currentChapterNumber,
+					timelineEntries: parsedTimelineEntries,
+					currentTimelineNodeIndices
+				});
 			}
 
 			if (generation !== this.updateGeneration) return;
@@ -1460,12 +1702,19 @@ export class WritingStatusView extends ItemView {
 					pendingEntries,
 					recoveredHereEntries,
 					resolvedOriginEntries,
+					expectedReminders,
 					timelineNodes,
+					timelineTypeOptions,
 					isMatch
 				};
 				this.chapterAssociationCache = activeAssocRef;
 			}
 		}
+
+		if (this.isEditingChapterSynopsis && this.lastRenderedChapterPath === file.path) {
+			return;
+		}
+		this.isEditingChapterSynopsis = false;
 
 		this.setChapterEmptyStateVisible(false);
 		this.chapterStatusCardEl.show();
@@ -1486,10 +1735,23 @@ export class WritingStatusView extends ItemView {
 		this.chapterStatusBadgeEl.className = `wn-chapter-title-badge wn-status-${status} wn-clickable`;
 		setTooltip(this.chapterStatusBadgeEl, `${statusText} - ${t('corkboard.click-to-change-status')}`);
 
-		if (synopsis.trim() !== '') {
-			const synopsisEl = this.chapterSubInfoEl.createDiv({ cls: 'wn-chapter-synopsis-text' });
-			synopsisEl.setText(synopsis);
-		}
+		const synopsisCard = this.createChapterSubCard(
+			this.chapterSubInfoEl,
+			'synopsis',
+			t('status.chapter-synopsis'),
+			'file-text',
+			{ cls: 'is-synopsis' }
+		);
+		const trimmedSynopsis = synopsis.trim();
+		const synopsisEl = synopsisCard.createDiv({
+			cls: trimmedSynopsis ? 'wn-chapter-synopsis-text wn-clickable' : 'wn-chapter-synopsis-text is-empty wn-clickable'
+		});
+		synopsisEl.setText(trimmedSynopsis || t('common.click-add-synopsis'));
+		setTooltip(synopsisEl, t('status.click-edit-synopsis'));
+		synopsisEl.addEventListener('click', (e) => {
+			e.stopPropagation();
+			this.startInlineSynopsisEdit(synopsisCard, synopsisEl, file, trimmedSynopsis);
+		});
 
 		// 点击伏笔条目，跳转到正文中对应文本位置
 		const setupJumpEvent = (el: HTMLElement, primarySearch: string, fallbackSearch?: string) => {
@@ -1502,10 +1764,127 @@ export class WritingStatusView extends ItemView {
 			});
 		};
 
-		if (pendingEntries.length > 0) {
-			const pendingDiv = this.chapterBadgesContainer.createDiv('wn-chapter-status-section');
-			pendingDiv.createDiv({ text: t('corkboard.foreshadowing-unresolved'), cls: 'wn-chapter-status-section-title is-pending' });
-			
+		const appendForeshadowingTags = (container: HTMLElement, tags: readonly string[]) => {
+			const cleanTags = tags.map(tag => tag.trim()).filter(Boolean);
+			if (cleanTags.length === 0) return;
+			const tagsEl = container.createDiv({ cls: 'wn-chapter-foreshadowing-tags' });
+			for (const tag of cleanTags) {
+				tagsEl.createSpan({ cls: 'wn-chapter-foreshadowing-tag-chip', text: `#${tag}` });
+			}
+		};
+
+		if (expectedReminders.length > 0) {
+			const reminderDiv = this.createChapterSubCard(
+				this.chapterBadgesContainer,
+				'expected-reminders',
+				t('foreshadowing.reminder-section-title'),
+				'target',
+				{ cls: 'is-expected-reminder', count: expectedReminders.length, titleCls: 'is-expected-reminder' }
+			);
+
+			for (const reminder of expectedReminders) {
+				const itemEl = reminderDiv.createDiv({
+					cls: `wn-chapter-status-item wn-chapter-expected-item is-${reminder.urgency}`
+				});
+				const headerEl = itemEl.createDiv({ cls: 'wn-chapter-expected-item-head' });
+				const leftMetaEl = headerEl.createDiv({ cls: 'wn-chapter-expected-item-meta' });
+				const urgencyLabel = reminder.urgency === 'overdue'
+					? t('foreshadowing.reminder-overdue')
+					: reminder.urgency === 'current'
+					? t('foreshadowing.reminder-current')
+					: t('foreshadowing.reminder-upcoming');
+				leftMetaEl.createSpan({
+					cls: `wn-chapter-expected-tag is-${reminder.urgency}`,
+					text: urgencyLabel
+				});
+				if (reminder.targetLabel) {
+					leftMetaEl.createSpan({
+						cls: 'wn-chapter-expected-target',
+						text: reminder.targetLabel
+					});
+				}
+				appendForeshadowingTags(headerEl, reminder.entry.tags || []);
+				itemEl.createDiv({
+					cls: 'wn-chapter-expected-desc',
+					text: reminder.entry.description
+				});
+
+				const targetFFile = activeAssocRef?.foreshadowingFile ?? fFile;
+				const fm = this.plugin.foreshadowingManager;
+				if (targetFFile && fm && (fm.markAsRecovered || fm.markAsPartiallyRecovered)) {
+					itemEl.addClass('wn-clickable');
+					this.preventWorkspaceFocus(itemEl);
+					setTooltip(itemEl, t('common.mark-recovered'));
+					itemEl.addEventListener('click', (e) => {
+						e.stopPropagation();
+						e.preventDefault();
+						const selectedQuote = this.getSelectedTextForChapter(file);
+						new ForeshadowingRecoveryModal(
+							this.app,
+							this.plugin,
+							reminder.entry.description,
+							fmFolder,
+							(recoveryFileNames, isStage, note, quote) => {
+								void executeForeshadowingRecovery({
+									manager: fm,
+									foreshadowingFile: targetFFile,
+									description: reminder.entry.description,
+									recoveryFileNames,
+									isStage,
+									note,
+									quote,
+									logTag: '[WritingStatusView]',
+									onSuccess: () => {
+										this.chapterAssociationCache = null;
+										void this.updateChapterStatus(this.updateGeneration);
+									}
+								});
+							},
+							'selectable',
+							selectedQuote,
+							{ defaultChapterFile: file }
+						).open();
+					});
+				}
+			}
+		}
+
+		const totalChapterForeshadowings = pendingEntries.length + resolvedOriginEntries.length + recoveredHereEntries.length;
+		if (totalChapterForeshadowings > 0) {
+			const foreshadowingCard = this.createChapterSubCard(
+				this.chapterBadgesContainer,
+				'foreshadowing',
+				t('status.chapter-foreshadowing'),
+				'bookmark',
+				{ cls: 'is-foreshadowing', count: totalChapterForeshadowings }
+			);
+
+			const renderForeshadowingRow = (
+				entry: ParsedForeshadowingEntry,
+				kind: 'pending' | 'recovered-origin' | 'recovered-here',
+				badgeText: string,
+				textContent: string,
+				primarySearch: string,
+				fallbackSearch?: string
+			) => {
+				const itemEl = foreshadowingCard.createDiv({
+					cls: `wn-chapter-status-item wn-chapter-foreshadowing-item is-${kind}${kind !== 'pending' ? ' is-recovered' : ''}`
+				});
+				const metaRow = itemEl.createDiv({ cls: 'wn-chapter-foreshadowing-item-head' });
+				metaRow.createSpan({
+					cls: `wn-chapter-foreshadowing-tag is-${kind}`,
+					text: badgeText
+				});
+				appendForeshadowingTags(metaRow, entry.tags || []);
+				itemEl.createDiv({
+					cls: 'wn-chapter-foreshadowing-item-desc',
+					text: textContent
+				});
+				if (primarySearch || fallbackSearch) {
+					setupJumpEvent(itemEl, primarySearch, fallbackSearch);
+				}
+			};
+
 			for (const entry of pendingEntries) {
 				let matchedContent: { text: string } | undefined;
 				for (const c of entry.contents) {
@@ -1515,15 +1894,10 @@ export class WritingStatusView extends ItemView {
 					}
 				}
 				const textContent = entry.description || (matchedContent ? matchedContent.text : (entry.contents.length > 0 ? entry.contents[0].text : (t('common.unknown-foreshadowing'))));
-				const itemEl = pendingDiv.createDiv({ text: textContent, cls: 'wn-chapter-status-item' });
 				const findText = matchedContent ? matchedContent.text : (entry.contents.length > 0 ? entry.contents[0].text : entry.description);
-				if (findText) setupJumpEvent(itemEl, findText);
+				renderForeshadowingRow(entry, 'pending', t('corkboard.foreshadowing-unresolved'), textContent, findText);
 			}
-		}
 
-		if (resolvedOriginEntries.length > 0) {
-			const resolvedOriginDiv = this.chapterBadgesContainer.createDiv('wn-chapter-status-section');
-			resolvedOriginDiv.createDiv({ text: t('corkboard.foreshadowing-recovered-origin'), cls: 'wn-chapter-status-section-title' });
 			for (const entry of resolvedOriginEntries) {
 				let matchedContent: { text: string } | undefined;
 				for (const c of entry.contents) {
@@ -1533,40 +1907,55 @@ export class WritingStatusView extends ItemView {
 					}
 				}
 				const textContent = entry.description || (matchedContent ? matchedContent.text : (entry.contents.length > 0 ? entry.contents[0].text : (t('common.unknown-foreshadowing'))));
-				const itemEl = resolvedOriginDiv.createDiv({ text: textContent, cls: 'wn-chapter-status-item is-recovered' });
 				const findText = matchedContent ? matchedContent.text : (entry.contents.length > 0 ? entry.contents[0].text : entry.description);
-				if (findText) setupJumpEvent(itemEl, findText);
+				renderForeshadowingRow(entry, 'recovered-origin', t('corkboard.foreshadowing-recovered-origin'), textContent, findText);
 			}
-		}
 
-		if (recoveredHereEntries.length > 0) {
-			const recoveredDiv = this.chapterBadgesContainer.createDiv('wn-chapter-status-section');
-			recoveredDiv.createDiv({ text: t('corkboard.foreshadowing-recovered'), cls: 'wn-chapter-status-section-title' });
 			for (const entry of recoveredHereEntries) {
 				const matchedLog = (entry.recoveryLogs || []).find(l => isMatch(l.file));
 				const matchedContent = (entry.contents || []).find(c => isMatch(c.source));
 				const textContent = entry.description || (matchedLog?.note || (matchedContent ? matchedContent.text : (entry.contents.length > 0 ? entry.contents[0].text : (t('common.unknown-foreshadowing')))));
-				const itemEl = recoveredDiv.createDiv({ text: textContent, cls: 'wn-chapter-status-item is-recovered' });
-
 				const primarySearch = matchedLog?.quote || matchedLog?.note || matchedContent?.text || (entry.contents.length > 0 ? entry.contents[0].text : '');
-				setupJumpEvent(itemEl, primarySearch, entry.description);
+				renderForeshadowingRow(entry, 'recovered-here', t('corkboard.foreshadowing-recovered'), textContent, primarySearch, entry.description);
 			}
 		}
 
 		if (timelineNodes.length > 0) {
-			const timelineDiv = this.chapterBadgesContainer.createDiv('wn-chapter-status-section is-timeline');
-			timelineDiv.createDiv({ text: t('corkboard.timeline'), cls: 'wn-chapter-status-section-title' });
+			const totalTimelineItems = timelineNodes.reduce(
+				(sum, n) => sum + n.items.filter(it => Boolean(it.description || it.origin)).length,
+				0
+			);
+			const timelineDiv = this.createChapterSubCard(
+				this.chapterBadgesContainer,
+				'timeline',
+				t('corkboard.timeline'),
+				'clock',
+				{ cls: 'is-timeline', count: totalTimelineItems || timelineNodes.length }
+			);
 
 			for (const node of timelineNodes) {
 				const nodeGroupEl = timelineDiv.createDiv('wn-chapter-timeline-node');
 				const displayTime = getTimelineNodeDisplayTime(node);
-				const nodeTitle = node.type ? `${displayTime} (${node.type})` : displayTime;
-				nodeGroupEl.createDiv({ text: nodeTitle, cls: 'wn-chapter-timeline-node-time' });
+				nodeGroupEl.createDiv({ text: displayTime, cls: 'wn-chapter-timeline-node-time' });
 
 				for (const item of node.items) {
 					const text = item.description || item.origin || '';
 					if (!text) continue;
-					const itemEl = nodeGroupEl.createDiv({ text, cls: 'wn-chapter-status-item' });
+					const resolvedItemType = getTimelineItemType(item, node.entry)
+						|| (item.type === undefined && !node.entry?.items?.some(it => it.type !== undefined)
+							? (node.type?.trim() || '')
+							: '');
+					const itemTypeColor = getTimelineTypeColor(resolvedItemType, configuredTimelineTypes, timelineTypeOptions);
+					const itemEl = nodeGroupEl.createDiv({ cls: 'wn-chapter-status-item wn-chapter-timeline-item' });
+					if (itemTypeColor) {
+						itemEl.addClass('has-type-color');
+						itemEl.setCssProps({ '--wn-timeline-type-color': itemTypeColor });
+					}
+					if (resolvedItemType) {
+						const headEl = itemEl.createDiv({ cls: 'wn-chapter-timeline-item-head' });
+						headEl.createSpan({ cls: 'wn-chapter-timeline-item-type', text: resolvedItemType });
+					}
+					itemEl.createDiv({ text, cls: 'wn-chapter-timeline-item-text' });
 					if (item.origin && item.origin.trim()) {
 						itemEl.addClass('wn-clickable');
 						this.preventWorkspaceFocus(itemEl);
@@ -1582,13 +1971,13 @@ export class WritingStatusView extends ItemView {
 		}
 
 		if (validLores.length > 0) {
-			const loreDiv = this.chapterBadgesContainer.createDiv('wn-chapter-status-section is-lore');
-			
-			// Add a small divider
-			if (pendingEntries.length > 0 || recoveredHereEntries.length > 0 || resolvedOriginEntries.length > 0 || timelineNodes.length > 0) {
-				loreDiv.createDiv({ cls: 'wn-chapter-status-divider' });
-			}
-			
+			const loreDiv = this.createChapterSubCard(
+				this.chapterBadgesContainer,
+				'lores',
+				t('status.chapter-lores'),
+				'book-open',
+				{ cls: 'is-lore', count: validLores.length }
+			);
 			const loreItemsRow = loreDiv.createDiv({ cls: 'wn-chapter-lore-row' });
 			for (const loreNameWithCount of validLores) {
 				loreItemsRow.createSpan({ text: loreNameWithCount, cls: 'wn-badge wn-badge-lore' });

@@ -1,6 +1,8 @@
-import type { WorkspaceLeaf } from 'obsidian';
+import type { App, WorkspaceLeaf } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import { ForeshadowingView, type ForeshadowingViewPlugin } from '../src/ui/ForeshadowingView';
+import { ForeshadowingEditModal } from '../src/ui/ForeshadowingEditModal';
+import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../src/types/foreshadowing';
 import { TouchDragPolyfill } from '../src/utils/TouchDragPolyfill';
 import { MockElement } from './mocks/MockElement';
 
@@ -287,4 +289,259 @@ describe('ForeshadowingView', () => {
 		expect(owner.clearTimeout.mock.calls.map(([id]) => id)).toEqual([1, 2]);
 	});
 
+	it('renders workbench-style search bar with important toggle and history, and filters by keyword, tags, and importance', async () => {
+		const scheduledTimers: Array<{ id: number; fn: () => void; cleared: boolean }> = [];
+		let nextTimerId = 1;
+		const owner = {
+			setTimeout: vi.fn((fn: () => void) => {
+				const entry = { id: nextTimerId++, fn, cleared: false };
+				scheduledTimers.push(entry);
+				return entry.id;
+			}),
+			clearTimeout: vi.fn((id: number) => {
+				const entry = scheduledTimers.find(t => t.id === id);
+				if (entry) entry.cleared = true;
+			}),
+			requestAnimationFrame: vi.fn((cb: () => void) => { cb(); return 1; }),
+			cancelAnimationFrame: vi.fn()
+		};
+		const app = {
+			workspace: { on: vi.fn(), trigger: vi.fn() },
+			vault: { read: vi.fn().mockResolvedValue('raw') },
+			metadataCache: { getFileCache: vi.fn().mockReturnValue(null) }
+		};
+		const saveSettings = vi.fn().mockResolvedValue(undefined);
+		const plugin = {
+			settings: { foreshadowing: { fileName: '伏笔' }, workspaceFolders: [], workbenchSearchHistory: [] },
+			saveSettings,
+			foreshadowingManager: {
+				getForeshadowingFileByFolder: vi.fn().mockReturnValue({ path: 'BookA/伏笔.md' }),
+				parseEntries: vi.fn().mockReturnValue([
+					{
+						description: '地下室的铜钥匙',
+						status: 'pending',
+						important: true,
+						sourceFile: '第1章',
+						tags: ['道具'],
+						contents: [{ text: '桌上放着一把生锈的铜钥匙', source: '第1章', time: '2026-01-01' }]
+					},
+					{
+						description: '失踪的怀表',
+						status: 'pending',
+						important: false,
+						sourceFile: '第2章',
+						tags: ['道具'],
+						contents: [{ text: '表盖内侧刻着缩写', source: '第2章', time: '2026-01-02' }]
+					}
+				])
+			}
+		} as unknown as ForeshadowingViewPlugin;
+
+		const view = new ForeshadowingView({ app } as unknown as WorkspaceLeaf, plugin);
+		const { contentEl } = setupMockContainer(view, owner);
+		view.currentFolder = 'BookA';
+		await view.refresh();
+
+		expect(contentEl.querySelector('.wn-foreshadowing-view-search-bar')).not.toBeNull();
+		const importantToggle = contentEl.querySelector('.wn-workbench-filter-important-toggle') as unknown as MockElement;
+		expect(importantToggle).not.toBeNull();
+		expect(contentEl.querySelectorAll('.wn-foreshadowing-entry-card')).toHaveLength(2);
+
+		// Press Enter to pin a keyword tag chip, persist history, and filter
+		const input = contentEl.querySelector('.wn-workbench-filter-input') as unknown as MockElement;
+		input.value = '铜钥匙';
+		input.dispatchEvent('keydown', { key: 'Enter', preventDefault: vi.fn() });
+		const latestTimer = scheduledTimers[scheduledTimers.length - 1];
+		expect(latestTimer?.cleared).toBe(false);
+		latestTimer.fn();
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(contentEl.querySelectorAll('.wn-workbench-filter-tag')).toHaveLength(1);
+		expect(contentEl.querySelectorAll('.wn-workbench-filter-history-item')).toHaveLength(1);
+		expect(plugin.settings.workbenchSearchHistory).toEqual(['铜钥匙']);
+		expect(saveSettings).toHaveBeenCalled();
+		expect(contentEl.querySelectorAll('.wn-foreshadowing-entry-card')).toHaveLength(1);
+		expect(contentEl.querySelector('.wn-foreshadowing-entry-desc-text')?.textContent).toBe('地下室的铜钥匙');
+
+		// Clear via clear button restores all entries
+		const clearBtn = contentEl.querySelector('.wn-workbench-filter-clear') as unknown as MockElement;
+		clearBtn.click();
+		const clearTimer = scheduledTimers[scheduledTimers.length - 1];
+		clearTimer.fn();
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(contentEl.querySelectorAll('.wn-workbench-filter-tag')).toHaveLength(0);
+		expect(contentEl.querySelectorAll('.wn-foreshadowing-entry-card')).toHaveLength(2);
+
+		// Toggle important-only filters to important entry only
+		(contentEl.querySelector('.wn-workbench-filter-important-toggle') as unknown as MockElement).click();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(contentEl.querySelectorAll('.wn-foreshadowing-entry-card')).toHaveLength(1);
+		expect(contentEl.querySelector('.wn-foreshadowing-entry-desc-text')?.textContent).toBe('地下室的铜钥匙');
+	});
+
+	it('renders card star button in side panel, toggles importance, and refreshes when un-starring under important-only filter', async () => {
+		const scheduledTimers: Array<{ id: number; fn: () => void }> = [];
+		const owner = {
+			setTimeout: vi.fn((fn: () => void) => {
+				const id = scheduledTimers.length + 1;
+				scheduledTimers.push({ id, fn });
+				return id;
+			}),
+			clearTimeout: vi.fn(),
+			requestAnimationFrame: vi.fn((cb: () => void) => { cb(); return 1; }),
+			cancelAnimationFrame: vi.fn()
+		};
+		const fFile = { path: 'BookA/伏笔.md' };
+		const entries: ParsedForeshadowingEntry[] = [
+			{
+				description: '地下室的铜钥匙',
+				status: ForeshadowingStatus.Pending,
+				important: false,
+				sourceFile: '第1章',
+				createdAt: '2026-01-01',
+				tags: [],
+				contents: []
+			}
+		];
+		const toggleImportance = vi.fn(async () => {
+			entries[0].important = !entries[0].important;
+			return Boolean(entries[0].important);
+		});
+		const plugin = {
+			settings: { foreshadowing: { fileName: '伏笔', defaultTags: [], showEditorReferences: false }, workspaceFolders: [] },
+			foreshadowingManager: {
+				getForeshadowingFileByFolder: vi.fn().mockReturnValue(fFile),
+				parseEntries: vi.fn(() => entries),
+				toggleImportance
+			}
+		} as unknown as ForeshadowingViewPlugin;
+		const app = {
+			workspace: { on: vi.fn(), trigger: vi.fn() },
+			vault: { read: vi.fn().mockResolvedValue('raw') },
+			metadataCache: { getFileCache: vi.fn().mockReturnValue(null) }
+		};
+
+		const view = new ForeshadowingView({ app } as unknown as WorkspaceLeaf, plugin);
+		const { contentEl } = setupMockContainer(view, owner);
+		view.currentFolder = 'BookA';
+		await view.refresh();
+
+		const card = contentEl.querySelector('.wn-foreshadowing-entry-card') as unknown as MockElement;
+		const starBtn = card.querySelector('.wn-card-importance-btn') as unknown as MockElement;
+		expect(starBtn).not.toBeNull();
+		expect(starBtn.getAttribute('aria-pressed')).toBe('false');
+
+		// Star card -> calls toggleImportance and updates card/button state
+		await (starBtn.onclick as unknown as (e: { stopPropagation: () => void; preventDefault: () => void }) => Promise<void>)({
+			stopPropagation: vi.fn(),
+			preventDefault: vi.fn()
+		});
+		expect(toggleImportance).toHaveBeenCalledWith(fFile, '地下室的铜钥匙');
+		expect(entries[0].important).toBe(true);
+		expect(card.hasClass('is-important')).toBe(true);
+
+		// Enable important-only filter, then un-star -> schedules refresh and hides un-starred card
+		(contentEl.querySelector('.wn-workbench-filter-important-toggle') as unknown as MockElement).click();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(contentEl.querySelectorAll('.wn-foreshadowing-entry-card')).toHaveLength(1);
+
+		const starBtnFiltered = contentEl.querySelector('.wn-card-importance-btn') as unknown as MockElement;
+		await (starBtnFiltered.onclick as unknown as (e: { stopPropagation: () => void; preventDefault: () => void }) => Promise<void>)({
+			stopPropagation: vi.fn(),
+			preventDefault: vi.fn()
+		});
+		expect(entries[0].important).toBe(false);
+		expect(scheduledTimers.length).toBeGreaterThan(0);
+		scheduledTimers[scheduledTimers.length - 1].fn();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(contentEl.querySelectorAll('.wn-foreshadowing-entry-card')).toHaveLength(0);
+	});
+
+	it('ForeshadowingEditModal does not expose an importance toggle and omits important from submit data', async () => {
+		const onSubmit = vi.fn().mockResolvedValue(true);
+		const modal = new ForeshadowingEditModal({
+			app: {} as unknown as App,
+			plugin: { settings: { foreshadowing: { defaultTags: [] } } },
+			folderPath: 'BookA',
+			mode: 'edit',
+			entry: {
+				description: '旧伏笔',
+				status: ForeshadowingStatus.Pending,
+				important: true,
+				sourceFile: '第1章',
+				createdAt: '2026-01-01',
+				tags: ['线索'],
+				contents: []
+			},
+			onSubmit
+		});
+		const contentEl = new MockElement('modal-content');
+		(modal as unknown as { contentEl: MockElement }).contentEl = contentEl;
+		modal.open();
+
+		expect(contentEl.querySelector('.checkbox-container')).toBeNull();
+		await (modal as unknown as { submit: () => Promise<void> }).submit();
+		expect(onSubmit).toHaveBeenCalledTimes(1);
+		const payload = onSubmit.mock.calls[0][0] as Record<string, unknown>;
+		expect('important' in payload).toBe(false);
+	});
+
+	it('ForeshadowingEditModal preserves timelineManager receiver when loading expected recovery nodes', async () => {
+		class ReceiverBoundTimelineManager {
+			private readonly prefix = 'BookA';
+			public receivedFolder: string | null = null;
+
+			async loadEntries(folder: string) {
+				this.receivedFolder = `${this.prefix}:${folder}`;
+				return [
+					{
+						time: '节点一·入京',
+						nodeId: 'node-1',
+						description: '',
+						chapter: '',
+						rawBlock: ''
+					}
+				];
+			}
+		}
+
+		const timelineManager = new ReceiverBoundTimelineManager();
+		const modal = new ForeshadowingEditModal({
+			app: {} as unknown as App,
+			plugin: {
+				settings: { foreshadowing: { defaultTags: [] } },
+				timelineManager
+			},
+			folderPath: '/',
+			mode: 'create',
+			entry: {
+				description: '',
+				status: ForeshadowingStatus.Planned,
+				sourceFile: '',
+				createdAt: '2026-01-01',
+				tags: [],
+				contents: [],
+				expectedRecovery: { kind: 'timeline-node', startNode: '节点一·入京', startNodeId: 'node-1' }
+			},
+			onSubmit: vi.fn().mockResolvedValue(true)
+		});
+		const contentEl = new MockElement('modal-content');
+		(modal as unknown as { contentEl: MockElement }).contentEl = contentEl;
+		modal.open();
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(timelineManager.receivedFolder).toBe('BookA:');
+		const nodeSelectInput = contentEl.querySelector('.wn-searchable-select-input') as unknown as MockElement;
+		expect(nodeSelectInput).not.toBeNull();
+		nodeSelectInput.dispatchEvent('focus');
+		const options = contentEl.querySelectorAll('.wn-searchable-select-option');
+		expect(options.some(opt => opt.getAttribute('data-option-value') === 'node-1')).toBe(true);
+	});
 });

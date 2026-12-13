@@ -19,6 +19,13 @@ import { findBookRoot } from '../utils/path';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { t } from '../i18n';
 import { cleanLoreHeading } from './CharacterManager';
+import { parseRelationSuffix, type LoreRelationItem } from './lore/LoreEvolutionModel';
+import {
+	buildLoreProgressContext,
+	resolveEffectiveLoreState,
+	type LoreProgressContext
+} from './lore/LoreEvolutionService';
+import type { TimelineEntry } from './timeline/TimelineModel';
 
 // ==========================================
 // 类型定义
@@ -258,6 +265,26 @@ export class RelationGraphManager {
 		}
 		allSearchTerms.sort((a, b) => b.term.length - a.term.length);
 
+		// 构建全书进度坐标系（用于准确按章节/时间线顺序推算演化关系的最新生效状态）
+		let progressCtx: LoreProgressContext | undefined;
+		if (this.app && this.plugin && filesToParse.length > 0) {
+			try {
+				const bookRoot = findBookRoot(this.app, this.plugin, filesToParse[0]) || '';
+				const bookFolder = bookRoot === '/' ? '' : bookRoot;
+				let tlEntries: TimelineEntry[] = [];
+				if (this.plugin.timelineManager?.loadEntries) {
+					try {
+						tlEntries = (await this.plugin.timelineManager.loadEntries(bookFolder)) ?? [];
+					} catch {
+						tlEntries = [];
+					}
+				}
+				progressCtx = buildLoreProgressContext(this.app, this.plugin, bookFolder, tlEntries);
+			} catch {
+				progressCtx = undefined;
+			}
+		}
+
 		// 第二步：解析关系（显式关系 + 提及关联）
 		const allEdges: GraphEdge[] = [];
 		const directedPairs = new Set<string>();
@@ -285,7 +312,7 @@ export class RelationGraphManager {
 
 					if (relationSection) {
 						const explicitEdges = this.parseExplicitRelations(
-							characterName, lines, relationSection.startLine, relationSection.endLine, nodeIds, nameOrAliasToNodeId
+							characterName, lines, relationSection.startLine, relationSection.endLine, nodeIds, nameOrAliasToNodeId, progressCtx
 						);
 						for (const edge of explicitEdges) {
 							const pairKey = `${edge.source}→${edge.target}`;
@@ -321,7 +348,7 @@ export class RelationGraphManager {
 
 					if (relationSection) {
 						const explicitEdges = this.parseExplicitRelations(
-							characterName, lines, relationSection.startLine, relationSection.endLine, nodeIds, nameOrAliasToNodeId
+							characterName, lines, relationSection.startLine, relationSection.endLine, nodeIds, nameOrAliasToNodeId, progressCtx
 						);
 						for (const edge of explicitEdges) {
 							const pairKey = `${edge.source}→${edge.target}`;
@@ -632,18 +659,47 @@ export class RelationGraphManager {
 		startLine: number,
 		endLine: number,
 		validNodeIds: Set<string>,
-		nameOrAliasToNodeId?: Map<string, string>
+		nameOrAliasToNodeId?: Map<string, string>,
+		progressCtx?: LoreProgressContext
 	): GraphEdge[] {
-		const edges: GraphEdge[] = [];
+		const parsedRelations: LoreRelationItem[] = [];
 
 		for (let i = startLine; i < endLine; i++) {
-			const line = lines[i]?.trim();
-			if (!line) continue;
+			const rawLine = lines[i]?.trim();
+			if (!rawLine) continue;
 
-			const match = RELATION_LINE_REGEX.exec(line);
+			const withoutBullet = rawLine.replace(/^[-*]\s+/, '');
+			const withoutMeta = withoutBullet
+				.replace(/(?:\s*<!--\s*wn-(?:tl:\s*[01]|end-tl:\s*[01]|important)\s*-->\s*)+$/i, '')
+				.trimEnd();
+			const outerSuffix = parseRelationSuffix(withoutMeta);
+			let scope = outerSuffix.scope;
+			let removedAt = outerSuffix.removedAt;
+			let removed = Boolean(removedAt);
+			let relationBody = outerSuffix.text;
+
+			const fullStrikeMatch = relationBody.match(/^~~([\s\S]+?)~~$/);
+			if (fullStrikeMatch) {
+				removed = true;
+				relationBody = fullStrikeMatch[1].trim();
+				if (!scope && !removedAt) {
+					const innerSuffix = parseRelationSuffix(relationBody);
+					relationBody = innerSuffix.text;
+					scope = innerSuffix.scope;
+					removedAt = innerSuffix.removedAt;
+				}
+			}
+
+			const match = RELATION_LINE_REGEX.exec(relationBody);
 			if (!match?.[1] || !match[2]) continue;
 
-			const relationLabel = match[1].trim();
+			let relationLabel = match[1].trim();
+			const labelStrikeMatch = relationLabel.match(/^~~([\s\S]+?)~~$/);
+			if (labelStrikeMatch) {
+				removed = true;
+				relationLabel = labelStrikeMatch[1].trim();
+			}
+			if (!relationLabel) continue;
 			const targetList = match[2].trim();
 
 			// 分隔多个目标角色（优先解析 [[文件#标题|显示名]] 双链语法）
@@ -680,17 +736,35 @@ export class RelationGraphManager {
 
 				// 只添加指向已知角色节点的边
 				if (resolvedTarget && validNodeIds.has(resolvedTarget) && resolvedTarget !== sourceName) {
-					edges.push({
-						source: sourceName,
-						target: resolvedTarget,
+					parsedRelations.push({
 						label: relationLabel,
-						type: 'explicit',
+						target: resolvedTarget,
+						...(scope ? { scope } : {}),
+						...(removed ? { removed: true } : {}),
+						...(removedAt ? { removedAt } : {}),
 					});
 				}
 			}
 		}
 
-		return edges;
+		if (parsedRelations.length === 0) {
+			return [];
+		}
+
+		const effective = resolveEffectiveLoreState({
+			baseBody: '',
+			relations: parsedRelations,
+			evolutions: [],
+			mode: 'latest',
+			ctx: progressCtx
+		});
+
+		return effective.effectiveRelations.map(rel => ({
+			source: sourceName,
+			target: rel.target,
+			label: rel.label,
+			type: 'explicit' as const,
+		}));
 	}
 
 	/**

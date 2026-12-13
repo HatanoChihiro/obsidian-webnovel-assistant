@@ -9,6 +9,7 @@
 }
 
 .wn-volume-header-icon svg {
-	width: 14px;
-	height: 14px;
+	display: block;
+	width: 12px;
+	height: 12px;
 }

@@ -375,6 +375,9 @@ vi.mock('obsidian', () => ({
 			this.items.push(record);
 			return this;
 		}
+		addSeparator() {
+			return this;
+		}
 	},
 	Setting: class {
 		settingEl: MockElement | null = null;
@@ -931,8 +934,11 @@ describe('TimelineBoardRenderer', () => {
 		const card = container.querySelector('.wn-timeline-pending-card')!;
 		expect(card.querySelector('.wn-timeline-item-desc')).not.toBeNull();
 		expect(card.querySelector('.wn-timeline-pending-place-btn')).toBeNull();
-		expect(card.querySelector('.wn-timeline-item-delete-btn')?.getAttribute('aria-label')).toBe('common.delete');
-		expect(card.querySelector('.wn-timeline-item-delete-btn')?.getAttribute('data-icon')).toBe('trash');
+		expect(card.querySelector('.wn-timeline-item-delete-btn')).toBeNull();
+		expect(card.querySelector('.wn-timeline-item-type-btn')).toBeNull();
+		expect(card.querySelector('.wn-timeline-item-lore-btn')).toBeNull();
+		expect(card.querySelector('.wn-timeline-item-more-btn')?.getAttribute('aria-label')).toBe('timeline.event-actions');
+		expect(card.querySelector('.wn-timeline-item-more-btn')?.getAttribute('data-icon')).toBe('more-horizontal');
 		const star = card.querySelector('.wn-card-importance-btn')!;
 		star.click();
 		await vi.waitFor(() => expect(updatePendingSpy).toHaveBeenCalledWith(
@@ -1195,12 +1201,11 @@ describe('TimelineBoardRenderer', () => {
 		expect(descEl.hasClass('wn-card-is-important')).toBe(true);
 		expect(actionRail.parentElement).toBe(descShell);
 		expect(descEl.querySelector('.wn-timeline-item-actions')).toBeNull();
-		expect(actionRail.children).toHaveLength(3);
+		expect(actionRail.children).toHaveLength(2);
 		expect(actionRail.children[0].hasClass('wn-card-importance-btn')).toBe(true);
 		expect(actionRail.children[0].hasClass('is-important')).toBe(true);
-		expect(actionRail.children[1].hasClass('wn-timeline-item-delete-btn')).toBe(true);
-		expect(actionRail.children[2].hasClass('wn-timeline-item-type-btn')).toBe(true);
-		expect(descShell.querySelector('.wn-timeline-item-type-row')?.querySelector('.wn-timeline-item-lore-btn')).not.toBeNull();
+		expect(actionRail.children[1].hasClass('wn-timeline-item-more-btn')).toBe(true);
+		expect(descShell.querySelector('.wn-timeline-item-type-row')).toBeNull();
 	});
 
 	it('should construct chapter reference index exactly once for multiple references during render', async () => {
@@ -1371,11 +1376,13 @@ describe('TimelineBoardRenderer', () => {
 			await TimelineBoardRenderer.render(options);
 
 			// First displayed node is entry1 ("第二年", original index 1)
-			const deleteBtns = container.querySelectorAll('.wn-timeline-item-delete-btn');
-			expect(deleteBtns).toHaveLength(2);
+			const moreBtns = container.querySelectorAll('.wn-timeline-item-more-btn');
+			expect(moreBtns).toHaveLength(2);
 
-			// Click delete on first displayed node (original index 1)
-			deleteBtns[0].onclick?.({ stopPropagation: vi.fn() });
+			// Click more menu -> delete on first displayed node (original index 1)
+			moreBtns[0].onclick?.({ stopPropagation: vi.fn() });
+			const latestMenu = menuInstances[menuInstances.length - 1];
+			latestMenu?.items.find(i => i.title === 'common.delete')?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 			const confirmBtn = lastOpenedModal?.contentEl.querySelector('.mod-warning') as unknown as MockElement;
 			expect(confirmBtn).not.toBeNull();
@@ -2422,6 +2429,7 @@ describe('TimelineBoardRenderer', () => {
 			);
 			expect(clickMenu.items.map(i => ({ title: i.title, icon: i.icon, warning: i.warning }))).toEqual([
 				{ title: 'timeline.edit-node', icon: 'pencil', warning: false },
+				{ title: 'timeline.add-event-card', icon: 'plus', warning: false },
 				{ title: 'timeline.delete-node', icon: 'trash', warning: true }
 			]);
 
@@ -2941,7 +2949,7 @@ describe('TimelineBoardRenderer', () => {
 
 			// 0-event pending node
 			actionsBtns[0].click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.time-pending');
 			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.confirm-delete-node-desc:{"count":0}');
@@ -2955,7 +2963,7 @@ describe('TimelineBoardRenderer', () => {
 			// Legacy single-event node
 			lastOpenedModal = null;
 			actionsBtns[1].click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 			expect(lastOpenedModal!.contentEl.textContent).toContain('永和八年');
 			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.confirm-delete-node-desc:{"count":1}');
@@ -3009,7 +3017,7 @@ describe('TimelineBoardRenderer', () => {
 			// First rendered node is entry1 (original index 1) due to isDescending: true
 			const actionsBtns = container.querySelectorAll('.wn-timeline-node-actions-btn');
 			actionsBtns[0].click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 			expect(lastOpenedModal!.contentEl.textContent).toContain('永和十年');
 			expect(lastOpenedModal!.contentEl.textContent).toContain('timeline.confirm-delete-node-desc:{"count":2}');
@@ -3077,7 +3085,7 @@ describe('TimelineBoardRenderer', () => {
 
 			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
 			actionsBtn.click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 
 			await new Promise(resolve => setTimeout(resolve, 0));
 			expect(lastOpenedModal).toBeNull();
@@ -3114,7 +3122,7 @@ describe('TimelineBoardRenderer', () => {
 				new Error('Simulated disk failure')
 			);
 			actionsBtn.click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
 			(lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement).click();
 
@@ -3127,7 +3135,7 @@ describe('TimelineBoardRenderer', () => {
 			// Late inline save started while confirm modal is open: awaited on confirm, and failed late save aborts delete
 			lastOpenedModal = null;
 			actionsBtn.click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
 
 			descEl.click();
@@ -3177,7 +3185,7 @@ describe('TimelineBoardRenderer', () => {
 
 			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
 			actionsBtn.click();
-			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+			menuInstances[menuInstances.length - 1]?.items[2]?.callback?.();
 			expect(lastOpenedModal).not.toBeNull();
 
 			(lastOpenedModal!.contentEl.querySelector('.mod-warning') as unknown as MockElement).click();
@@ -3717,6 +3725,273 @@ describe('TimelineBoardRenderer', () => {
 			);
 			expect(onSaveStateChangeSpy).toHaveBeenLastCalledWith(false);
 			expect(reloadBoardSpy).not.toHaveBeenCalled();
+		});
+
+		it('adds a blank or described event card under the selected node from the node actions menu', async () => {
+			const updateEntrySpy = vi.fn().mockResolvedValue('updated');
+			const reloadBoardSpy = vi.fn();
+			const onSaveStateChangeSpy = vi.fn();
+			const timelineFile = createMockFile('时间线.md', 'FictionalBook/时间线.md');
+			const entries: TimelineEntry[] = [
+				{
+					time: '第1天',
+					description: '初始事件',
+					chapter: '',
+					rawBlock: '',
+					items: [{ description: '初始事件', chapter: '', type: '主线' }]
+				}
+			];
+
+			await TimelineBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: {
+					...mockPlugin,
+					timelineManager: {
+						...mockPlugin.timelineManager,
+						getTimelineFile: vi.fn().mockReturnValue(timelineFile),
+						updateEntry: updateEntrySpy
+					}
+				} as unknown as TimelineBoardPlugin,
+				container: container as unknown as HTMLElement,
+				files: [],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: entries,
+				loadedPendingEvents: [],
+				loadedTimelineFile: timelineFile,
+				loadedTimelineFilePath: timelineFile.path,
+				onSaveStateChange: onSaveStateChangeSpy,
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			} as TimelineBoardOptions);
+
+			lastOpenedModal = null;
+			const actionsBtn = container.querySelector('.wn-timeline-node-actions-btn') as unknown as MockElement;
+			actionsBtn.click();
+			menuInstances[menuInstances.length - 1]?.items[1]?.callback?.();
+
+			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
+			const modalEl = lastOpenedModal!.contentEl;
+			const descInput = modalEl.querySelector('.wn-timeline-event-meta-desc-input') as unknown as MockElement;
+			expect(descInput).not.toBeNull();
+
+			// Leave description empty (blank card) and confirm directly
+			const confirmBtn = modalEl.querySelector('.wn-timeline-type-picker-confirm-btn') as unknown as MockElement;
+			expect(confirmBtn).not.toBeNull();
+			confirmBtn.click();
+
+			await vi.waitFor(() => expect(updateEntrySpy).toHaveBeenCalledTimes(1));
+			const [, updatedEntry] = updateEntrySpy.mock.calls[0] as [number, TimelineEntry];
+			expect(updatedEntry.items).toHaveLength(2);
+			expect(updatedEntry.items?.[1]).toEqual(expect.objectContaining({
+				description: '',
+				chapter: ''
+			}));
+			expect(reloadBoardSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it('adds is-no-chapters class only to timeline item rows without linked chapters', async () => {
+			const linkedChapter = createMockFile('第1章.md', 'FictionalBook/第1章.md');
+			const entries: TimelineEntry[] = [
+				{
+					time: '第1天',
+					description: '',
+					chapter: '',
+					rawBlock: '',
+					items: [
+						{ description: '有章节事件', chapter: '第1章' },
+						{ description: '无章节事件', chapter: '' }
+					]
+				}
+			];
+
+			await TimelineBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: mockPlugin,
+				container: container as unknown as HTMLElement,
+				files: [linkedChapter],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: entries,
+				loadedPendingEvents: [],
+				onSaveStateChange: vi.fn(),
+				reloadBoard: vi.fn(),
+				getChapterEvents: vi.fn().mockReturnValue([])
+			} as TimelineBoardOptions);
+
+			const rows = container.querySelectorAll('.wn-timeline-item-row');
+			expect(rows).toHaveLength(2);
+			expect(rows[0].hasClass('is-no-chapters')).toBe(false);
+			expect(rows[1].hasClass('is-no-chapters')).toBe(true);
+		});
+
+		it('opens TimelineChapterPickerModal from scheduled and pending card more menus and persists selected chapters', async () => {
+			const chap1 = createMockFile('第1章.md', 'FictionalBook/第1章.md');
+			const chap2 = createMockFile('第2章.md', 'FictionalBook/第2章.md');
+			const updateEntrySpy = vi.fn().mockResolvedValue('');
+			const updatePendingSpy = vi.fn().mockResolvedValue('');
+			const reloadBoardSpy = vi.fn();
+
+			const entries: TimelineEntry[] = [
+				{
+					time: '第1天',
+					description: '',
+					chapter: '',
+					rawBlock: '',
+					items: [
+						{ description: '事件A', chapter: '第1章' }
+					]
+				}
+			];
+
+			await TimelineBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: {
+					...mockPlugin,
+					getTrackedMarkdownFiles: vi.fn(() => [chap1, chap2]),
+					getVaultMarkdownFiles: vi.fn(() => [chap1, chap2]),
+					timelineManager: {
+						...mockPlugin.timelineManager,
+						updateEntry: updateEntrySpy,
+						updatePendingEvent: updatePendingSpy
+					}
+				},
+				container: container as unknown as HTMLElement,
+				files: [chap1, chap2],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: entries,
+				loadedPendingEvents: [{ id: 'pe_link', description: '待排事件', chapter: '' }],
+				onSaveStateChange: vi.fn(),
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			} as TimelineBoardOptions);
+
+			// 1. Scheduled event card -> "..." -> link chapters
+			const scheduledMoreBtn = container.querySelector('.wn-timeline-item-row')?.querySelector('.wn-timeline-item-more-btn') as unknown as MockElement;
+			scheduledMoreBtn.onclick?.({ stopPropagation: vi.fn() });
+			const scheduledMenu = menuInstances[menuInstances.length - 1];
+			scheduledMenu?.items.find(i => i.title === 'timeline.link-chapters')?.callback?.();
+
+			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
+			const scheduledModalEl = lastOpenedModal!.contentEl;
+			const scheduledOpts = scheduledModalEl.querySelectorAll('.wn-timeline-lore-picker-option');
+			expect(scheduledOpts).toHaveLength(2);
+			expect(scheduledOpts[0].hasClass('is-selected')).toBe(true);
+			expect(scheduledOpts[1].hasClass('is-selected')).toBe(false);
+			scheduledOpts[1].onclick?.();
+			(scheduledModalEl.querySelector('.wn-timeline-lore-picker-confirm-btn') as unknown as MockElement).onclick?.();
+
+			await vi.waitFor(() => expect(updateEntrySpy).toHaveBeenCalledTimes(1));
+			expect(updateEntrySpy).toHaveBeenCalledWith(
+				0,
+				expect.objectContaining({
+					chapter: '第1章, 第2章',
+					items: [expect.objectContaining({ chapter: '第1章, 第2章' })]
+				}),
+				'FictionalBook',
+				expect.anything()
+			);
+
+			// 2. Pending event card -> "..." -> link chapters
+			lastOpenedModal = null;
+			const pendingMoreBtn = container.querySelector('.wn-timeline-pending-card')?.querySelector('.wn-timeline-item-more-btn') as unknown as MockElement;
+			pendingMoreBtn.onclick?.({ stopPropagation: vi.fn() });
+			const pendingMenu = menuInstances[menuInstances.length - 1];
+			pendingMenu?.items.find(i => i.title === 'timeline.link-chapters')?.callback?.();
+
+			await vi.waitFor(() => expect(lastOpenedModal).not.toBeNull());
+			const pendingModalEl = lastOpenedModal!.contentEl;
+			const pendingOpts = pendingModalEl.querySelectorAll('.wn-timeline-lore-picker-option');
+			pendingOpts[1].onclick?.();
+			(pendingModalEl.querySelector('.wn-timeline-lore-picker-confirm-btn') as unknown as MockElement).onclick?.();
+
+			await vi.waitFor(() => expect(updatePendingSpy).toHaveBeenCalledTimes(1));
+			expect(updatePendingSpy).toHaveBeenCalledWith(
+				'pe_link',
+				{ chapter: '第2章' },
+				'FictionalBook',
+				expect.objectContaining({ id: 'pe_link' })
+			);
+			expect(reloadBoardSpy).toHaveBeenCalledTimes(2);
+		});
+
+		it('appends chapter association when dragging with Ctrl/Cmd modifier onto an event row', async () => {
+			const chap1 = createMockFile('第1章.md', 'FictionalBook/第1章.md');
+			const syncSpy = vi.fn().mockResolvedValue('');
+			(mockApp.vault.getAbstractFileByPath as ReturnType<typeof vi.fn>).mockImplementation((p: string) =>
+				p === chap1.path ? chap1 : null
+			);
+
+			const entries: TimelineEntry[] = [
+				{
+					time: '第1天',
+					description: '',
+					chapter: '',
+					rawBlock: '',
+					items: [{ description: '事件1', chapter: '' }]
+				}
+			];
+
+			await TimelineBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: {
+					...mockPlugin,
+					timelineManager: {
+						...mockPlugin.timelineManager,
+						syncChapterToEventItem: syncSpy
+					}
+				},
+				container: container as unknown as HTMLElement,
+				files: [chap1],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: entries,
+				loadedPendingEvents: [],
+				onSaveStateChange: vi.fn(),
+				reloadBoard: vi.fn(),
+				getChapterEvents: vi.fn().mockReturnValue([])
+			} as TimelineBoardOptions);
+
+			const row = container.querySelector('.wn-timeline-item-row')!;
+			const dataTransfer = {
+				types: ['application/wn-chapter-path'],
+				dropEffect: 'none',
+				getData: (type: string) => (type === 'application/wn-chapter-path' ? chap1.path : '')
+			};
+
+			row.dispatchEvent('dragover', {
+				ctrlKey: true,
+				metaKey: false,
+				preventDefault: vi.fn(),
+				dataTransfer
+			});
+			expect(dataTransfer.dropEffect).toBe('copy');
+			expect(row.hasClass('drag-over-chapter')).toBe(true);
+			expect(row.hasClass('drag-over-chapter-append')).toBe(true);
+			expect(row.getAttribute('data-append-hint')).toBe('timeline.drop-append-chapter-hint');
+
+			row.dispatchEvent('drop', {
+				ctrlKey: true,
+				metaKey: false,
+				preventDefault: vi.fn(),
+				stopPropagation: vi.fn(),
+				dataTransfer
+			});
+
+			await vi.waitFor(() => expect(syncSpy).toHaveBeenCalledTimes(1));
+			expect(syncSpy).toHaveBeenCalledWith(
+				chap1,
+				[expect.objectContaining({ entryIndex: 0, itemIndex: 0 })],
+				'FictionalBook',
+				{ append: true }
+			);
+			expect(row.hasClass('drag-over-chapter-append')).toBe(false);
+			expect(row.getAttribute('data-append-hint')).toBeNull();
 		});
 	});
 });

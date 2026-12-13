@@ -68,16 +68,28 @@ export const TIMELINE_LORE_THEME_COLORS = [
 	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 337.5))'
 ] as const;
 
+const TIMELINE_EVO_FALLBACK_VARS = {
+	state: 'var(--color-green)',
+	relation: 'var(--color-purple)'
+} as const;
+
+const TIMELINE_EVO_THEME_COLORS = {
+	state: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 150))',
+	relation: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 290))'
+} as const;
+
 let cachedRelativeOklchSupport: boolean | null = null;
 let cachedAccentKey: string | null = null;
 let cachedFallbackTypePalette: readonly string[] | null = null;
 let cachedFallbackLorePalette: readonly string[] | null = null;
+let cachedFallbackEvoPalette: { state: string; relation: string } | null = null;
 
 export function resetTimelineColorCache(): void {
 	cachedRelativeOklchSupport = null;
 	cachedAccentKey = null;
 	cachedFallbackTypePalette = null;
 	cachedFallbackLorePalette = null;
+	cachedFallbackEvoPalette = null;
 }
 
 export function supportsRelativeOklchColor(): boolean {
@@ -236,6 +248,7 @@ function resolveComputedAccentRgb(
 function ensureFallbackPalettes(): {
 	typePalette: readonly string[];
 	lorePalette: readonly string[];
+	evoPalette: { state: string; relation: string };
 } {
 	const win = typeof activeWindow !== 'undefined' ? activeWindow : undefined;
 	const doc = typeof activeDocument !== 'undefined' ? activeDocument : win?.document;
@@ -250,10 +263,11 @@ function ensureFallbackPalettes(): {
 	const themeMode = doc?.body?.classList?.contains('theme-dark') ? 'dark' : 'light';
 	const key = `${themeMode}|${rawAccent}|${accentH}|${accentS}|${accentL}`;
 
-	if (cachedAccentKey === key && cachedFallbackTypePalette && cachedFallbackLorePalette) {
+	if (cachedAccentKey === key && cachedFallbackTypePalette && cachedFallbackLorePalette && cachedFallbackEvoPalette) {
 		return {
 			typePalette: cachedFallbackTypePalette,
-			lorePalette: cachedFallbackLorePalette
+			lorePalette: cachedFallbackLorePalette,
+			evoPalette: cachedFallbackEvoPalette
 		};
 	}
 
@@ -261,13 +275,16 @@ function ensureFallbackPalettes(): {
 	if (!accentRgb) {
 		return {
 			typePalette: TIMELINE_TYPE_FALLBACK_VARS,
-			lorePalette: TIMELINE_LORE_FALLBACK_VARS
+			lorePalette: TIMELINE_LORE_FALLBACK_VARS,
+			evoPalette: TIMELINE_EVO_FALLBACK_VARS
 		};
 	}
 
 	const [L, C, H] = srgbToOklch(accentRgb[0], accentRgb[1], accentRgb[2]);
 	const typeC = Math.max(0.09, Math.min(0.16, C));
 	const loreC = Math.max(0.08, Math.min(0.14, C));
+	const evoL = Math.max(0.45, Math.min(0.72, L));
+	const evoC = Math.max(0.14, C);
 
 	cachedAccentKey = key;
 	cachedFallbackTypePalette = TIMELINE_TYPE_HUE_OFFSETS.map((delta, idx) =>
@@ -276,11 +293,22 @@ function ensureFallbackPalettes(): {
 	cachedFallbackLorePalette = TIMELINE_LORE_HUE_OFFSETS.map((delta) =>
 		oklchToSrgbCss(L, loreC, (H + delta) % 360)
 	);
+	cachedFallbackEvoPalette = {
+		state: oklchToSrgbCss(evoL, evoC, (H + 150) % 360),
+		relation: oklchToSrgbCss(evoL, evoC, (H + 290) % 360)
+	};
 
 	return {
 		typePalette: cachedFallbackTypePalette,
-		lorePalette: cachedFallbackLorePalette
+		lorePalette: cachedFallbackLorePalette,
+		evoPalette: cachedFallbackEvoPalette
 	};
+}
+
+export function getTimelineEvolutionColor(kind: 'state' | 'relation'): string {
+	return supportsRelativeOklchColor()
+		? TIMELINE_EVO_THEME_COLORS[kind]
+		: ensureFallbackPalettes().evoPalette[kind];
 }
 
 export function getTimelineTypeThemeColors(): readonly string[] {

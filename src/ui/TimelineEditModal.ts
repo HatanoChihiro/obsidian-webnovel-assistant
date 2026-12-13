@@ -21,7 +21,7 @@ export class TimelineEditModal extends Modal {
 
 	constructor(private options: TimelineEditModalOptions) {
 		super(options.app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 	}
 
 	onOpen() {
@@ -51,6 +51,7 @@ export class TimelineEditModal extends Modal {
 			endNodeOptions: this.options.endNodeOptions,
 			submitText: t('common.save'),
 			title: this.options.title || t('timeline.edit-node'),
+			layout: 'modal',
 			onCancel: () => {
 				if (this.isSaving) return;
 				this.close();

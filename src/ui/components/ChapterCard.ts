@@ -191,7 +191,7 @@ export class ChapterCard {
 		// 2. 设定关联 Badge
 		const loreArray: unknown = frontmatter?.lore;
 		const bookPath = currentBookPath === '/' ? '' : currentBookPath;
-		renderLoreBadges(badgesContainer, loreArray, bookPath, plugin, true, maxLoreLines);
+		renderLoreBadges(badgesContainer, loreArray, bookPath, plugin, true, maxLoreLines, { chapterFile: file });
 
 		// 3. 设定 Badge 已自动进入 badge.ts 中的单帧 Batch 批处理队列，无需在每个卡片单独派发 RAF
 

@@ -450,6 +450,12 @@ export class SettingsManager {
 			migrated.immersive.workManuscriptPositions = sanitizeWorkManuscriptPositions(migrated.immersive.workManuscriptPositions);
 			migrated.immersive.mobileAuxPanel = sanitizeMobileAuxPanelState(migrated.immersive.mobileAuxPanel);
 			migrated.immersive.mobileDashboardItems = sanitizeMobileDashboardItems(migrated.immersive.mobileDashboardItems);
+			const hasPersistedFloatingItems = Boolean(
+				oldData && typeof oldData === 'object' && 'mobileFloatingStatsItems' in (oldData as Record<string, unknown>)
+			);
+			migrated.mobileFloatingStatsItems = sanitizeMobileDashboardItems(
+				hasPersistedFloatingItems ? migrated.mobileFloatingStatsItems : migrated.immersive.mobileDashboardItems
+			);
 			if (typeof migrated.immersive.mobileCutoutAvoidance !== 'boolean') {
 				migrated.immersive.mobileCutoutAvoidance = false;
 			}

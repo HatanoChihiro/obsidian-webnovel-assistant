@@ -135,12 +135,12 @@
 body .wn-reference-popover .wn-reference-item-actions button.wn-reference-action-link.mod-cta,
 button.wn-reference-action-link.mod-cta {
 	font-family: var(--font-interface);
-	font-size: calc(var(--font-ui-smaller) * 0.9);
+	font-size: var(--wn-font-badge);
 	font-weight: 600;
-	line-height: var(--line-height-normal);
+	line-height: 1.3;
 	height: auto;
 	min-height: 0;
-	padding: 0.5px 8px 1.5px;
+	padding: 2px 8px;
 	border-radius: var(--radius-s);
 	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
 	color: var(--text-normal);

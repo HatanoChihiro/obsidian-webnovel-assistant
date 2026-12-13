@@ -130,6 +130,7 @@ body.is-phone .wn-foreshadowing-card-meta {
 body.is-phone .wn-foreshadowing-card-line1 .wn-card-description-title {
 	min-width: 0;
 	font-size: var(--wn-phone-font-body);
+	line-height: 1.45;
 	white-space: normal;
 	overflow: visible;
 	overflow-wrap: anywhere;
@@ -145,6 +146,11 @@ body.is-phone .wn-foreshadowing-card-line1 .wn-card-tags-wrapper {
 body.is-phone .wn-foreshadowing-card-line1 .wn-card-importance-btn {
 	top: 0;
 	transform: none;
+	width: 22px;
+	min-width: 22px;
+	height: 20px;
+	min-height: 20px;
+	padding: 1px;
 }
 
 

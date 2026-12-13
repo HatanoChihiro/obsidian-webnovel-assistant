@@ -23,34 +23,16 @@ import { ItemView, TFile, type App } from 'obsidian';
 declare class ResizeObserver { constructor(callback: (...args: unknown[]) => void); observe(target: Element): void; disconnect(): void; }
 import type { WorkspaceLeaf } from 'obsidian';
 import type { CharacterManager } from '../services/CharacterManager';
-import { reconcileGraphData, type RelationGraphManager, type GraphNode, type GraphData, type GraphEdge } from '../services/RelationGraphManager';
+import { reconcileGraphData, type RelationGraphManager, type GraphData } from '../services/RelationGraphManager';
 import { ForceLayoutEngine, type LayoutNode, type LayoutEdge } from '../services/ForceLayoutEngine';
 import { GraphRenderer, type GraphRenderState, type ThemeColors } from './components/GraphRenderer';
 import { cleanLoreHeading } from '../services/CharacterManager';
 import { GraphInteractionController } from './components/GraphInteractionController';
-import { GraphHoverAdapter } from './components/GraphHoverAdapter';
+import { GraphHoverAdapter, type GraphHoverPluginContext } from './components/GraphHoverAdapter';
 import type { AccurateCountSettings } from '../types/settings';
 import { t } from '../i18n';
 import { smartLocateAndHighlight } from '../utils/leaf';
 
-
-export interface EdgeRenderTask {
-	edge: GraphEdge;
-	src: GraphNode;
-	tgt: GraphNode;
-	drawMode: string;
-	offset: number;
-	isHighlighted: boolean;
-	isDimmed: boolean;
-	isMention: boolean;
-	showLabel: boolean;
-	labelX: number;
-	labelY: number;
-	bgWidth: number;
-	bgHeight: number;
-	priority: number;
-	isOverlapped: boolean;
-}
 
 // ==========================================
 // 常量
@@ -101,9 +83,9 @@ export type RelationGraphManagerCapability = Pick<
 	'buildGraphData'
 >;
 
-export interface RelationGraphViewPlugin {
+export interface RelationGraphViewPlugin extends GraphHoverPluginContext {
 	app?: App;
-	settings?: Partial<Pick<AccurateCountSettings, 'enableLorePopover' | 'enableMobileLorePopover' | 'lorePopoverCollapse'>>;
+	settings?: Partial<AccurateCountSettings>;
 	characterManager: RelationGraphCharacterManager;
 	relationGraphManager: RelationGraphManagerCapability;
 }
@@ -253,6 +235,7 @@ export class RelationGraphView extends ItemView {
 			anchorParent: this.container,
 			state: this.renderState,
 			characterManager: this.plugin.characterManager,
+			pluginContext: this.plugin,
 			getSettings: () => ({
 				enableLorePopover: this.plugin.settings?.enableLorePopover,
 				enableMobileLorePopover: this.plugin.settings?.enableMobileLorePopover ?? false,
@@ -740,7 +723,7 @@ export class RelationGraphView extends ItemView {
 			}
 
 			// 仅当悬停节点活跃时保留降频流光脉动；物理收敛后仅有选中节点时只渲染一次静态高亮帧即停止循环
-			const hasHoverPulse = Boolean(this.renderState.hoveredNode);
+			const hasHoverPulse = Boolean(this.renderState.hoveredNode || this.renderState.selectedNode);
 			const now = performance.now();
 			const shouldRenderHoverPulse = hasHoverPulse && (now - lastPulseRenderTime >= HOVER_PULSE_FRAME_INTERVAL_MS);
 			if (physicsRunning || this.needsRender || shouldRenderHoverPulse) {

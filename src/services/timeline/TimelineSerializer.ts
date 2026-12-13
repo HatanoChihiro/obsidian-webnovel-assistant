@@ -23,7 +23,8 @@ export function formatBulletItemLines(
 	item: Pick<TimelineItem, 'description' | 'chapter' | 'origin' | 'important' | 'lores' | 'endNode' | 'type'>,
 	pendingId?: string,
 	resolvedLores?: readonly string[],
-	resolvedType?: string
+	resolvedType?: string,
+	allowBlankItem = false
 ): string[] {
 	const result: string[] = [];
 	const descriptions = item.description ? item.description.split('\n').filter(line => line.trim()) : [];
@@ -61,6 +62,8 @@ export function formatBulletItemLines(
 		if (item.origin) parts.push(`<!-- origin: ${item.origin.replace(/\n/g, ' ')} -->`);
 		if (idComment) parts.push(idComment);
 		if (parts.length > 0) result.push(`- ${parts.join(' ')}`);
+	} else if (allowBlankItem) {
+		result.push('- <!-- wn-blank -->');
 	}
 	return result;
 }
@@ -107,7 +110,8 @@ export function formatTimelineEntry(
 					it,
 					undefined,
 					getTimelineItemLores(it, entry),
-					getTimelineItemType(it, entry)
+					getTimelineItemType(it, entry),
+					true
 				)
 			);
 		}

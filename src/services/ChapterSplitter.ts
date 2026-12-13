@@ -25,6 +25,26 @@ export interface FilenameValidation {
 
 import { findBookRoot, type CurrentBookContextPlugin } from '../utils/path';
 
+export interface ChapterCascadeRenameOp {
+	file: TFile;
+	oldBasename: string;
+	newBasename: string;
+	oldPath: string;
+	newPath: string;
+}
+
+export interface ChapterCascadePlan {
+	canCascade: boolean;
+	targetBaseName: string;
+	targetPath: string;
+	operations: ChapterCascadeRenameOp[];
+	collisionPath?: string;
+}
+
+export type ChapterSplitCollisionResult =
+	| { action: 'rename'; basename: string }
+	| { action: 'cascade' };
+
 export interface ChapterSplitOptions {
 	app: App;
 	view: MarkdownView;
@@ -33,12 +53,21 @@ export interface ChapterSplitOptions {
 	onRequestName?: (
 		suggestedName: string,
 		folder: TFolder | null,
-		reason: 'unrecognized' | 'collision'
-	) => Promise<string | null>;
+		reason: 'unrecognized' | 'collision',
+		cascadePlan?: ChapterCascadePlan | null
+	) => Promise<string | ChapterSplitCollisionResult | null>;
 	onRefreshExplorer?: () => void;
 	writingJourneyService?: {
 		markHandledCreate(path: string): void;
+		markHandledRename?(oldPath: string, newPath: string): void;
 		recordChapterCreated(bookPath: string, path: string, title: string, source?: string): Promise<void>;
+		recordChapterRenamed?(
+			bookPath: string,
+			oldPath: string,
+			newPath: string,
+			oldTitle: string,
+			newTitle: string
+		): Promise<void>;
 	};
 	plugin?: CurrentBookContextPlugin & {
 		cacheManager: { isEligibleForChapterList(file: TFile): boolean };
@@ -264,6 +293,199 @@ export function validateChapterBasename(input: string, app: App, folder: TFolder
 }
 
 /**
+ * Builds a consecutive cascade renumbering plan for inserting a split chapter as the next chapter.
+ * Stops at the first gap in chapter numbering (Scheme A).
+ */
+export function buildCascadeRenamePlan(
+	initialFile: TFile,
+	targetBaseName: string,
+	folder: TFolder | null,
+	app: App
+): ChapterCascadePlan | null {
+	if (!folder || !targetBaseName) return null;
+
+	const currentExt = ChapterSorter.extractChapterNumber(initialFile.name);
+	if (!currentExt || currentExt.number < 0 || currentExt.isDecimal) {
+		return null;
+	}
+
+	const nextNum = currentExt.number + 1;
+	const folderPath = !folder.isRoot() ? folder.path : '';
+	const targetPath = folderPath ? `${folderPath}/${targetBaseName}.md` : `${targetBaseName}.md`;
+
+	const byNumber = new Map<number, TFile[]>();
+	for (const child of folder.children) {
+		if (!(child instanceof TFile) || child.extension !== 'md' || child === initialFile || child.path === initialFile.path) {
+			continue;
+		}
+		const ext = ChapterSorter.extractChapterNumber(child.name);
+		if (!ext || ext.number < nextNum || ext.isDecimal || ext.ruleIndex !== currentExt.ruleIndex) {
+			continue;
+		}
+		const bucket = byNumber.get(ext.number);
+		if (bucket) {
+			bucket.push(child);
+		} else {
+			byNumber.set(ext.number, [child]);
+		}
+	}
+
+	if (!byNumber.has(nextNum)) {
+		return null;
+	}
+
+	const operations: ChapterCascadeRenameOp[] = [];
+	let num = nextNum;
+	while (byNumber.has(num)) {
+		const filesAtNum = byNumber.get(num)!;
+		for (const file of filesAtNum) {
+			const newBasename = ChapterSorter.replaceChapterNumber(file.basename, num + 1);
+			if (!newBasename) {
+				return {
+					canCascade: false,
+					targetBaseName,
+					targetPath,
+					operations: []
+				};
+			}
+			const newPath = folderPath ? `${folderPath}/${newBasename}.md` : `${newBasename}.md`;
+			operations.push({
+				file,
+				oldBasename: file.basename,
+				newBasename,
+				oldPath: file.path,
+				newPath
+			});
+		}
+		num++;
+	}
+
+	const sourcePaths = new Set(operations.map((op) => op.oldPath));
+	const seenNewPaths = new Set<string>([targetPath]);
+
+	const existingAtTarget = app.vault.getAbstractFileByPath(targetPath);
+	if (existingAtTarget !== null && !sourcePaths.has(targetPath)) {
+		return {
+			canCascade: false,
+			targetBaseName,
+			targetPath,
+			operations,
+			collisionPath: targetPath
+		};
+	}
+
+	for (const op of operations) {
+		if (seenNewPaths.has(op.newPath)) {
+			return {
+				canCascade: false,
+				targetBaseName,
+				targetPath,
+				operations,
+				collisionPath: op.newPath
+			};
+		}
+		seenNewPaths.add(op.newPath);
+
+		const existing = app.vault.getAbstractFileByPath(op.newPath);
+		if (existing !== null && !sourcePaths.has(op.newPath)) {
+			return {
+				canCascade: false,
+				targetBaseName,
+				targetPath,
+				operations,
+				collisionPath: op.newPath
+			};
+		}
+	}
+
+	return {
+		canCascade: operations.length > 0,
+		targetBaseName,
+		targetPath,
+		operations
+	};
+}
+
+async function executeTwoPhaseRenames(
+	app: App,
+	operations: readonly ChapterCascadeRenameOp[],
+	writingJourneyService?: ChapterSplitOptions['writingJourneyService']
+): Promise<void> {
+	const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+	const tempOps = operations.map((op, index) => {
+		const parentPath = op.file.parent && !op.file.parent.isRoot() ? op.file.parent.path : '';
+		const tempName = `__wn_split_tmp_${batchId}_${index}_${op.file.name}`;
+		const tempPath = parentPath ? `${parentPath}/${tempName}` : tempName;
+		return { ...op, tempPath };
+	});
+
+	const completedStep1: Array<{ file: TFile; originalPath: string }> = [];
+	try {
+		for (const op of tempOps) {
+			writingJourneyService?.markHandledRename?.(op.oldPath, op.tempPath);
+			await app.fileManager.renameFile(op.file, op.tempPath);
+			completedStep1.push({ file: op.file, originalPath: op.oldPath });
+		}
+	} catch (step1Err) {
+		for (const { file, originalPath } of completedStep1.reverse()) {
+			try {
+				writingJourneyService?.markHandledRename?.(file.path, originalPath);
+				await app.fileManager.renameFile(file, originalPath);
+			} catch {
+				// rollback best effort
+			}
+		}
+		throw step1Err;
+	}
+
+	const completedStep2: Array<{ file: TFile; tempPath: string }> = [];
+	try {
+		for (const op of tempOps) {
+			writingJourneyService?.markHandledRename?.(op.tempPath, op.newPath);
+			await app.fileManager.renameFile(op.file, op.newPath);
+			completedStep2.push({ file: op.file, tempPath: op.tempPath });
+		}
+	} catch (step2Err) {
+		for (const { file, tempPath } of completedStep2.reverse()) {
+			try {
+				writingJourneyService?.markHandledRename?.(file.path, tempPath);
+				await app.fileManager.renameFile(file, tempPath);
+			} catch {
+				// rollback best effort
+			}
+		}
+		for (const { file, originalPath } of completedStep1.reverse()) {
+			try {
+				writingJourneyService?.markHandledRename?.(file.path, originalPath);
+				await app.fileManager.renameFile(file, originalPath);
+			} catch {
+				// rollback best effort
+			}
+		}
+		throw step2Err;
+	}
+}
+
+async function rollbackAppliedCascadeRenames(
+	app: App,
+	operations: readonly ChapterCascadeRenameOp[],
+	writingJourneyService?: ChapterSplitOptions['writingJourneyService']
+): Promise<void> {
+	const reverseOps: ChapterCascadeRenameOp[] = [...operations].reverse().map((op) => ({
+		file: op.file,
+		oldBasename: op.newBasename,
+		newBasename: op.oldBasename,
+		oldPath: op.newPath,
+		newPath: op.oldPath
+	}));
+	try {
+		await executeTwoPhaseRenames(app, reverseOps, writingJourneyService);
+	} catch (rollbackErr) {
+		Logger.error('[ChapterSplitter] Failed to rollback cascade renames after create failure:', rollbackErr);
+	}
+}
+
+/**
  * Core business workflow for splitting a chapter at cursor.
  */
 export async function splitChapterAtCursor(options: ChapterSplitOptions): Promise<boolean> {
@@ -326,11 +548,15 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			? (suggestedFileName.endsWith('.md') ? suggestedFileName.slice(0, -3) : suggestedFileName).trimEnd()
 			: '';
 
+		let useCascadeInsert = false;
 		if (!targetBaseName) {
 			if (!options.onRequestName) {
 				return false;
 			}
-			const chosenName = await options.onRequestName('', folder, 'unrecognized');
+			const choice = await options.onRequestName('', folder, 'unrecognized');
+			const chosenName = typeof choice === 'string'
+				? choice
+				: (choice?.action === 'rename' ? choice.basename : null);
 			if (!chosenName) {
 				return false;
 			}
@@ -345,22 +571,40 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 		let targetPath = folderPath ? `${folderPath}/${targetBaseName}.md` : `${targetBaseName}.md`;
 
 		const existingAbstract = app.vault.getAbstractFileByPath(targetPath);
-		if (existingAbstract !== null) {
+		const initialCascadePlan = suggestedFileName
+			? buildCascadeRenamePlan(initialFile, targetBaseName, folder, app)
+			: null;
+		const hasNextChapterCollision = existingAbstract !== null || (initialCascadePlan !== null && initialCascadePlan.operations.length > 0);
+
+		if (hasNextChapterCollision) {
 			if (!options.onRequestName) {
 				showPluginNotice(t('notice.split-chapter-collision', { name: targetBaseName }));
 				return false;
 			}
-			const chosenName = await options.onRequestName(targetBaseName, folder, 'collision');
-			if (!chosenName) {
+			const choice = initialCascadePlan
+				? await options.onRequestName(targetBaseName, folder, 'collision', initialCascadePlan)
+				: await options.onRequestName(targetBaseName, folder, 'collision');
+			if (!choice) {
 				return false;
 			}
-			const validation = validateChapterBasename(chosenName, app, folder);
-			if (!validation.valid || !validation.basename) {
-				showPluginNotice(t(validation.errorKey ?? 'modal.split-chapter-invalid-chars'));
-				return false;
+			if (typeof choice !== 'string' && choice.action === 'cascade') {
+				if (!initialCascadePlan || !initialCascadePlan.canCascade) {
+					showPluginNotice(t('notice.split-chapter-cascade-collision', {
+						name: initialCascadePlan?.collisionPath ?? targetBaseName
+					}));
+					return false;
+				}
+				useCascadeInsert = true;
+			} else {
+				const chosenName = typeof choice === 'string' ? choice : choice.basename;
+				const validation = validateChapterBasename(chosenName, app, folder);
+				if (!validation.valid || !validation.basename) {
+					showPluginNotice(t(validation.errorKey ?? 'modal.split-chapter-invalid-chars'));
+					return false;
+				}
+				targetBaseName = validation.basename;
+				targetPath = folderPath ? `${folderPath}/${targetBaseName}.md` : `${targetBaseName}.md`;
 			}
-			targetBaseName = validation.basename;
-			targetPath = folderPath ? `${folderPath}/${targetBaseName}.md` : `${targetBaseName}.md`;
 		}
 
 		if (view.file !== initialFile || view.file.path !== initialFilePath || editor.getValue() !== initialContent) {
@@ -399,7 +643,29 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			return false;
 		}
 
+		let appliedCascadeOps: ChapterCascadeRenameOp[] = [];
+		if (useCascadeInsert) {
+			const freshPlan = buildCascadeRenamePlan(initialFile, targetBaseName, folder, app);
+			if (!freshPlan || !freshPlan.canCascade) {
+				showPluginNotice(t('notice.split-chapter-cascade-collision', {
+					name: freshPlan?.collisionPath ?? targetBaseName
+				}));
+				return false;
+			}
+			try {
+				await executeTwoPhaseRenames(app, freshPlan.operations, options.writingJourneyService);
+				appliedCascadeOps = freshPlan.operations;
+			} catch (renameErr) {
+				Logger.error('[ChapterSplitter] Failed to cascade rename subsequent chapters:', renameErr);
+				showPluginNotice(t('notice.split-chapter-cascade-failed', { error: String(renameErr) }));
+				return false;
+			}
+		}
+
 		if (app.vault.getAbstractFileByPath(targetPath) !== null) {
+			if (appliedCascadeOps.length > 0) {
+				await rollbackAppliedCascadeRenames(app, appliedCascadeOps, options.writingJourneyService);
+			}
 			showPluginNotice(t('notice.split-chapter-collision', { name: targetBaseName }));
 			return false;
 		}
@@ -413,6 +679,21 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			if (options.writingJourneyService && options.plugin?.cacheManager.isEligibleForChapterList(newFile)) {
 				const bookRoot = findBookRoot(app, options.plugin, newFile, true);
 				if (bookRoot) {
+					if (appliedCascadeOps.length > 0 && options.writingJourneyService.recordChapterRenamed) {
+						for (const op of appliedCascadeOps) {
+							try {
+								await options.writingJourneyService.recordChapterRenamed(
+									bookRoot,
+									op.oldPath,
+									op.newPath,
+									op.oldBasename,
+									op.newBasename
+								);
+							} catch (journeyRenameErr) {
+								Logger.error('[ChapterSplitter] Failed to record cascade rename journey event:', journeyRenameErr);
+							}
+						}
+					}
 					try {
 						await options.writingJourneyService.recordChapterCreated(bookRoot, targetPath, targetBaseName, 'split');
 					} catch (journeyErr) {
@@ -421,6 +702,9 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 				}
 			}
 		} catch (createError) {
+			if (appliedCascadeOps.length > 0) {
+				await rollbackAppliedCascadeRenames(app, appliedCascadeOps, options.writingJourneyService);
+			}
 			Logger.error('[ChapterSplitter] Failed to create target chapter file:', createError);
 			showPluginNotice(t('notice.split-chapter-create-failed', { error: String(createError) }));
 			return false;
@@ -479,7 +763,14 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 		}
 
 		options.onRefreshExplorer?.();
-		showPluginNotice(t('notice.split-chapter-success', { name: targetBaseName }));
+		if (appliedCascadeOps.length > 0) {
+			showPluginNotice(t('notice.split-chapter-cascade-success', {
+				name: targetBaseName,
+				count: appliedCascadeOps.length
+			}));
+		} else {
+			showPluginNotice(t('notice.split-chapter-success', { name: targetBaseName }));
+		}
 		return true;
 	} finally {
 		activeFiles.delete(initialFile);

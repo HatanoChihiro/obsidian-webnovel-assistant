@@ -155,6 +155,15 @@
 	aspect-ratio: 1 / 1;
 	min-width: 0;
 	min-height: 0;
+	padding: 0;
+}
+
+.wn-sticky-note-list-side-panel .wn-sticky-note-list-card:hover {
+	transform: none;
+}
+
+.wn-sticky-note-list-side-panel .webnovel-immersive-note-title {
+	font-size: var(--wn-font-title);
 }
 
 .wn-sticky-note-list-side-panel .wn-sticky-note-list-card textarea,
@@ -192,9 +201,12 @@ body.is-tablet .wn-sticky-note-list-side-panel .wn-sticky-note-list-card {
 	aspect-ratio: auto;
 }
 
-.wn-sticky-note-list-empty {
+.wn-sticky-note-list-empty,
+.wn-immersive-empty-text {
+	margin: 0;
 	padding: 24px 12px;
 	color: var(--text-muted);
+	font-size: var(--wn-font-body);
 	text-align: center;
 }
 
@@ -240,6 +252,14 @@ body.is-tablet .wn-sticky-note-list-side-panel .wn-sticky-note-list-card {
 	color: inherit;
 	stroke: currentColor;
 	stroke-width: 1.75;
+}
+
+body:is(.is-phone, .is-tablet) .wn-sticky-note-card-action-btn,
+body:is(.is-phone, .is-tablet) .wn-sticky-note-list-container .wn-sticky-note-toolbar-button.clickable-icon {
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	min-height: 28px;
 }
 
 .wn-sticky-note-list-card .wn-my-sticky-content,

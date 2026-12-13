@@ -8,6 +8,7 @@ import {
 } from '../constants';
 import { t } from '../i18n';
 import { renderManuscriptStatusCheckboxes } from './components/ManuscriptStatusCheckboxes';
+import { SingleSelectDropdown } from './components/SingleSelectDropdown';
 import {
 	formatMobileDashboardValues,
 	formatMobileTimerValues,
@@ -146,7 +147,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 		}
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-immersive-mobile-settings-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell', 'wn-immersive-mobile-settings-modal');
 	}
 
 	onOpen(): void {
@@ -154,7 +155,8 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 		contentEl.empty();
 		const immersive = this.plugin.settings.immersive;
 		new Setting(contentEl).setName(t('immersive.mobile-quick-settings-title')).setHeading();
-		new Setting(contentEl)
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+		new Setting(body)
 			.setName(t('setting.immersive-typewriter-enable'))
 			.addToggle(toggle => toggle.setValue(Boolean(immersive.typewriterEnabled)).onChange(async value => {
 				if (!this.callbacks.isActive()) return;
@@ -162,7 +164,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 				await this.plugin.saveSettings();
 				if (this.callbacks.isActive()) this.callbacks.onTypewriterChanged();
 			}));
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('setting.immersive-typewriter-offset'))
 			.addSlider(slider => slider.setLimits(-30, 30, 1)
 				.setValue(immersive.typewriterCenterOffset ?? 0).then(attachLegacySliderValue)
@@ -172,7 +174,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 					await this.plugin.saveSettings();
 					if (this.callbacks.isActive()) this.callbacks.onTypewriterChanged();
 				}));
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('setting.immersive-typewriter-opacity'))
 			.addSlider(slider => slider.setLimits(0.1, 1, 0.05)
 				.setValue(immersive.typewriterUnfocusedOpacity ?? 0.4).then(attachLegacySliderValue)
@@ -190,7 +192,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 			manuscriptFilterSetting.settingEl.classList.toggle('is-hidden', !visible);
 		};
 
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('setting.immersive-manuscript-mode'))
 			.addToggle(toggle => toggle.setValue(manuscriptEnabled).onChange(async value => {
 				if (!this.callbacks.isActive()) return;
@@ -202,7 +204,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 				if (this.callbacks.isActive()) syncManuscriptFilterVisibility(effective);
 			}));
 
-		manuscriptFilterSetting = new Setting(contentEl)
+		manuscriptFilterSetting = new Setting(body)
 			.setName(t('setting.immersive-manuscript-visible-statuses'))
 			.setDesc(t('setting.immersive-manuscript-visible-statuses-desc'));
 		manuscriptFilterSetting.settingEl.addClass('wn-manuscript-status-subsetting');
@@ -225,7 +227,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 
 		let cutoutSliderSetting: Setting | null = null;
 
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('setting.immersive-mobile-cutout-avoidance'))
 			.setDesc(t('setting.immersive-mobile-cutout-avoidance-desc'))
 			.addToggle(toggle => toggle.setValue(cutoutEnabled).onChange(async value => {
@@ -239,7 +241,7 @@ class MobileImmersiveQuickSettingsModal extends Modal {
 				await this.plugin.saveSettings();
 			}));
 
-		cutoutSliderSetting = new Setting(contentEl)
+		cutoutSliderSetting = new Setting(body)
 			.setName(t('setting.immersive-mobile-cutout-offset'))
 			.setDesc(`${initialOffset}px`)
 			.addSlider(slider => slider
@@ -306,7 +308,7 @@ export class MobileImmersiveController {
 	private auxState: MobileImmersiveAuxPanelState;
 	private auxPanelEl: HTMLElement | null = null;
 	private auxHeaderEl: HTMLElement | null = null;
-	private auxSelectEl: HTMLSelectElement | null = null;
+	private auxSelect: SingleSelectDropdown | null = null;
 	private auxLockBtnEl: HTMLButtonElement | null = null;
 	private auxDockBtnEl: HTMLButtonElement | null = null;
 	private lastDockWidth = 0;
@@ -776,22 +778,19 @@ export class MobileImmersiveController {
 		const header = panel.createDiv({ cls: 'wn-immersive-mobile-aux-header' });
 		this.auxHeaderEl = header;
 
-		const select = header.createEl('select', {
-			cls: 'dropdown wn-immersive-mobile-aux-select',
-			attr: {
-				'aria-label': t('immersive.mobile-aux-select')
+		this.auxSelect = new SingleSelectDropdown({
+			container: header,
+			cls: 'wn-immersive-mobile-aux-select',
+			ariaLabel: t('immersive.mobile-aux-select'),
+			options: MOBILE_IMMERSIVE_AUX_VIEW_TYPES.map(viewType => ({
+				value: viewType,
+				label: t(MOBILE_AUX_VIEW_LABEL_KEYS[viewType])
+			})),
+			value: this.auxState.viewType,
+			onChange: (nextType) => {
+				void this.setAuxViewType(nextType as MobileImmersiveAuxViewType);
 			}
 		});
-		for (const viewType of MOBILE_IMMERSIVE_AUX_VIEW_TYPES) {
-			const option = select.createEl('option', { text: t(MOBILE_AUX_VIEW_LABEL_KEYS[viewType]) });
-			option.value = viewType;
-		}
-		select.value = this.auxState.viewType;
-		select.addEventListener('change', () => {
-			const nextType = select.value as MobileImmersiveAuxViewType;
-			void this.setAuxViewType(nextType);
-		});
-		this.auxSelectEl = select;
 
 		const grip = header.createSpan({ cls: 'wn-immersive-mobile-aux-grip', attr: { 'aria-hidden': 'true' } });
 		setIcon(grip, 'grip-horizontal');
@@ -888,9 +887,10 @@ export class MobileImmersiveController {
 			this.auxResizeHandleEl.classList.toggle('is-hidden', hideHandle);
 			this.auxResizeHandleEl.hidden = hideHandle;
 		}
-		if (this.auxSelectEl && this.auxSelectEl.value !== viewType) {
-			this.auxSelectEl.value = viewType;
+		if (!isOpen || isMinimized) {
+			this.auxSelect?.close();
 		}
+		this.auxSelect?.setValue(viewType);
 		if (this.auxLockBtnEl) {
 			this.auxLockBtnEl.setAttribute('aria-pressed', String(isLocked));
 			this.auxLockBtnEl.setAttribute('aria-label', isLocked ? t('immersive.mobile-aux-unlock') : t('immersive.mobile-aux-lock'));
@@ -1879,10 +1879,11 @@ export class MobileImmersiveController {
 		this.dirRestoreBtnEl?.remove();
 		this.dirRestoreBtnEl = null;
 
+		this.auxSelect?.close();
+		this.auxSelect = null;
 		this.auxPanelEl?.remove();
 		this.auxPanelEl = null;
 		this.auxHeaderEl = null;
-		this.auxSelectEl = null;
 		this.auxLockBtnEl = null;
 		this.auxDockBtnEl = null;
 		this.lastDockWidth = 0;

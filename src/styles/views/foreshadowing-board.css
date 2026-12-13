@@ -5,11 +5,15 @@
    写作工作台 - 伏笔看板 (Workbench Foreshadowing Board) 样式规范
    ========================================================================== */
 
+.wn-foreshadowing-board-tags-host {
+	margin-bottom: 8px;
+}
+
 .wn-foreshadowing-board-container {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	padding: 4px 0 20px 0;
+	padding: 0 0 20px 0;
 	width: 100%;
 	box-sizing: border-box;
 }
@@ -65,6 +69,11 @@
 }
 
 
+.wn-foreshadowing-board-card.wn-card-status-planned {
+	border-left: 4px solid var(--interactive-accent);
+}
+
+
 .wn-foreshadowing-board-card.wn-card-status-pending {
 	border-left: 4px solid color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
 }
@@ -95,21 +104,28 @@
 
 
 .wn-foreshadowing-status-badge {
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
 	font-weight: 600;
-	padding: 2px 8px;
-	border-radius: 12px;
+	padding: 3px 8px;
+	border-radius: 999px;
 	display: inline-flex;
 	align-items: center;
 	white-space: nowrap;
-	line-height: 1.4;
+}
+
+
+.wn-foreshadowing-status-badge.wn-status-planned {
+	background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+	color: var(--interactive-accent);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 32%, transparent);
 }
 
 
 .wn-foreshadowing-status-badge.wn-status-pending {
-	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 15%, transparent);
-	color: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
-	border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 30%, transparent);
+	background: var(--wn-status-failed-light);
+	color: var(--wn-status-failed);
+	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 35%, transparent);
 }
 
 
@@ -121,9 +137,9 @@
 
 
 .wn-foreshadowing-status-badge.wn-status-recovered {
-	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 15%, transparent);
-	color: color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
-	border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 30%, transparent);
+	background: var(--wn-status-done-light);
+	color: var(--wn-status-done);
+	border: 1px solid color-mix(in srgb, var(--wn-status-done) 35%, transparent);
 }
 
 
@@ -149,7 +165,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	color: var(--text-normal);
 }
 /* ========== Foreshadowing board card styles (extracted from common.css) ========== */
@@ -164,7 +180,7 @@
 
 .wn-card-description-title {
 	font-weight: 600;
-	font-size: 0.9em;
+	font-size: var(--wn-font-title);
 	color: var(--text-normal);
 	white-space: nowrap;
 	overflow: hidden;
@@ -185,7 +201,8 @@
 }
 
 .wn-card-tag-badge {
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
+	line-height: 1;
 	padding: 2px 6px;
 	border-radius: 4px;
 	color: var(--text-muted);
@@ -195,72 +212,108 @@
 
 .wn-card-actions-wrapper {
 	display: flex;
-	gap: 8px;
+	gap: 6px;
 	align-items: center;
 	flex-shrink: 0;
 }
 
-.wn-card-action-btn {
-	font-size: 0.8em;
+.wn-card-actions-wrapper button.wn-card-action-btn {
+	font-size: var(--wn-font-body);
+	line-height: 1.3;
+	height: auto;
+	min-height: 0;
 	padding: 3px 10px;
 	border-radius: 4px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	box-shadow: none;
+	color: var(--text-normal);
 	cursor: pointer;
 	font-family: var(--font-interface);
-	transition: all 0.15s ease;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 	user-select: none;
 }
 
-.wn-card-action-btn:focus-visible {
+.wn-card-actions-wrapper button.wn-card-action-btn:hover {
+	background: var(--background-modifier-hover);
+	border-color: var(--interactive-accent);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-edit {
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-edit:hover {
+	background: var(--background-modifier-hover);
+	border-color: var(--interactive-accent);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+
+.wn-card-actions-wrapper button.wn-card-action-btn:focus-visible {
 	outline: 2px solid var(--wn-control-focus);
 	outline-offset: 1px;
 }
 
-.wn-card-action-btn.mod-stage {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-stage {
 	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
 	color: var(--text-normal);
 	border: 1px solid color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
 	font-weight: 500;
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-stage:hover {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-stage:hover {
 	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
 	border-color: var(--interactive-accent);
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-final {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-final {
 	background: color-mix(in srgb, var(--wn-status-done) 14%, var(--background-primary));
 	color: var(--text-normal);
 	border: 1px solid color-mix(in srgb, var(--wn-status-done) 55%, var(--background-modifier-border));
 	font-weight: 500;
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-final:hover {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-final:hover {
 	background: color-mix(in srgb, var(--wn-status-done) 22%, var(--background-primary));
 	border-color: var(--wn-status-done);
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-abandon {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-abandon {
 	background: transparent;
 	color: var(--text-muted);
 	border: 1px solid var(--background-modifier-border);
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-abandon:hover {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-abandon:hover {
 	background: var(--background-modifier-hover);
 	border-color: var(--text-muted);
 	color: var(--text-normal);
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-restore {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-restore {
 	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
 	color: var(--text-normal);
 	border: 1px solid color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
 	font-weight: 500;
+	box-shadow: none;
 }
 
-.wn-card-action-btn.mod-restore:hover {
+.wn-card-actions-wrapper button.wn-card-action-btn.mod-restore:hover {
 	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
 	border-color: var(--interactive-accent);
+	box-shadow: none;
 }
 
 .wn-card-source-quote-item {
@@ -273,7 +326,7 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	font-size: 1em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 }
 
@@ -300,7 +353,7 @@
 	border-left: 3px solid var(--interactive-accent);
 	background: color-mix(in srgb, var(--interactive-accent) 6%, transparent);
 	border-radius: 0 4px 4px 0;
-	font-size: 1em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	line-height: 1.5;
 	white-space: pre-wrap;
@@ -310,7 +363,7 @@
 .wn-card-quote-box.mod-recovery-quote {
 	border-left-color: color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
 	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 6%, transparent);
-	font-size: 1em;
+	font-size: var(--wn-font-body);
 	/* 统一字号：放置于 0.85em 容器内时继承基础字号，避免 em 二次拉小 */
 }
 
@@ -318,7 +371,7 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	font-size: 0.9em;
+	font-size: var(--wn-font-body);
 	font-weight: 700;
 	color: var(--text-muted);
 	margin-top: 8px;
@@ -344,7 +397,7 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
-	font-size: 1em;
+	font-size: var(--wn-font-body);
 }
 
 .wn-log-tag-label.mod-stage {
@@ -355,4 +408,22 @@
 .wn-log-tag-label.mod-final {
 	color: color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
 	font-weight: 600;
+}
+
+body.is-phone .wn-foreshadowing-board-tags-host .wn-lore-file-tabs {
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	overflow-y: hidden;
+	-webkit-overflow-scrolling: touch;
+	scrollbar-width: none;
+	padding-bottom: 2px;
+}
+
+body.is-phone .wn-foreshadowing-board-tags-host .wn-lore-file-tabs::-webkit-scrollbar {
+	display: none;
+}
+
+body.is-phone .wn-foreshadowing-board-tags-host .wn-lore-file-tab {
+	flex: 0 0 auto;
+	white-space: nowrap;
 }

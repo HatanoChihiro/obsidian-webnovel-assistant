@@ -14,13 +14,13 @@
 }
 
 .wn-work-info-name {
-	font-size: 0.95em;
+	font-size: var(--wn-font-title);
 	font-weight: 600;
 	color: var(--text-normal);
 }
 
 .wn-work-info-count {
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 }
@@ -80,10 +80,20 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	transition: opacity 0.15s ease;
+}
+
+body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-icon {
+	opacity: 0;
+}
+
+body:not(.is-phone, .is-tablet) .wn-status-card:hover .wn-collapsible-icon,
+body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-within .wn-collapsible-icon {
+	opacity: 1;
 }
 
 .wn-title-collapsed-hint {
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	font-weight: normal;
 }
@@ -91,8 +101,6 @@
 .wn-chapter-sub-info {
 	margin-top: 10px;
 	margin-bottom: 10px;
-	padding-bottom: 10px;
-	border-bottom: 1px dashed var(--background-modifier-border);
 }
 
 .wn-chapter-sub-info:empty {
@@ -100,9 +108,10 @@
 }
 
 .wn-chapter-title-badge {
-	padding: 2px 6px;
+	padding: 3px 6px;
 	border-radius: 4px;
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
+	line-height: 1;
 	font-weight: 500;
 	background-color: var(--background-modifier-border);
 	color: var(--text-normal);
@@ -123,24 +132,51 @@
 }
 
 .wn-chapter-synopsis-text {
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
-	font-style: italic;
 	white-space: pre-wrap;
-	word-break: break-all;
-	max-height: 100px;
+	word-break: break-word;
+	line-height: 1.5;
+	max-height: 120px;
 	overflow-y: auto;
+	padding: 4px 6px;
+	margin: -2px -6px;
+	border-radius: 6px;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.wn-chapter-synopsis-text.wn-clickable:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+	color: var(--text-normal);
 }
 
 .wn-chapter-synopsis-text.is-empty {
-	opacity: 0.5;
+	opacity: 0.6;
+	font-style: italic;
+}
+
+.wn-chapter-synopsis-editor {
+	width: 100%;
+	min-height: 54px;
+	max-height: 160px;
+	resize: vertical;
+	padding: 6px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--interactive-accent);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-family: var(--font-text);
+	font-size: var(--wn-font-body);
+	line-height: 1.5;
+	box-sizing: border-box;
+	outline: none;
 }
 
 .wn-status-title {
 	font-weight: bold;
 	margin-bottom: 10px;
 	margin-top: 10px;
-	font-size: 1.05em;
+	font-size: var(--wn-font-title);
 	display: flex;
 	flex-direction: row;
 	align-items: center;
@@ -149,7 +185,7 @@
 }
 
 .wn-status-title-badge {
-	font-size: 0.7em;
+	font-size: var(--wn-font-badge);
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
 	padding: 2px 6px;
@@ -162,7 +198,7 @@
 }
 
 .wn-status-goal-label {
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-bottom: 2px;
 	font-weight: 500;
@@ -187,25 +223,25 @@
 }
 
 .wn-goal-current {
-	font-size: 1.35em;
+	font-size: var(--wn-font-hero);
 	font-weight: bold;
 	color: var(--text-normal);
 }
 
 .wn-goal-separator {
-	font-size: 0.9em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	opacity: 0.5;
 }
 
 .wn-goal-target {
-	font-size: 1.35em;
+	font-size: var(--wn-font-hero);
 	color: var(--text-muted);
 	opacity: 0.8;
 }
 
 .wn-goal-percent {
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	color: var(--interactive-accent);
 	font-weight: 600;
 }
@@ -265,7 +301,7 @@
 }
 
 .wn-time-box-title {
-	font-size: 0.75em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-bottom: 4px;
 	white-space: nowrap;
@@ -275,7 +311,7 @@
 
 .wn-time-box-value {
 	font-family: var(--font-monospace);
-	font-size: 1.15em;
+	font-size: calc(var(--wn-font-base) + 4px);
 	font-weight: bold;
 	color: var(--interactive-accent);
 	white-space: nowrap;
@@ -288,14 +324,14 @@
 }
 
 .wn-history-chart-title {
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-weight: 600;
 	color: var(--interactive-accent-hover);
 	margin-bottom: 4px;
 }
 
 .wn-history-chart-subtitle {
-	font-size: 0.75em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-bottom: 8px;
 	cursor: pointer;
@@ -307,7 +343,7 @@
 }
 
 .wn-mini-efficiency-summary {
-	font-size: 0.75em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-top: 16px;
 	text-align: center;
@@ -376,14 +412,14 @@
 }
 
 .wn-mini-chart-label {
-	font-size: 0.7em;
+	font-size: var(--wn-font-badge);
 	margin-top: 4px;
 	color: var(--text-muted);
 	white-space: nowrap;
 }
 
 .wn-mini-chart-value {
-	font-size: 0.65em;
+	font-size: var(--wn-font-badge);
 	margin-top: 2px;
 	font-weight: bold;
 	font-family: var(--font-monospace);
@@ -394,7 +430,7 @@
 /* -- StatusView -- */
 
 .webnovel-work-goal {
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-top: 4px;
 }
@@ -414,55 +450,211 @@
 	border: none;
 }
 
-/* Chapter Status UI */
+/* Chapter Status UI - Card-based sub-sections */
 
 .wn-chapter-status-section {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 6px;
 	width: 100%;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--background-modifier-border);
+	background: color-mix(in srgb, var(--background-primary) 62%, var(--background-secondary));
+	box-sizing: border-box;
+	transition: border-color 0.15s ease;
+}
+
+.wn-chapter-status-section:hover {
+	border-color: color-mix(in srgb, var(--interactive-accent) 28%, var(--background-modifier-border));
+}
+
+.wn-chapter-status-section.is-collapsed {
+	gap: 0;
+}
+
+.wn-chapter-status-section.is-collapsed > :not(.wn-chapter-status-section-header) {
+	display: none;
+}
+
+.wn-chapter-status-section-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	min-height: 20px;
+	padding: 0;
+	margin: 0;
+	background: transparent;
+	cursor: pointer;
+	user-select: none;
+	font-family: var(--font-interface);
+	color: var(--text-normal);
+}
+
+.wn-chapter-status-section-header:hover {
+	opacity: 0.85;
+}
+
+.wn-chapter-status-section-header:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 2px;
+	border-radius: 4px;
 }
 
 .wn-chapter-status-section-title {
-	font-size: 0.85em;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: var(--wn-font-body);
 	font-weight: 600;
-	color: var(--interactive-accent-hover);
-	margin-bottom: 4px;
+	color: var(--text-normal);
+	line-height: 1.3;
+	margin: 0;
+}
+
+.wn-chapter-status-section-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--interactive-accent);
+	flex-shrink: 0;
+}
+
+.wn-chapter-status-section-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.wn-chapter-status-section.is-synopsis .wn-chapter-status-section-title,
+.wn-chapter-status-section.is-synopsis .wn-chapter-status-section-icon {
+	color: var(--text-muted);
+}
+
+.wn-chapter-status-section-count {
+	font-size: var(--wn-font-badge);
+	line-height: 1;
+	padding: 2px 7px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
 }
 
 .wn-chapter-status-item {
-	font-size: 0.9em;
+	font-size: var(--wn-font-body);
 	color: var(--text-normal);
-	line-height: 1.4;
+	line-height: 1.45;
 }
 
 .wn-chapter-status-item:hover {
-	color: var(--color-accent);
+	color: var(--text-normal);
 }
 
 /* ==========================================================================
-   章节状态面板（StatusView）内联样式提取
+   章节状态面板（StatusView）子卡片与条目样式
    ========================================================================== */
 
-/* badges 容器：垂直排列 */
+/* badges 容器：子卡片垂直排列 */
 
 .wn-chapter-badges-container {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 10px;
 	align-items: stretch;
 }
 
-/* "待回收" 标题：红色警告色 */
+/* 伏笔条目行（带左侧状态色条与悬停高亮） */
 
-.wn-chapter-status-section-title.is-pending {
-	color: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+.wn-chapter-foreshadowing-item {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 7px 9px;
+	border-radius: 6px;
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 75%, transparent);
+	border-left: 3px solid var(--wn-status-failed);
+	background: color-mix(in srgb, var(--background-primary) 75%, transparent);
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.wn-chapter-foreshadowing-item.wn-clickable:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-modifier-border));
+}
+
+.wn-chapter-foreshadowing-item.is-recovered-origin,
+.wn-chapter-foreshadowing-item.is-recovered-here {
+	border-left-color: var(--wn-status-done);
+}
+
+.wn-chapter-foreshadowing-item-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-wrap: wrap;
+	font-family: var(--font-interface);
+}
+
+.wn-chapter-foreshadowing-tag {
+	font-size: var(--wn-font-badge);
+	font-weight: 600;
+	line-height: 1.2;
+	padding: 2px 7px;
+	border-radius: 999px;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.wn-chapter-foreshadowing-tags {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 4px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.wn-chapter-foreshadowing-tag-chip {
+	display: inline-flex;
+	align-items: center;
+	white-space: nowrap;
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+	padding: 1px 6px;
+	border-radius: 999px;
+	color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 26%, transparent);
+}
+
+.wn-chapter-foreshadowing-tag.is-pending {
+	color: var(--wn-status-failed);
+	background: var(--wn-status-failed-light);
+}
+
+.wn-chapter-foreshadowing-tag.is-recovered-origin,
+.wn-chapter-foreshadowing-tag.is-recovered-here {
+	color: var(--wn-status-done);
+	background: var(--wn-status-done-light);
+}
+
+.wn-chapter-foreshadowing-item-desc {
+	font-size: var(--wn-font-body);
+	color: var(--text-normal);
+	line-height: 1.4;
+	word-break: break-word;
 }
 
 /* 已回收伏笔条目：略微淡化 */
 
 .wn-chapter-status-item.is-recovered {
-	opacity: 0.8;
+	opacity: 0.86;
 }
 
 /* 非可点击的章节状态条目：保持纯信息展示 */
@@ -477,50 +669,99 @@
 
 /* 时间线分区与节点分组 */
 
-.wn-chapter-status-section.is-timeline {
-	margin-top: 2px;
-}
-
 .wn-chapter-timeline-node {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	margin-bottom: 2px;
+	gap: 5px;
+}
+
+.wn-chapter-timeline-node + .wn-chapter-timeline-node {
+	margin-top: 4px;
+	padding-top: 6px;
+	border-top: 1px dashed color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
 }
 
 .wn-chapter-timeline-node-time {
-	font-size: 0.8em;
-	font-weight: 500;
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	font-weight: 600;
 	color: var(--text-muted);
 }
 
-/* 设定分区：与伏笔区之间的微小间距 */
-
-.wn-chapter-status-section.is-lore {
-	margin-top: 2px;
+.wn-chapter-timeline-item {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 6px 9px;
+	border-radius: 6px;
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 75%, transparent);
+	border-left: 3px solid var(--background-modifier-border);
+	background: color-mix(in srgb, var(--background-primary) 75%, transparent);
+	word-break: break-word;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-/* 设定与伏笔之间的分割线 */
+.wn-chapter-timeline-item.wn-clickable:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-modifier-border));
+}
 
-.wn-chapter-status-divider {
-	height: 1px;
-	background-color: var(--background-modifier-border);
-	margin: 4px 0 8px 0;
-	width: 100%;
-	opacity: 0.6;
+.wn-chapter-timeline-item.has-type-color {
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 32%, var(--background-modifier-border));
+	border-left-color: var(--wn-timeline-type-color);
+}
+
+.wn-chapter-timeline-item.has-type-color.wn-clickable:hover {
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 15%, var(--background-secondary-alt));
+	border-color: var(--wn-timeline-type-color);
+}
+
+.wn-chapter-timeline-item-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-family: var(--font-interface);
+}
+
+.wn-chapter-timeline-item-type {
+	display: inline-flex;
+	align-items: center;
+	font-size: var(--wn-font-badge);
+	font-weight: 600;
+	line-height: 1.2;
+	padding: 1px 6px;
+	border-radius: 999px;
+	color: var(--wn-timeline-type-color, var(--interactive-accent));
+	border: 1px solid color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 45%, transparent);
+	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 12%, transparent);
+	white-space: nowrap;
+}
+
+.wn-chapter-timeline-item-text {
+	font-size: var(--wn-font-body);
+	color: var(--text-normal);
+	line-height: 1.4;
+	word-break: break-word;
 }
 
 /* 设定 badge 行：横向排列 */
 
 .wn-chapter-lore-row {
 	display: flex;
-	gap: 4px;
+	gap: 5px;
 	align-items: center;
 	flex-wrap: wrap;
 }
 
+.wn-chapter-lore-row > span {
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+	padding: 2px 6px;
+}
+
 .wn-status-badges-container {
-	margin-top: 16px;
+	margin-top: 10px;
 }
 
 /* 写作实时状态面板 - 事件任务详情字号与布局规范 */
@@ -533,7 +774,7 @@
 }
 
 .wn-goal-display-row-right.is-event-task .wn-goal-current {
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	color: var(--text-normal);
 	font-family: inherit;
@@ -548,13 +789,13 @@
 }
 
 .wn-event-task-title {
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	color: var(--text-normal);
 }
 
 .wn-event-task-detail {
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
 	font-weight: normal;
 	color: var(--text-muted);
 	margin-top: 2px;
@@ -562,9 +803,12 @@
 
 button.wn-status-task-complete-btn {
 	font-family: var(--font-interface);
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	padding: 3px 10px;
+	height: auto;
+	min-height: 0;
+	line-height: 1.3;
 	border-radius: 4px;
 	background: color-mix(in srgb, var(--wn-status-done) 18%, var(--background-primary));
 	color: var(--text-normal);
@@ -591,7 +835,7 @@ body:is(.is-phone, .is-tablet) .wn-status-card button.wn-status-task-complete-bt
 	min-height: 24px;
 	padding: 3px 8px;
 	line-height: 1.25;
-	font-size: var(--wn-phone-font-meta, 0.75em);
+	font-size: var(--wn-font-badge);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -619,7 +863,88 @@ body:is(.is-phone, .is-tablet) .wn-status-card button.wn-status-task-complete-bt
 .wn-immersive-chapter-status-empty {
 	padding: 20px 12px;
 	text-align: center;
-	font-size: 0.9em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	font-family: var(--font-interface);
+}
+
+/* -- Chapter status expected foreshadowing recovery reminders -- */
+
+.wn-chapter-status-section-title.is-expected-reminder {
+	color: var(--interactive-accent);
+}
+
+.wn-chapter-expected-item {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 7px 9px;
+	border-radius: 6px;
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 75%, transparent);
+	border-left: 3px solid var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-primary));
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.wn-chapter-expected-item.wn-clickable:hover {
+	border-color: color-mix(in srgb, var(--interactive-accent) 35%, var(--background-modifier-border));
+}
+
+.wn-chapter-expected-item.is-overdue {
+	border-left-color: var(--text-error);
+	background: color-mix(in srgb, var(--text-error) 8%, var(--background-secondary));
+}
+
+.wn-chapter-expected-item.is-current {
+	border-left-color: var(--text-warning, var(--interactive-accent));
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 9%, var(--background-secondary));
+}
+
+.wn-chapter-expected-item-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-wrap: wrap;
+	font-family: var(--font-interface);
+}
+
+.wn-chapter-expected-item-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.wn-chapter-expected-tag {
+	font-size: var(--wn-font-badge);
+	font-weight: 600;
+	line-height: 1.2;
+	padding: 2px 7px;
+	border-radius: 999px;
+	white-space: nowrap;
+	color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+}
+
+.wn-chapter-expected-tag.is-overdue {
+	color: var(--wn-status-failed);
+	background: var(--wn-status-failed-light);
+}
+
+.wn-chapter-expected-tag.is-current {
+	color: var(--text-warning, var(--interactive-accent));
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 16%, transparent);
+}
+
+.wn-chapter-expected-target {
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+}
+
+.wn-chapter-expected-desc {
+	font-size: var(--wn-font-body);
+	color: var(--text-normal);
+	line-height: 1.4;
+	word-break: break-word;
 }

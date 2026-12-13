@@ -54,7 +54,7 @@ export class SaveStickyNoteModal extends Modal {
 
 	constructor(app: App, onSubmit: (fileName: string, folderPath: string) => void | Promise<void>) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.onSubmit = onSubmit;
 	}
 
@@ -63,13 +63,15 @@ export class SaveStickyNoteModal extends Modal {
 		contentEl.empty();
 		
 		new Setting(contentEl).setName(t('modal.save-sticky-note')).setHeading();
-		
+
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// 获取当前活动文件的文件夹路径
 		const activeFile = this.app.workspace.getActiveFile();
 		const defaultFolder = activeFile?.parent?.path || '';
 		
 		// 文件名输入
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.filename'))
 			.setDesc(t('modal.filename-desc'))
 			.addText(text => {
@@ -102,7 +104,7 @@ export class SaveStickyNoteModal extends Modal {
 			});
 		
 		// 文件夹路径输入
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.save-location'))
 			.setDesc(t('modal.save-location-desc'))
 			.addText(text => {
@@ -113,14 +115,14 @@ export class SaveStickyNoteModal extends Modal {
 			});
 		
 		// 提示信息
-		contentEl.createEl('p', { 
+		body.createEl('p', { 
 			text: t('modal.save-hint'),
 			cls: 'setting-item-description'
 		});
 		
 		// 按钮
 		const buttonContainer = contentEl.createDiv({ cls: 'modal-button-container' });
-		buttonContainer.addClass('webnovel-btn-container-end');
+		buttonContainer.addClass('webnovel-btn-container-end', 'wn-modal-pinned-footer');
 		
 		const cancelBtn = buttonContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
@@ -179,7 +181,7 @@ export class ConfirmCloseModal extends Modal {
 
 	constructor(app: App, onSubmit: (shouldSave: boolean) => void | Promise<void>) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.onSubmit = onSubmit;
 	}
 

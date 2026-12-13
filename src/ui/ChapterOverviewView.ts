@@ -10,8 +10,12 @@ import type { CacheManager } from '../services/CacheManager';
 import type { AdaptiveDebounceManager } from '../services/AdaptiveDebounceManager';
 import type { HomepageManager } from '../services/HomepageManager';
 import type { ForeshadowingManager } from '../services/ForeshadowingManager';
-import { WorkbenchFilterIndex } from '../services/WorkbenchFilterIndex';
-import { bindFilterInputEvents } from './components/FilterInputBinding';
+import { WorkbenchFilterIndex, rememberWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
+import {
+	appendUniqueSearchTag,
+	getSearchEffectiveTokens,
+	renderWorkbenchSearchBar
+} from './components/WorkbenchSearchBar';
 
 export const CORKBOARD_VIEW_TYPE = 'webnovel-corkboard';
 
@@ -28,7 +32,7 @@ export type ChapterOverviewSettings = Pick<
 	| 'timeline'
 	| 'foreshadowing'
 	| 'novelInfo'
->;
+> & Partial<Pick<AccurateCountSettings, 'workbenchSearchHistory'>>;
 
 export type ChapterOverviewCacheManager = Pick<
 	CacheManager,
@@ -60,6 +64,7 @@ export interface ChapterOverviewViewPlugin
 	foreshadowingManager?: ChapterOverviewForeshadowingManager;
 	getTrackedMarkdownFiles(): TFile[];
 	isFileInStrictChapterException(file: TFile): boolean;
+	saveSettings?: () => Promise<void>;
 }
 
 export class ChapterOverviewView extends ItemView {
@@ -73,6 +78,8 @@ export class ChapterOverviewView extends ItemView {
     private container!: HTMLElement;
     private readonly filterIndex: WorkbenchFilterIndex;
     private chapterFilterQuery: string = '';
+    private chapterFilterTags: string[] = [];
+    private isImportantOnly: boolean = false;
     private filterDebounceTimer: { win: Window; id: number } | null = null;
     private pendingFilterFocus: { start: number; end: number } | null = null;
     private pendingScrollRaf: { win: Window; id: number } | null = null;
@@ -281,9 +288,17 @@ export class ChapterOverviewView extends ItemView {
             customSortOrder: this.plugin.settings.customSortOrder
         });
 
+        const candidateFiles = this.isImportantOnly
+            ? displayFiles.filter(file => {
+                const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+                return Boolean(frontmatter?.important === true || frontmatter?.['重要'] === true);
+            })
+            : displayFiles;
+
+        const effectiveTokens = getSearchEffectiveTokens(this.chapterFilterTags, this.chapterFilterQuery);
         const filteredFiles = await this.filterIndex.filterChapters(
-            displayFiles,
-            this.chapterFilterQuery,
+            candidateFiles,
+            effectiveTokens,
             (file) => {
                 const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
                 return frontmatter?.synopsis ?? frontmatter?.Synopsis ?? frontmatter?.['摘要'] ?? '';
@@ -293,7 +308,7 @@ export class ChapterOverviewView extends ItemView {
 
         this.renderFilterBar(buffer, filteredFiles.length, files.length);
 
-        if (filteredFiles.length === 0 && this.chapterFilterQuery.trim().length > 0) {
+        if (filteredFiles.length === 0 && (effectiveTokens.length > 0 || this.isImportantOnly)) {
             buffer.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.filter-no-results') });
         } else {
             const newGrid = buffer.createDiv('wn-corkboard-grid');
@@ -384,6 +399,7 @@ export class ChapterOverviewView extends ItemView {
     }
 
     public clearSearchInput(): void {
+        this.chapterFilterTags = [];
         const input = this.container?.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
         if (input) {
             input.value = '';
@@ -400,72 +416,116 @@ export class ChapterOverviewView extends ItemView {
         }
     }
 
+    private addFilterTag(rawTag: string): void {
+        const result = appendUniqueSearchTag(this.chapterFilterTags, rawTag);
+        if (!result.added) return;
+        this.chapterFilterTags = result.tags;
+        if (this.plugin.settings) {
+            this.plugin.settings.workbenchSearchHistory = rememberWorkbenchSearchHistory(
+                this.plugin.settings.workbenchSearchHistory,
+                result.added
+            );
+            if (typeof this.plugin.saveSettings === 'function') {
+                void this.plugin.saveSettings();
+            }
+        }
+    }
+
     private renderFilterBar(
         container: HTMLElement,
         matchedCount: number,
         totalCount: number
     ): void {
-        const bar = container.createDiv('wn-workbench-filter-bar');
-        bar.createSpan({
-            cls: 'wn-workbench-filter-count',
-            text: t('corkboard.filter-result-count', {
-                matched: matchedCount.toString(),
-                total: totalCount.toString()
-            })
-        });
+        renderWorkbenchSearchBar({
+            container,
+            matchedCount,
+            totalCount,
+            query: this.chapterFilterQuery,
+            tags: this.chapterFilterTags,
+            placeholder: t('corkboard.filter-workbench-chapters-placeholder'),
+            importantOnly: this.isImportantOnly,
+            onToggleImportant: () => {
+                this.isImportantOnly = !this.isImportantOnly;
+                this.currentRenderId++;
+                void this.reloadBoard();
+            },
+            onRenderActions: (filterActions) => {
+                const sortToggle = filterActions.createDiv('clickable-icon wn-workbench-sort-toggle');
+                sortToggle.setAttr('role', 'button');
+                sortToggle.setAttr('tabindex', '0');
+                const label = this.isDescending ? t('corkboard.sort-descending') : t('corkboard.sort-ascending');
+                sortToggle.setAttr('aria-label', label);
+                sortToggle.setAttr('aria-pressed', this.isDescending ? 'true' : 'false');
+                setIcon(sortToggle, this.isDescending ? 'arrow-down-narrow-wide' : 'arrow-up-wide-narrow');
 
-        const inputWrapper = bar.createDiv('wn-workbench-filter-input-wrapper');
-        const searchIcon = inputWrapper.createSpan('wn-workbench-filter-icon');
-        setIcon(searchIcon, 'search');
-
-        const input = inputWrapper.createEl('input', {
-            type: 'search',
-            cls: 'wn-workbench-filter-input'
-        });
-        input.value = this.chapterFilterQuery;
-        input.placeholder = t('corkboard.filter-chapters-placeholder');
-        input.setAttr('aria-label', input.placeholder);
-        input.setAttr('autocomplete', 'off');
-        input.spellcheck = false;
-
-        const clearButton = inputWrapper.createDiv('clickable-icon wn-workbench-filter-clear');
-        clearButton.setAttr('role', 'button');
-        clearButton.setAttr('tabindex', '0');
-        clearButton.setAttr('aria-label', t('corkboard.filter-clear'));
-        setIcon(clearButton, 'x');
-
-
-        const sortToggle = bar.createDiv('clickable-icon wn-workbench-sort-toggle');
-        sortToggle.setAttr('role', 'button');
-        sortToggle.setAttr('tabindex', '0');
-        const label = this.isDescending ? t('corkboard.sort-descending') : t('corkboard.sort-ascending');
-        sortToggle.setAttr('aria-label', label);
-        sortToggle.setAttr('aria-pressed', this.isDescending ? 'true' : 'false');
-        setIcon(sortToggle, this.isDescending ? 'arrow-down-narrow-wide' : 'arrow-up-wide-narrow');
-
-        const toggleSort = () => {
-            this.isDescending = !this.isDescending;
-            this.currentRenderId++;
-            void this.reloadBoard();
-        };
-        sortToggle.onclick = toggleSort;
-        sortToggle.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                toggleSort();
-            }
-        });
-
-        bindFilterInputEvents({
-            input,
-            inputWrapper,
-            clearButton,
+                const toggleSort = () => {
+                    this.isDescending = !this.isDescending;
+                    this.currentRenderId++;
+                    void this.reloadBoard();
+                };
+                sortToggle.onclick = toggleSort;
+                sortToggle.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        toggleSort();
+                    }
+                });
+            },
+            onAddTag: (trimmed) => {
+                this.addFilterTag(trimmed);
+                this.chapterFilterQuery = '';
+            },
+            onRemoveTag: (index) => {
+                if (index < 0 || index >= this.chapterFilterTags.length) return;
+                const next = [...this.chapterFilterTags];
+                next.splice(index, 1);
+                this.chapterFilterTags = next;
+                this.pendingFilterFocus = {
+                    start: this.chapterFilterQuery.length,
+                    end: this.chapterFilterQuery.length
+                };
+                this.currentRenderId++;
+                void this.reloadBoard();
+            },
+            onClearAll: () => {
+                this.chapterFilterTags = [];
+                this.chapterFilterQuery = '';
+            },
+            onEscapeClearTags: () => {
+                if (this.chapterFilterTags.length > 0) {
+                    this.chapterFilterTags = [];
+                    const input = container.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
+                    if (input) this.scheduleFilterRefresh(input, true);
+                    return true;
+                }
+                return false;
+            },
             onCompositionStart: () => {
                 this.currentRenderId++;
                 this.clearFilterTimer();
             },
-            onRefresh: (immediate) => {
+            onRefresh: (input, immediate) => {
                 this.scheduleFilterRefresh(input, immediate);
+            },
+            historyList: this.plugin.settings?.workbenchSearchHistory ?? [],
+            onSelectHistory: (item) => {
+                this.addFilterTag(item);
+                this.pendingFilterFocus = {
+                    start: this.chapterFilterQuery.length,
+                    end: this.chapterFilterQuery.length
+                };
+                this.currentRenderId++;
+                void this.reloadBoard();
+            },
+            onClearHistory: async () => {
+                if (this.plugin.settings) {
+                    this.plugin.settings.workbenchSearchHistory = [];
+                }
+                if (typeof this.plugin.saveSettings === 'function') {
+                    await this.plugin.saveSettings();
+                }
+                this.currentRenderId++;
+                void this.reloadBoard();
             }
         });
     }

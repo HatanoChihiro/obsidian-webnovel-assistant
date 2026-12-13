@@ -238,15 +238,18 @@ export class Setting {
 	settingEl: HTMLElement | SettingElementStub;
 	infoEl: HTMLElement | SettingElementStub;
 	nameEl: HTMLElement | SettingElementStub;
+	controlEl: HTMLElement | SettingElementStub;
 	constructor(containerEl?: SettingContainer) {
 		if (containerEl && typeof containerEl === 'object' && 'createDiv' in containerEl && typeof containerEl.createDiv === 'function') {
 			this.settingEl = containerEl.createDiv({ cls: 'setting-item' });
 			this.infoEl = this.settingEl.createDiv({ cls: 'setting-item-info' });
 			this.nameEl = this.infoEl.createDiv({ cls: 'setting-item-name' });
+			this.controlEl = this.settingEl.createDiv({ cls: 'setting-item-control' });
 		} else {
 			this.settingEl = createSettingElementStub();
 			this.infoEl = createSettingElementStub();
 			this.nameEl = createSettingElementStub();
+			this.controlEl = createSettingElementStub();
 		}
 	}
 	setHeading() { return this; }
@@ -360,17 +363,20 @@ export class Menu {
 		setTitle: () => unknown;
 		setIcon: () => unknown;
 		setChecked: () => unknown;
+		setWarning?: () => unknown;
 		onClick: () => unknown;
 	}) => void) {
 		const item = {
 			setTitle: () => item,
 			setIcon: () => item,
 			setChecked: () => item,
+			setWarning: () => item,
 			onClick: () => item,
 		};
 		cb(item);
 		return this;
 	}
+	addSeparator() { return this; }
 	showAtMouseEvent(_evt: unknown) {}
 	showAtPosition(_position: { x: number; y: number }, _doc?: Document) { return this; }
 }

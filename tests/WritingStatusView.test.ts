@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { WorkspaceLeaf, TFile, TFolder, MarkdownView, Menu, Platform } from './mocks/obsidian';
 import { MockElement } from './mocks/MockElement';
 import { WritingStatusView, type WritingStatusViewPlugin } from '../src/ui/StatusView';
+import { ForeshadowingRecoveryModal } from '../src/ui/ForeshadowingModal';
 import { ImmersiveChapterStatusView } from '../src/ui/ImmersiveChapterStatusView';
 import { VIEW_TYPES } from '../src/constants';
 import { t } from '../src/i18n';
@@ -9,6 +10,7 @@ import { ChapterCard, type ChapterCardPlugin } from '../src/ui/components/Chapte
 import type { TaskManager } from '../src/services/TaskManager';
 import { ChapterSorter } from '../src/services/ChapterSorter';
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../src/types/foreshadowing';
+import { getTimelineTypeColor } from '../src/utils/timelineColors';
 import moment from 'moment';
 import { StatisticsManager } from '../src/services/StatisticsManager';
 import { DailyStatsModal } from '../src/ui/DailyStatsModal';
@@ -2486,7 +2488,8 @@ describe('WritingStatusView work retention and context isolation', () => {
 
 			// Item 1 has origin -> wn-clickable and click triggers jump with exact origin
 			const item1 = items[0];
-			expect(item1.textContent).toBe('事件1');
+			const item1TextEl = Array.from(item1.children).find(c => c.className?.includes('wn-chapter-timeline-item-text'));
+			expect(item1TextEl?.textContent).toBe('事件1');
 			expect(item1.className).toContain('wn-clickable');
 			const clickHandlers1 = (item1.addEventListener as ReturnType<typeof vi.fn>).mock.calls.filter(call => call[0] === 'click');
 			expect(clickHandlers1.length).toBeGreaterThan(0);
@@ -2496,7 +2499,8 @@ describe('WritingStatusView work retention and context isolation', () => {
 
 			// Item 2 has no origin -> stays informational, NO wn-clickable, no click listener for jump
 			const item2 = items[1];
-			expect(item2.textContent).toBe('事件2');
+			const item2TextEl = Array.from(item2.children).find(c => c.className?.includes('wn-chapter-timeline-item-text'));
+			expect(item2TextEl?.textContent).toBe('事件2');
 			expect(item2.className).not.toContain('wn-clickable');
 			const clickHandlers2 = (item2.addEventListener as ReturnType<typeof vi.fn>).mock.calls.filter(call => call[0] === 'click');
 			expect(clickHandlers2.length).toBe(0);
@@ -2562,7 +2566,8 @@ describe('WritingStatusView work retention and context isolation', () => {
 			const items = Array.from(timelineSection!.children).flatMap(c =>
 				Array.from(c.children)?.filter(sub => sub.className?.includes('wn-chapter-status-item')) || []
 			);
-			expect(items[0].textContent).toBe('事件版本2');
+			const itemTextEl = Array.from(items[0].children).find(c => c.className?.includes('wn-chapter-timeline-item-text'));
+			expect(itemTextEl?.textContent).toBe('事件版本2');
 
 			// 3. Timeline file deleted
 			hasTimelineFile = false;
@@ -2902,7 +2907,7 @@ describe('WritingStatusView work retention and context isolation', () => {
 			await immersiveView.updateData(true);
 			expect(immersiveView.chapterStatusCardEl.hidden).toBe(false);
 			expect(immersiveView.chapterTitleEl.textContent).toBe('第1章');
-			expect(immersiveView.chapterSubInfoEl.children[0]?.textContent).toBe('主章简介');
+			expect((immersiveView.chapterSubInfoEl as unknown as MockElement).querySelector('.wn-chapter-synopsis-text')?.textContent).toBe('主章简介');
 
 			// Focus moves to auxiliary panel (no active markdown), still follows main
 			env.setActiveSidebar(VIEW_TYPES.IMMERSIVE_CHAPTER_STATUS);
@@ -3013,7 +3018,7 @@ describe('WritingStatusView work retention and context isolation', () => {
 			chapter1.stat.mtime = 2000;
 			env.triggerMetadataEvent?.('changed', chapter1 as unknown as import('obsidian').TFile);
 			await new Promise(resolve => setTimeout(resolve, 150));
-			expect(immersiveView.chapterSubInfoEl.children[0]?.textContent).toBe('更新简介');
+			expect((immersiveView.chapterSubInfoEl as unknown as MockElement).querySelector('.wn-chapter-synopsis-text')?.textContent).toBe('更新简介');
 
 			// Async stale read suppression when switching main chapter
 			timelineFile.stat.mtime = 3000;
@@ -3245,6 +3250,10 @@ describe('WritingStatusView work retention and context isolation', () => {
 			let charCacheVersion = 1;
 			const immersivePlugin: WritingStatusViewPlugin = {
 				...mockPlugin,
+				cacheManager: {
+					...mockPlugin.cacheManager,
+					isEligibleForWordCount: vi.fn(() => true)
+				},
 				getVaultMarkdownFiles: vi.fn(() => [chapter]),
 				getTrackedMarkdownFiles: vi.fn(() => [chapter]),
 				foreshadowingManager: {
@@ -3349,6 +3358,243 @@ describe('WritingStatusView work retention and context isolation', () => {
 			expect(cachedReadSpy).toHaveBeenCalledTimes(10);
 
 			createRefIndexSpy.mockRestore();
+			await immersiveView.onClose();
+		});
+
+		it('opens ForeshadowingRecoveryModal with current chapter and selected editor text when clicking an expected recovery reminder', async () => {
+			const novelA = Object.assign(new TFolder(), { name: '作品A', path: '作品A' });
+			const infoFileA = Object.assign(new TFile('作品信息.md', '作品A/作品信息.md'), { parent: novelA });
+			const fFile = Object.assign(new TFile('伏笔.md', '作品A/伏笔.md'), {
+				basename: '伏笔',
+				extension: 'md',
+				stat: { mtime: 100, size: 50 },
+				parent: novelA
+			});
+			const chapter = Object.assign(new TFile('第10章.md', '作品A/第10章.md'), {
+				basename: '第10章',
+				extension: 'md',
+				stat: { mtime: 1000, size: 100 },
+				parent: novelA,
+				frontmatter: { status: 'writing' }
+			});
+
+			const env = createTestEnvironment([novelA, infoFileA, fFile, chapter], { disableSynthesizedNovelInfo: true });
+			const mainLeaf = {
+				view: {
+					getViewType: () => 'markdown',
+					file: chapter,
+					editor: { getSelection: () => '  主角终于取出尘封的青铜钥匙  ' }
+				}
+			} as unknown as import('obsidian').WorkspaceLeaf;
+			(env.app.workspace.getActiveViewOfType as ReturnType<typeof vi.fn>).mockReturnValue(mainLeaf.view);
+			(env.app.vault.cachedRead as ReturnType<typeof vi.fn>).mockResolvedValue('fs-content');
+
+			const markAsRecovered = vi.fn().mockResolvedValue(true);
+			const markAsPartiallyRecovered = vi.fn().mockResolvedValue(true);
+			const smartLocateSpy = vi.spyOn(LeafUtils, 'smartLocateAndHighlight').mockResolvedValue(false);
+
+			let capturedModal: ForeshadowingRecoveryModal | null = null;
+			const openSpy = vi.spyOn(ForeshadowingRecoveryModal.prototype, 'open').mockImplementation(function (this: ForeshadowingRecoveryModal) {
+				capturedModal = this;
+				(this as unknown as { contentEl: MockElement }).contentEl = new MockElement('modal-content');
+				this.onOpen();
+			});
+
+			const immersivePlugin: WritingStatusViewPlugin = {
+				...mockPlugin,
+				cacheManager: {
+					...mockPlugin.cacheManager,
+					isEligibleForWordCount: vi.fn(() => true)
+				},
+				getVaultMarkdownFiles: vi.fn(() => [chapter]),
+				getTrackedMarkdownFiles: vi.fn(() => [chapter]),
+				foreshadowingManager: {
+					findForeshadowingFile: vi.fn(() => fFile as unknown as import('obsidian').TFile),
+					parseEntries: vi.fn((): ParsedForeshadowingEntry[] => [{
+						sourceFile: '第1章',
+						createdAt: '2026-01-01',
+						description: '青铜钥匙之谜',
+						status: ForeshadowingStatus.Pending,
+						tags: [],
+						contents: [{ source: '第1章', time: '2026-01-01', text: '旧钥匙' }],
+						expectedRecovery: { kind: 'chapter', startChapter: 10 },
+						rawBlock: ''
+					}]),
+					markAsRecovered,
+					markAsPartiallyRecovered
+				} as unknown as WritingStatusViewPlugin['foreshadowingManager'],
+				immersiveModeManager: {
+					isMobileDataIsolationActive: () => false,
+					getDataScopedMainFile: () => null,
+					getMainEditorLeaf: vi.fn(() => mainLeaf),
+					getMainEditorFile: vi.fn(() => chapter as unknown as import('obsidian').TFile)
+				} as unknown as WritingStatusViewPlugin['immersiveModeManager']
+			};
+
+			const immersiveView = createImmersiveView(env.app, immersivePlugin);
+			await immersiveView.onOpen();
+			await immersiveView.updateData(true);
+
+			const reminderItem = (immersiveView.chapterBadgesContainer as unknown as MockElement)
+				.querySelector('.wn-chapter-expected-item')!;
+			expect(reminderItem).not.toBeNull();
+			expect(reminderItem.getAttribute('aria-label')).toBe(t('common.mark-recovered'));
+
+			reminderItem.dispatchEvent('click', { stopPropagation: vi.fn(), preventDefault: vi.fn() });
+
+			expect(smartLocateSpy).not.toHaveBeenCalled();
+			expect(openSpy).toHaveBeenCalledTimes(1);
+			expect(capturedModal).not.toBeNull();
+
+			const modalInternals = capturedModal as unknown as {
+				inputEl: MockElement;
+				noteEl: MockElement;
+				quoteEl: MockElement;
+				submit: () => void;
+			};
+			expect(modalInternals.inputEl.value).toBe('第10章');
+			expect(modalInternals.quoteEl.value).toBe('主角终于取出尘封的青铜钥匙');
+
+			modalInternals.noteEl.value = '在密室中解开机关';
+			modalInternals.submit();
+			await Promise.resolve();
+			await Promise.resolve();
+
+			expect(markAsRecovered).toHaveBeenCalledWith(
+				fFile,
+				'青铜钥匙之谜',
+				['第10章'],
+				'在密室中解开机关',
+				'主角终于取出尘封的青铜钥匙'
+			);
+
+			openSpy.mockRestore();
+			smartLocateSpy.mockRestore();
+			await immersiveView.onClose();
+		});
+
+		it('renders foreshadowing tags on status rows and colors timeline items consistently with timeline board', async () => {
+			const novelA = Object.assign(new TFolder(), { name: '作品A', path: '作品A' });
+			const infoFileA = Object.assign(new TFile('作品信息.md', '作品A/作品信息.md'), { parent: novelA });
+			const fFile = Object.assign(new TFile('伏笔.md', '作品A/伏笔.md'), {
+				basename: '伏笔',
+				extension: 'md',
+				stat: { mtime: 100, size: 50 },
+				parent: novelA
+			});
+			const tlFile = Object.assign(new TFile('时间线.md', '作品A/时间线.md'), {
+				basename: '时间线',
+				extension: 'md',
+				stat: { mtime: 100, size: 50 },
+				parent: novelA
+			});
+			const chapter = Object.assign(new TFile('第10章.md', '作品A/第10章.md'), {
+				basename: '第10章',
+				extension: 'md',
+				stat: { mtime: 1000, size: 100 },
+				parent: novelA,
+				frontmatter: { status: 'writing' }
+			});
+
+			const env = createTestEnvironment([novelA, infoFileA, fFile, tlFile, chapter], { disableSynthesizedNovelInfo: true });
+			const mainLeaf = { view: { getViewType: () => 'markdown', file: chapter } } as unknown as import('obsidian').WorkspaceLeaf;
+			(env.app.vault.cachedRead as ReturnType<typeof vi.fn>).mockImplementation(async (f: TFile) => {
+				if (f.path === fFile.path) return 'fs-content';
+				if (f.path === tlFile.path) return 'tl-content';
+				return '';
+			});
+
+			const parsedTimelineEntries = [
+				{
+					time: 'Day 1',
+					type: '主线',
+					description: '',
+					chapter: '第10章',
+					rawBlock: '',
+					items: [
+						{ description: '主线冲突爆发', chapter: '第10章', type: '主线' },
+						{ description: '支线暗中推进', chapter: '第10章', type: '支线' },
+						{ description: '普通背景记录', chapter: '第10章', type: '' }
+					]
+				}
+			];
+
+			const immersivePlugin: WritingStatusViewPlugin = {
+				...mockPlugin,
+				settings: {
+					...mockPlugin.settings,
+					timeline: { fileName: '时间线', defaultTypes: ['主线', '支线'] }
+				},
+				cacheManager: {
+					...mockPlugin.cacheManager,
+					isEligibleForWordCount: vi.fn(() => true)
+				},
+				getVaultMarkdownFiles: vi.fn(() => [chapter]),
+				getTrackedMarkdownFiles: vi.fn(() => [chapter]),
+				foreshadowingManager: {
+					findForeshadowingFile: vi.fn(() => fFile as unknown as import('obsidian').TFile),
+					parseEntries: vi.fn((): ParsedForeshadowingEntry[] => [
+						{
+							sourceFile: '第10章',
+							createdAt: '2026-01-01',
+							description: '密室暗格伏笔',
+							status: ForeshadowingStatus.Pending,
+							tags: ['悬疑', '道具'],
+							contents: [{ source: '第10章', time: '2026-01-01', text: '墙砖微微松动' }],
+							expectedRecovery: { kind: 'chapter', startChapter: 10 },
+							rawBlock: ''
+						}
+					])
+				} as unknown as WritingStatusViewPlugin['foreshadowingManager'],
+				timelineManager: {
+					findTimelineFile: vi.fn(() => tlFile as unknown as import('obsidian').TFile),
+					parseEntries: vi.fn(() => parsedTimelineEntries),
+					getTimelineNodesForChapter: vi.fn(() => [
+						{
+							time: 'Day 1',
+							type: '主线',
+							entry: parsedTimelineEntries[0],
+							items: parsedTimelineEntries[0].items
+						}
+					])
+				} as unknown as WritingStatusViewPlugin['timelineManager'],
+				immersiveModeManager: {
+					isMobileDataIsolationActive: () => false,
+					getDataScopedMainFile: () => null,
+					getMainEditorLeaf: vi.fn(() => mainLeaf)
+				} as unknown as WritingStatusViewPlugin['immersiveModeManager']
+			};
+
+			const immersiveView = createImmersiveView(env.app, immersivePlugin);
+			await immersiveView.onOpen();
+			await immersiveView.updateData(true);
+
+			const badgesContainer = immersiveView.chapterBadgesContainer as unknown as MockElement;
+			const expectedHead = badgesContainer.querySelector('.wn-chapter-expected-item-head')!;
+			const expectedTags = expectedHead.querySelectorAll('.wn-chapter-foreshadowing-tag-chip').map(el => el.textContent);
+			expect(expectedTags).toEqual(['#悬疑', '#道具']);
+
+			const fsHead = badgesContainer.querySelector('.wn-chapter-foreshadowing-item-head')!;
+			const fsTags = fsHead.querySelectorAll('.wn-chapter-foreshadowing-tag-chip').map(el => el.textContent);
+			expect(fsTags).toEqual(['#悬疑', '#道具']);
+
+			const tlItems = badgesContainer.querySelectorAll('.wn-chapter-timeline-item');
+			expect(tlItems).toHaveLength(3);
+
+			const expectedMainColor = getTimelineTypeColor('主线', ['主线', '支线'], ['主线', '支线']);
+			const expectedSubColor = getTimelineTypeColor('支线', ['主线', '支线'], ['主线', '支线']);
+
+			expect(tlItems[0].hasClass('has-type-color')).toBe(true);
+			expect(tlItems[0].style['--wn-timeline-type-color']).toBe(expectedMainColor);
+			expect(tlItems[0].querySelector('.wn-chapter-timeline-item-type')?.textContent).toBe('主线');
+
+			expect(tlItems[1].hasClass('has-type-color')).toBe(true);
+			expect(tlItems[1].style['--wn-timeline-type-color']).toBe(expectedSubColor);
+			expect(tlItems[1].querySelector('.wn-chapter-timeline-item-type')?.textContent).toBe('支线');
+
+			expect(tlItems[2].hasClass('has-type-color')).toBe(false);
+			expect(tlItems[2].querySelector('.wn-chapter-timeline-item-type')).toBeNull();
+
 			await immersiveView.onClose();
 		});
 	});

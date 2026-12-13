@@ -1,16 +1,54 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
-import { Modal, Setting, TFile, setTooltip, setIcon } from 'obsidian';
-import type { App, TextComponent } from 'obsidian';
-import { collectExistingLoreTypes, type CharacterManager, type LoreEntry, type LoreRelationItem, type LoreSnapshot } from '../services/CharacterManager';
+import { Modal, Setting, TFile } from 'obsidian';
+import type { App } from 'obsidian';
+import {
+	collectExistingLoreTypes,
+	type CharacterManager,
+	type LoreEntry,
+	type LoreEvolutionStage,
+	type LoreExitInfo,
+	type LoreRelationItem,
+	type LoreSnapshot
+} from '../services/CharacterManager';
+import {
+	cloneEvolutionStage,
+	cloneExitInfo,
+	cloneRelationItem
+} from '../services/lore/LoreEvolutionModel';
 import { parseLoreBodyForEditing } from '../services/LoreTemplateService';
+import type { TimelineManager } from '../services/TimelineManager';
+import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { LoreCardRenderer } from './components/LoreCardRenderer';
+import {
+	loadLoreScopePickerData,
+	type LoreScopeDataPluginLike
+} from './components/lore/LoreScopePicker';
+import {
+	createLoreModalTabsShell,
+	renderLoreModalRelationsAndEvolutionTabs
+} from './components/lore/LoreModalTabsHelper';
+import { renderLoreExitEditor } from './components/lore/LoreExitEditor';
+import { SearchableSelect } from './components/SearchableSelect';
+import { SingleSelectDropdown } from './components/SingleSelectDropdown';
+import { getDestructiveButtonClass } from '../utils/ui';
 import { t } from '../i18n';
 
-export interface LoreEditPlugin {
+export type LoreEditTabId = 'base' | 'relations' | 'evolution';
+
+export interface LoreEditModalOptions {
+	initialTab?: LoreEditTabId;
+	focusStageTitle?: string;
+}
+
+export interface LoreEditPlugin extends LoreScopeDataPluginLike {
 	app: App;
+	settings?: Partial<WebNovelAssistantPlugin['settings']>;
+	cacheManager?: Partial<WebNovelAssistantPlugin['cacheManager']>;
+	timelineManager?: Partial<Pick<TimelineManager, 'loadEntries' | 'getTimelineFile'>>;
 	characterManager: {
 		getLoreSnapshot?: CharacterManager['getLoreSnapshot'];
 		updateLoreEntry?: CharacterManager['updateLoreEntry'];
+		deleteLoreEntry?: CharacterManager['deleteLoreEntry'];
 		getLoreEntriesInFileOrder?: CharacterManager['getLoreEntriesInFileOrder'];
 		findLoreFolder?: CharacterManager['findLoreFolder'];
 		getAvailableLoreCategories?: CharacterManager['getAvailableLoreCategories'];
@@ -18,10 +56,76 @@ export interface LoreEditPlugin {
 	};
 }
 
+class LoreDeleteConfirmModal extends Modal {
+	private readonly loreName: string;
+	private readonly isSingleFile: boolean;
+	private readonly onConfirm: () => Promise<void>;
+	private isDeleting = false;
+
+	constructor(
+		app: App,
+		loreName: string,
+		isSingleFile: boolean,
+		onConfirm: () => Promise<void>
+	) {
+		super(app);
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.loreName = loreName;
+		this.isSingleFile = isSingleFile;
+		this.onConfirm = onConfirm;
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+
+		new Setting(contentEl).setName(t('modal.lore-delete-title')).setHeading();
+
+		contentEl.createEl('p', {
+			text: this.isSingleFile
+				? t('modal.lore-delete-confirm-single', { name: this.loreName })
+				: t('modal.lore-delete-confirm-entry', { name: this.loreName }),
+			cls: 'setting-item-description'
+		});
+
+		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container' });
+		const cancelBtn = btnContainer.createEl('button', {
+			type: 'button',
+			text: t('common.cancel')
+		});
+		cancelBtn.onclick = () => {
+			if (!this.isDeleting) this.close();
+		};
+
+		const confirmBtn = btnContainer.createEl('button', {
+			type: 'button',
+			text: t('modal.lore-delete-confirm-btn'),
+			cls: getDestructiveButtonClass()
+		});
+		confirmBtn.onclick = async () => {
+			if (this.isDeleting) return;
+			this.isDeleting = true;
+			confirmBtn.disabled = true;
+			cancelBtn.disabled = true;
+			try {
+				await this.onConfirm();
+				this.close();
+			} finally {
+				this.isDeleting = false;
+			}
+		};
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
 export class LoreEditModal extends Modal {
 	private plugin: LoreEditPlugin;
 	private entry: LoreEntry;
 	private bookPath: string;
+	private options: LoreEditModalOptions;
 	private snapshot: LoreSnapshot | null = null;
 
 	private loreName: string = '';
@@ -29,16 +133,29 @@ export class LoreEditModal extends Modal {
 	private loreAliases: string = '';
 	private loreDescription: string = '';
 	private loreRelations: LoreRelationItem[] = [];
+	private loreEvolutions: LoreEvolutionStage[] = [];
+	private loreExit?: LoreExitInfo;
+	private activeTab: LoreEditTabId = 'base';
 
 	private isSaving: boolean = false;
 	private isModalClosed: boolean = false;
 
-	constructor(app: App, plugin: LoreEditPlugin, entry: LoreEntry, contextBookPath?: string) {
+	constructor(
+		app: App,
+		plugin: LoreEditPlugin,
+		entry: LoreEntry,
+		contextBookPath?: string,
+		options?: LoreEditModalOptions
+	) {
 		super(app);
 		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-modal-content-heading');
+		this.modalEl.addClass('wn-lore-edit-modal-shell');
 		this.plugin = plugin;
 		this.entry = entry;
 		this.bookPath = contextBookPath || '';
+		this.options = options ?? {};
+		this.activeTab = options?.initialTab ?? 'base';
 	}
 
 	async onOpen(): Promise<void> {
@@ -78,25 +195,9 @@ export class LoreEditModal extends Modal {
 		this.loreType = this.snapshot.type;
 		this.loreAliases = this.snapshot.aliases;
 		this.loreDescription = this.snapshot.body;
-		this.loreRelations = this.snapshot.relations.map(r => ({ ...r }));
-
-		// 1. 设定分类（只读展示，不可移动分类）
-		new Setting(contentEl)
-			.setName(t('modal.lore-category'))
-			.setDesc(this.snapshot.categoryDisplayName || this.snapshot.category || '');
-
-		// 2. 设定名称 (正名)
-		new Setting(contentEl)
-			.setName(t('modal.lore-name'))
-			.addText(text => text
-				.setValue(this.loreName)
-				.onChange(value => {
-					this.loreName = value;
-				}));
-
-		// 3. 设定类型（收集已有类型，支持下拉选择与新建）
-		let isCreatingNewType = false;
-		let typeTextComponent: TextComponent | null = null;
+		this.loreRelations = this.snapshot.relations.map(cloneRelationItem);
+		this.loreEvolutions = (this.snapshot.evolutions ?? []).map(cloneEvolutionStage);
+		this.loreExit = cloneExitInfo(this.snapshot.exit);
 
 		const existingLoreEntries = this.plugin.characterManager.getLoreEntriesInFileOrder
 			? this.plugin.characterManager.getLoreEntriesInFileOrder(this.bookPath)
@@ -109,51 +210,59 @@ export class LoreEditModal extends Modal {
 		if (this.isModalClosed) return;
 		if (this.loreType) existingTypes.add(this.loreType);
 
-		const typeSetting = new Setting(contentEl)
+		const scopePickerData = await loadLoreScopePickerData(this.app, this.plugin, this.bookPath);
+		if (this.isModalClosed) return;
+
+		// Tab bar: 基础档案 | 状态演变 | 关系
+		const {
+			panelsWrap,
+			basePanel,
+			relationsPanel,
+			evolutionPanel,
+			refreshTabLabels,
+			setActiveTab
+		} = createLoreModalTabsShell(contentEl, {
+			getRelationsCount: () => this.loreRelations.length,
+			getEvolutionsCount: () => this.loreEvolutions.length,
+			onTabChange: (tabId) => {
+				this.activeTab = tabId;
+			}
+		});
+
+		// ==================== TAB 1: 基础档案 ====================
+		new Setting(basePanel)
+			.setName(t('modal.lore-category'))
+			.setDesc(this.snapshot.categoryDisplayName || this.snapshot.category || '');
+
+		const nameSetting = new Setting(basePanel)
+			.setName(t('modal.lore-name'))
+			.addText(text => text
+				.setValue(this.loreName)
+				.onChange(value => {
+					this.loreName = value;
+				}));
+		nameSetting.settingEl.addClass('wn-lore-inline-setting');
+
+		const typeSetting = new Setting(basePanel)
 			.setName(t('modal.lore-type'))
 			.setDesc(t('modal.lore-type-desc'));
+		typeSetting.settingEl.addClass('wn-lore-inline-setting');
 
-		typeSetting.addDropdown(dropdown => {
-			dropdown.addOption('__NONE__', t('modal.lore-type-none'));
-			for (const type of existingTypes) {
-				dropdown.addOption(type, type);
+		new SearchableSelect({
+			container: typeSetting.controlEl,
+			cls: 'wn-lore-type-select',
+			ariaLabel: t('modal.lore-type'),
+			emptyOptionLabel: t('modal.lore-type-none'),
+			placeholder: t('modal.new-type-placeholder'),
+			allowCustomValue: true,
+			options: Array.from(existingTypes, type => ({ value: type, label: type })),
+			value: this.loreType,
+			onChange: (val) => {
+				this.loreType = val.trim();
 			}
-			dropdown.addOption('__NEW__', t('modal.new-type'));
-			dropdown.setValue(this.loreType ? this.loreType : '__NONE__');
-
-			dropdown.onChange(value => {
-				if (value === '__NEW__') {
-					isCreatingNewType = true;
-					this.loreType = '';
-					typeTextComponent?.setValue('');
-					typeTextComponent?.inputEl.show();
-					typeTextComponent?.inputEl.focus();
-				} else if (value === '__NONE__') {
-					isCreatingNewType = false;
-					this.loreType = '';
-					typeTextComponent?.inputEl.hide();
-				} else {
-					isCreatingNewType = false;
-					this.loreType = value;
-					typeTextComponent?.inputEl.hide();
-				}
-			});
 		});
 
-		typeSetting.addText(text => {
-			typeTextComponent = text;
-			text.setPlaceholder(t('modal.new-type-placeholder'))
-				.onChange(value => {
-					if (isCreatingNewType) {
-						this.loreType = value;
-					}
-				});
-			text.inputEl.hide();
-			return text;
-		});
-
-		// 4. 别名
-		new Setting(contentEl)
+		const aliasSetting = new Setting(basePanel)
 			.setName(t('modal.lore-aliases'))
 			.setDesc(t('modal.lore-aliases-desc'))
 			.addText(text => text
@@ -161,11 +270,17 @@ export class LoreEditModal extends Modal {
 				.onChange(value => {
 					this.loreAliases = value;
 				}));
+		aliasSetting.settingEl.addClass('wn-lore-inline-setting');
 
-		// 5. 按模板规则拆分正文，保留未修改字段与原文格式。
 		const parsedBody = parseLoreBodyForEditing(this.loreDescription);
+		const baseAttributeKeys = Array.from(new Set(
+			parsedBody.fields
+				.filter(f => f.type === 'colon_field' && f.label.trim())
+				.map(f => f.label.trim())
+		));
+
 		const bodyValues: Record<string, string> = {};
-		const bodyContainer = contentEl.createDiv({ cls: 'wn-lore-template-container' });
+		const bodyContainer = basePanel.createDiv({ cls: 'wn-lore-template-container' });
 		let lastSectionHeading: string | undefined;
 		for (const field of parsedBody.fields) {
 			if (field.sectionHeading && field.sectionHeading !== lastSectionHeading && field.type !== 'heading_section') {
@@ -183,175 +298,113 @@ export class LoreEditModal extends Modal {
 				});
 		}
 
-		// 6. 设定关系列表
-		const relationSectionSetting = new Setting(contentEl)
-			.setName(t('modal.lore-relations'))
-			.setDesc(t('modal.lore-relations-desc'));
+		// 退场设置（基础档案底部）
+		const exitContainerEl = basePanel.createDiv({ cls: 'wn-lore-exit-host' });
+		renderLoreExitEditor(exitContainerEl, {
+			exit: this.loreExit,
+			scopePickerData,
+			onChange: (nextExit) => {
+				this.loreExit = nextExit;
+			}
+		});
 
-		const relationsListContainer = contentEl.createDiv({ cls: 'wn-lore-relations-container' });
+		// ==================== TAB 2 & 3: 关系与状态演变 ====================
+		renderLoreModalRelationsAndEvolutionTabs({
+			relationsPanel,
+			evolutionPanel,
+			panelsWrap,
+			relations: this.loreRelations,
+			evolutions: this.loreEvolutions,
+			existingLoreNames,
+			scopePickerData,
+			getAttributeSuggestions: () => baseAttributeKeys,
+			focusStageTitle: this.options.focusStageTitle,
+			onChanged: refreshTabLabels
+		});
 
-		const renderRelationsList = () => {
-			relationsListContainer.empty();
+		// Activate requested initial tab
+		setActiveTab(this.activeTab);
 
-			this.loreRelations.forEach((rel, index) => {
-				const rowEl = relationsListContainer.createDiv({ cls: 'wn-lore-relation-row' });
+		// Footer bar: destructive Delete on the left, Save CTA on the right
+		const footerEl = contentEl.createDiv({ cls: 'wn-lore-edit-footer wn-base-button-container' });
+		const leftGroup = footerEl.createDiv({ cls: 'wn-lore-edit-footer-left' });
+		const rightGroup = footerEl.createDiv({ cls: 'wn-lore-edit-footer-right' });
 
-				// 关系描述输入框
-				const labelInputEl = rowEl.createEl('input', {
-					type: 'text',
-					cls: 'wn-lore-relation-label-input',
-					value: rel.label,
-					placeholder: t('modal.lore-relation-label-placeholder'),
-				});
-				labelInputEl.addEventListener('input', (e) => {
-					this.loreRelations[index].label = (e.target as HTMLInputElement).value;
-				});
-
-				// 分隔冒号
-				rowEl.createSpan({ cls: 'wn-lore-relation-colon', text: t('modal.lore-colon') });
-
-				// 目标设定选择容器
-				const targetWrapperEl = rowEl.createDiv({ cls: 'wn-lore-relation-target-wrapper' });
-				const isExistingTarget = rel.target ? existingLoreNames.includes(rel.target) : false;
-				let isManualInput = !isExistingTarget;
-
-				const targetSelectEl = targetWrapperEl.createEl('select', {
-					cls: 'wn-lore-relation-target-select',
-				});
-
-				const defaultOption = targetSelectEl.createEl('option', {
-					value: '',
-					text: existingLoreNames.length > 0 ? t('modal.lore-select-existing') : t('modal.lore-no-existing'),
-				});
-				defaultOption.disabled = true;
-
-				for (const name of existingLoreNames) {
-					targetSelectEl.createEl('option', { value: name, text: name });
-				}
-				targetSelectEl.createEl('option', {
-					value: '__CUSTOM__',
-					text: t('modal.lore-custom-target'),
-				});
-				targetSelectEl.value = isExistingTarget ? rel.target : '';
-
-				const targetInputEl = targetWrapperEl.createEl('input', {
-					type: 'text',
-					cls: 'wn-lore-relation-target-input',
-					value: rel.target,
-					placeholder: t('modal.lore-relation-target-placeholder'),
-				});
-
-				const modeToggleBtn = targetWrapperEl.createEl('button', {
-					cls: 'wn-lore-relation-toggle-btn',
-				});
-				modeToggleBtn.setAttr('type', 'button');
-
-				const applyMode = () => {
-					modeToggleBtn.empty();
-					if (isManualInput || existingLoreNames.length === 0) {
-						targetSelectEl.hide();
-						targetInputEl.show();
-						setIcon(modeToggleBtn, 'list');
-						modeToggleBtn.setAttr('aria-label', t('modal.lore-toggle-select-tooltip'));
-						setTooltip(modeToggleBtn, t('modal.lore-toggle-select-tooltip'));
-					} else {
-						targetInputEl.hide();
-						targetSelectEl.show();
-						setIcon(modeToggleBtn, 'pencil');
-						modeToggleBtn.setAttr('aria-label', t('modal.lore-toggle-input-tooltip'));
-						setTooltip(modeToggleBtn, t('modal.lore-toggle-input-tooltip'));
-					}
-				};
-
-				targetSelectEl.addEventListener('change', (e) => {
-					const selectedVal = (e.target as HTMLSelectElement).value;
-					if (selectedVal === '__CUSTOM__') {
-						isManualInput = true;
-						this.loreRelations[index].target = '';
-						targetInputEl.value = '';
-						applyMode();
-						targetInputEl.focus();
-					} else {
-						this.loreRelations[index].target = selectedVal;
-					}
-				});
-
-				targetInputEl.addEventListener('input', (e) => {
-					this.loreRelations[index].target = (e.target as HTMLInputElement).value;
-				});
-
-				modeToggleBtn.addEventListener('click', (e) => {
-					e.preventDefault();
-					isManualInput = !isManualInput;
-					if (isManualInput) {
-						targetInputEl.value = this.loreRelations[index].target;
-					} else {
-						targetSelectEl.value = existingLoreNames.includes(this.loreRelations[index].target) ? this.loreRelations[index].target : '';
-					}
-					applyMode();
-				});
-
-				applyMode();
-
-				// 删除按钮
-				const removeBtn = rowEl.createEl('button', {
-					cls: 'wn-lore-relation-remove-btn',
-					text: '✕',
-				});
-				removeBtn.setAttr('type', 'button');
-				removeBtn.setAttr('aria-label', t('modal.lore-remove-relation'));
-				setTooltip(removeBtn, t('modal.lore-remove-relation'));
-				removeBtn.addEventListener('click', (e) => {
-					e.preventDefault();
-					this.loreRelations.splice(index, 1);
-					renderRelationsList();
-				});
+		const isBorrowed = Boolean(this.plugin.characterManager.isBorrowedLoreEntry?.(this.entry, this.bookPath));
+		if (!isBorrowed && typeof this.plugin.characterManager.deleteLoreEntry === 'function') {
+			const deleteBtn = leftGroup.createEl('button', {
+				type: 'button',
+				text: t('common.delete'),
+				cls: getDestructiveButtonClass()
 			});
-		};
-
-		relationSectionSetting.addButton(btn => btn
-			.setButtonText(t('modal.lore-add-relation'))
-			.onClick(() => {
-				this.loreRelations.push({ label: '', target: '' });
-				renderRelationsList();
-			}));
-
-		renderRelationsList();
-
-		// 保存按钮
-		new Setting(contentEl)
-			.addButton(btn => {
-				btn.setButtonText(t('common.save'))
-					.setCta()
-					.onClick(async () => {
-						if (this.isSaving) return;
-						if (!this.loreName.trim()) {
-							showPluginNotice(t('notice.lore-name-invalid'));
-							return;
-						}
-						this.isSaving = true;
-						btn.setDisabled(true);
-						try {
-							const success = await this.saveLore();
-							if (success) {
-								LoreCardRenderer.clearLoreBodyCache(this.entry.file);
-								this.isSaving = false;
-								if (!this.isModalClosed) {
-									this.close();
-								}
-								return;
-							}
-							showPluginNotice(t('notice.lore-save-failed'));
-						} catch {
-							showPluginNotice(t('notice.lore-save-failed'));
-						} finally {
+			deleteBtn.onclick = () => {
+				if (this.isSaving) return;
+				const displayName = (this.snapshot?.heading || this.entry.heading || this.entry.file.basename).trim();
+				const isSingleFile = Boolean(this.snapshot?.isSingleFile);
+				new LoreDeleteConfirmModal(this.app, displayName, isSingleFile, async () => {
+					if (this.isSaving) return;
+					this.isSaving = true;
+					deleteBtn.disabled = true;
+					saveBtn.disabled = true;
+					try {
+						const deleted = await this.plugin.characterManager.deleteLoreEntry!(this.entry, {
+							contextBookPath: this.bookPath,
+							expectedSnapshot: this.snapshot ?? undefined
+						});
+						if (deleted) {
+							LoreCardRenderer.clearLoreBodyCache(this.entry.file);
 							this.isSaving = false;
 							if (!this.isModalClosed) {
-								btn.setDisabled(false);
+								this.close();
 							}
+							return;
 						}
-					});
-			});
+					} catch {
+						showPluginNotice(t('notice.lore-delete-failed'));
+					} finally {
+						this.isSaving = false;
+						if (!this.isModalClosed) {
+							deleteBtn.disabled = false;
+							saveBtn.disabled = false;
+						}
+					}
+				}).open();
+			};
+		}
+
+		const saveBtn = rightGroup.createEl('button', {
+			type: 'button',
+			text: t('common.save'),
+			cls: 'mod-cta'
+		});
+		saveBtn.onclick = async () => {
+			if (this.isSaving) return;
+			if (!this.loreName.trim()) {
+				showPluginNotice(t('notice.lore-name-invalid'));
+				return;
+			}
+			this.isSaving = true;
+			saveBtn.disabled = true;
+			try {
+				const success = await this.saveLore();
+				if (success) {
+					LoreCardRenderer.clearLoreBodyCache(this.entry.file);
+					this.isSaving = false;
+					if (!this.isModalClosed) {
+						this.close();
+					}
+					return;
+				}
+				showPluginNotice(t('notice.lore-save-failed'));
+			} catch {
+				showPluginNotice(t('notice.lore-save-failed'));
+			} finally {
+				this.isSaving = false;
+				if (!this.isModalClosed) {
+					saveBtn.disabled = false;
+				}
+			}
+		};
 	}
 
 	close(): void {
@@ -362,6 +415,7 @@ export class LoreEditModal extends Modal {
 	onClose(): void {
 		this.isModalClosed = true;
 		const { contentEl } = this;
+		SingleSelectDropdown.closeInside(contentEl);
 		contentEl.empty();
 	}
 
@@ -374,6 +428,8 @@ export class LoreEditModal extends Modal {
 			aliases: this.loreAliases,
 			body: this.loreDescription,
 			relations: this.loreRelations,
+			evolutions: this.loreEvolutions,
+			exit: this.loreExit ?? { exited: false },
 			contextBookPath: this.bookPath,
 			expectedSnapshot: this.snapshot ?? undefined
 		});

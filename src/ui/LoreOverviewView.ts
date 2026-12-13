@@ -1,15 +1,22 @@
-import { ItemView, TFile, Component, type WorkspaceLeaf, setIcon } from 'obsidian';
+import { ItemView, TFile, TFolder, Vault, Component, type TAbstractFile, type WorkspaceLeaf } from 'obsidian';
 import type { AdaptiveDebounceManager } from '../services/AdaptiveDebounceManager';
 import type { CharacterManager } from '../services/CharacterManager';
+import { ChapterSorter } from '../services/ChapterSorter';
 import type { HomepageManager } from '../services/HomepageManager';
+import type { LoreAppearanceSortDirection } from '../services/lore/LoreAppearanceAnalyzer';
 import type { AccurateCountSettings } from '../types/settings';
 import { VIEW_TYPES } from '../constants';
 import { t } from '../i18n';
 import type { CurrentBookContextPlugin } from '../utils/path';
 import { getCurrentBookContext, findBookRoot } from '../utils/path';
 import { LoreBoardRenderer, type LoreBoardCardsPlugin } from './components/LoreBoardRenderer';
-import { getLoreAliasesForBook, WorkbenchFilterIndex } from '../services/WorkbenchFilterIndex';
-import { bindFilterInputEvents } from './components/FilterInputBinding';
+import type { LoreCardSortKey } from './components/lore/LoreSortToolbar';
+import { getLoreAliasesForBook, WorkbenchFilterIndex, rememberWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
+import {
+	appendUniqueSearchTag,
+	getSearchEffectiveTokens,
+	renderWorkbenchSearchBar
+} from './components/WorkbenchSearchBar';
 
 export const LORE_OVERVIEW_VIEW_TYPE = VIEW_TYPES.LORE_OVERVIEW;
 
@@ -42,7 +49,7 @@ export type LoreOverviewSettings = Pick<
 	| 'loreCardHoverPreview'
 	| 'loreCardPreviewPersistent'
 	| 'loreCardPreviewMaxCount'
->;
+> & Partial<Pick<AccurateCountSettings, 'enableStrictChapterMode' | 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState' | 'workbenchSearchHistory'>>;
 
 export type LoreOverviewHomepageManager = Pick<HomepageManager, 'getNovelFolders' | 'getHomepageFilePath'>;
 
@@ -54,6 +61,8 @@ export interface LoreOverviewViewPlugin
 	settings: LoreOverviewSettings;
 	homepageManager?: LoreOverviewHomepageManager;
 	saveSettings?: () => Promise<void>;
+	getTrackedMarkdownFiles?: () => TFile[];
+	isFileInStrictChapterException?: (file: TFile) => boolean;
 }
 
 /**
@@ -70,6 +79,11 @@ export class LoreOverviewView extends ItemView {
 	private container!: HTMLElement;
 	private readonly filterIndex: WorkbenchFilterIndex;
 	private loreFilterQuery: string = '';
+	private loreFilterTags: string[] = [];
+	private isImportantOnly: boolean = false;
+	private activeFilePath: string = '';
+	private sortKey: LoreCardSortKey = 'default';
+	private sortDir: LoreAppearanceSortDirection = 'asc';
 	private filterDebounceTimer: { win: Window; id: number } | null = null;
 	private pendingFilterFocus: { start: number; end: number } | null = null;
 	private pendingScrollRaf: { win: Window; id: number } | null = null;
@@ -92,17 +106,27 @@ export class LoreOverviewView extends ItemView {
 		this.plugin = plugin;
 		this.filterIndex = new WorkbenchFilterIndex(this.app);
 
+		const isRelevantMarkdownPath = (path: string | undefined): boolean => {
+			if (!path) return false;
+			if (!this.currentBookPath || this.currentBookPath === '/') return true;
+			const normBook = this.currentBookPath.replace(/^\/+|\/+$/g, '');
+			if (path.startsWith(`${normBook}/`) || path === normBook) return true;
+			const loreFolder = this.plugin.characterManager?.findLoreFolder?.(this.currentBookPath);
+			if (loreFolder && path.startsWith(`${loreFolder.path}/`)) return true;
+			return false;
+		};
+
 		// 监听 Vault 重命名与删除及元数据修改，失效缓存并刷新
 		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
 			this.filterIndex.invalidate(oldPath);
 			this.filterIndex.invalidate(file.path);
-			if (file instanceof TFile && file.extension === 'md') {
+			if (file instanceof TFile && file.extension === 'md' && (isRelevantMarkdownPath(file.path) || isRelevantMarkdownPath(oldPath))) {
 				this.scheduleRefresh(500);
 			}
 		}));
 		this.registerEvent(this.app.vault.on('delete', (file) => {
 			this.filterIndex.invalidate(file.path);
-			if (file instanceof TFile && file.extension === 'md') {
+			if (file instanceof TFile && file.extension === 'md' && isRelevantMarkdownPath(file.path)) {
 				this.scheduleRefresh(500);
 			}
 		}));
@@ -136,6 +160,7 @@ export class LoreOverviewView extends ItemView {
 			if (!bookRoot) return;
 			if (bookRoot !== this.currentBookPath) {
 				this.currentBookPath = bookRoot;
+				this.activeFilePath = '';
 				this.filterIndex.clear();
 				this.currentRenderId++;
 				void this.reloadBoard();
@@ -147,6 +172,7 @@ export class LoreOverviewView extends ItemView {
 			const folderStr = bookPath === '/' ? '/' : bookPath;
 			if (folderStr && folderStr !== this.currentBookPath) {
 				this.currentBookPath = folderStr;
+				this.activeFilePath = '';
 				this.filterIndex.clear();
 				this.currentRenderId++;
 				void this.reloadBoard();
@@ -157,6 +183,7 @@ export class LoreOverviewView extends ItemView {
 	public async setBookPath(path: string): Promise<void> {
 		if (this.currentBookPath !== path) {
 			this.currentBookPath = path;
+			this.activeFilePath = '';
 			this.filterIndex.clear();
 			this.currentRenderId++;
 			await this.reloadBoard();
@@ -182,7 +209,10 @@ export class LoreOverviewView extends ItemView {
 		this.container.addClass('wn-lore-overview-container');
 		this.container.addClass('wn-corkboard-container');
 		const bookPath = getCurrentBookContext(this.app, this.plugin) || null;
-		if (this.currentBookPath !== bookPath) this.filterIndex.clear();
+		if (this.currentBookPath !== bookPath) {
+			this.activeFilePath = '';
+			this.filterIndex.clear();
+		}
 		this.currentBookPath = bookPath;
 		await this.reloadBoard();
 	}
@@ -264,15 +294,21 @@ export class LoreOverviewView extends ItemView {
 		}
 
 		let matchedLoreHeadings: ReadonlySet<string> | undefined;
-		const hasQuery = this.loreFilterQuery.trim().length > 0;
+		const effectiveTokens = getSearchEffectiveTokens(this.loreFilterTags, this.loreFilterQuery);
+		const hasQuery = effectiveTokens.length > 0;
 		const loreEntries = this.plugin.characterManager.getLoreEntriesInFileOrder(normalizedBookPath);
+		const candidateEntries = this.isImportantOnly
+			? loreEntries.filter(entry => Boolean(entry.important))
+			: loreEntries;
 		if (hasQuery) {
 			matchedLoreHeadings = await this.filterIndex.filterLoreEntries(
-				loreEntries,
+				candidateEntries,
 				getLoreAliasesForBook(this.plugin.characterManager, normalizedBookPath),
-				this.loreFilterQuery
+				effectiveTokens
 			);
 			if (this.currentRenderId !== renderId || this.isClosed) return;
+		} else if (this.isImportantOnly) {
+			matchedLoreHeadings = new Set(candidateEntries.map(entry => entry.heading));
 		}
 
 		this.renderFilterBar(
@@ -293,7 +329,20 @@ export class LoreOverviewView extends ItemView {
 				matchedLoreHeadings,
 				() => { void this.reloadBoard(); },
 				renderComponent,
-				{ hideTabs: true }
+				{
+					getFiles: () => this.getEligibleChapterFiles(normalizedBookPath),
+					bookPath: normalizedBookPath === '/' ? '' : normalizedBookPath,
+					activeFilePath: this.activeFilePath,
+					onActiveFileChange: (nextPath) => {
+						this.activeFilePath = nextPath;
+					},
+					sortKey: this.sortKey,
+					sortDir: this.sortDir,
+					onSortChange: (nextKey, nextDir) => {
+						this.sortKey = nextKey;
+						this.sortDir = nextDir;
+					}
+				}
 			);
 
 			if (this.currentRenderId !== renderId || this.isClosed) {
@@ -332,6 +381,49 @@ export class LoreOverviewView extends ItemView {
 				}
 			});
 		}
+	}
+
+	private getEligibleChapterFiles(normalizedBookPath: string): TFile[] {
+		let bookFiles: TFile[] = [];
+		const isEligibleForList = (file: TFile): boolean => {
+			if (typeof this.plugin.cacheManager?.isEligibleForChapterList === 'function') {
+				return this.plugin.cacheManager.isEligibleForChapterList(file);
+			}
+			return true;
+		};
+
+		if (normalizedBookPath && normalizedBookPath !== '/') {
+			const bookFolder = typeof this.app.vault.getAbstractFileByPath === 'function'
+				? this.app.vault.getAbstractFileByPath(normalizedBookPath)
+				: null;
+			if (bookFolder instanceof TFolder) {
+				const list: TFile[] = [];
+				Vault.recurseChildren(bookFolder, (child: TAbstractFile) => {
+					if (child instanceof TFile && child.extension === 'md' && isEligibleForList(child)) {
+						list.push(child);
+					}
+				});
+				bookFiles = list;
+			} else if (typeof this.plugin.getTrackedMarkdownFiles === 'function') {
+				const prefix = `${normalizedBookPath}/`;
+				bookFiles = this.plugin.getTrackedMarkdownFiles().filter(f => f.path.startsWith(prefix) && isEligibleForList(f));
+			}
+		} else if (typeof this.plugin.getTrackedMarkdownFiles === 'function') {
+			bookFiles = this.plugin.getTrackedMarkdownFiles().filter(isEligibleForList);
+		}
+
+		const lorePath = this.plugin.settings?.loreFolderName || t('common.default-lore-folder-name');
+		return bookFiles.filter(file => {
+			if (this.plugin.settings?.enableStrictChapterMode
+				&& !ChapterSorter.isChapterFile(file.name)
+				&& !this.plugin.isFileInStrictChapterException?.(file)) {
+				return false;
+			}
+			if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
+				return false;
+			}
+			return true;
+		});
 	}
 
 	private swapBuffer(buffer: HTMLElement): void {
@@ -376,6 +468,7 @@ export class LoreOverviewView extends ItemView {
 	}
 
 	public clearSearchInput(): void {
+		this.loreFilterTags = [];
 		const input = this.container?.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
 		if (input) {
 			input.value = '';
@@ -392,51 +485,94 @@ export class LoreOverviewView extends ItemView {
 		}
 	}
 
+	private addFilterTag(rawTag: string): void {
+		const result = appendUniqueSearchTag(this.loreFilterTags, rawTag);
+		if (!result.added) return;
+		this.loreFilterTags = result.tags;
+		if (this.plugin.settings) {
+			this.plugin.settings.workbenchSearchHistory = rememberWorkbenchSearchHistory(
+				this.plugin.settings.workbenchSearchHistory,
+				result.added
+			);
+			if (typeof this.plugin.saveSettings === 'function') {
+				void this.plugin.saveSettings();
+			}
+		}
+	}
+
 	private renderFilterBar(
 		container: HTMLElement,
 		matchedCount: number,
 		totalCount: number
 	): void {
-		const bar = container.createDiv('wn-workbench-filter-bar');
-		bar.createSpan({
-			cls: 'wn-workbench-filter-count',
-			text: t('corkboard.filter-result-count', {
-				matched: matchedCount.toString(),
-				total: totalCount.toString()
-			})
-		});
-
-		const inputWrapper = bar.createDiv('wn-workbench-filter-input-wrapper');
-		const searchIcon = inputWrapper.createSpan('wn-workbench-filter-icon');
-		setIcon(searchIcon, 'search');
-
-		const input = inputWrapper.createEl('input', {
-			type: 'search',
-			cls: 'wn-workbench-filter-input'
-		});
-		input.value = this.loreFilterQuery;
-		input.placeholder = t('corkboard.filter-lore-placeholder');
-		input.setAttr('aria-label', input.placeholder);
-		input.setAttr('autocomplete', 'off');
-		input.spellcheck = false;
-
-		const clearButton = inputWrapper.createDiv('clickable-icon wn-workbench-filter-clear');
-		clearButton.setAttr('role', 'button');
-		clearButton.setAttr('tabindex', '0');
-		clearButton.setAttr('aria-label', t('corkboard.filter-clear'));
-		setIcon(clearButton, 'x');
-
-
-		bindFilterInputEvents({
-			input,
-			inputWrapper,
-			clearButton,
+		renderWorkbenchSearchBar({
+			container,
+			matchedCount,
+			totalCount,
+			query: this.loreFilterQuery,
+			tags: this.loreFilterTags,
+			placeholder: t('corkboard.filter-workbench-lore-placeholder'),
+			importantOnly: this.isImportantOnly,
+			onToggleImportant: () => {
+				this.isImportantOnly = !this.isImportantOnly;
+				this.currentRenderId++;
+				void this.reloadBoard();
+			},
+			onAddTag: (trimmed) => {
+				this.addFilterTag(trimmed);
+				this.loreFilterQuery = '';
+			},
+			onRemoveTag: (index) => {
+				if (index < 0 || index >= this.loreFilterTags.length) return;
+				const next = [...this.loreFilterTags];
+				next.splice(index, 1);
+				this.loreFilterTags = next;
+				this.pendingFilterFocus = {
+					start: this.loreFilterQuery.length,
+					end: this.loreFilterQuery.length
+				};
+				this.currentRenderId++;
+				void this.reloadBoard();
+			},
+			onClearAll: () => {
+				this.loreFilterTags = [];
+				this.loreFilterQuery = '';
+			},
+			onEscapeClearTags: () => {
+				if (this.loreFilterTags.length > 0) {
+					this.loreFilterTags = [];
+					const input = container.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
+					if (input) this.scheduleFilterRefresh(input, true);
+					return true;
+				}
+				return false;
+			},
 			onCompositionStart: () => {
 				this.currentRenderId++;
 				this.clearFilterTimer();
 			},
-			onRefresh: (immediate) => {
+			onRefresh: (input, immediate) => {
 				this.scheduleFilterRefresh(input, immediate);
+			},
+			historyList: this.plugin.settings?.workbenchSearchHistory ?? [],
+			onSelectHistory: (item) => {
+				this.addFilterTag(item);
+				this.pendingFilterFocus = {
+					start: this.loreFilterQuery.length,
+					end: this.loreFilterQuery.length
+				};
+				this.currentRenderId++;
+				void this.reloadBoard();
+			},
+			onClearHistory: async () => {
+				if (this.plugin.settings) {
+					this.plugin.settings.workbenchSearchHistory = [];
+				}
+				if (typeof this.plugin.saveSettings === 'function') {
+					await this.plugin.saveSettings();
+				}
+				this.currentRenderId++;
+				void this.reloadBoard();
 			}
 		});
 	}

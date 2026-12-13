@@ -25,8 +25,6 @@ import {
 	getTimelineItemLores,
 	getTimelineItemType,
 	isTimelineItemNonEmpty,
-	matchesPendingTimelineEvent,
-	normalizeTimelineEntryForSnapshot,
 	parseTimelineChapterList,
 	resolvePendingTimelineIndex,
 	resolveTimelineNodeRefIndex,
@@ -79,8 +77,6 @@ export {
 	timelineNodeKey,
 	filterTimelineEntries,
 	filterTimelineSpans,
-	parseLoreComment,
-	formatLoreComment,
 	parseTimelineChapterList,
 	serializeTimelineChapterList,
 	aggregateTimelineChapterLists,
@@ -689,14 +685,6 @@ export class TimelineManager {
 		});
 	}
 
-	private normalizeForSnapshot(entry: TimelineEntry): TimelineEntry {
-		return normalizeTimelineEntryForSnapshot(entry);
-	}
-
-	private matchesPendingEvent(candidate: PendingTimelineEvent, expected: PendingTimelineEvent): boolean {
-		return matchesPendingTimelineEvent(candidate, expected);
-	}
-
 	private resolvePendingIndex(
 		pendingEvents: PendingTimelineEvent[],
 		pendingId: string,
@@ -1158,7 +1146,8 @@ export class TimelineManager {
 	async syncChapterToEventItem(
 		chapterTarget: string | TFile,
 		targetEvents: { time?: string, entryIndex?: number, itemIndex?: number, expectedEntry?: TimelineEntry }[],
-		folderPath?: string
+		folderPath?: string,
+		options?: { append?: boolean }
 	): Promise<string> {
 		const folder = this.normalizeFolderPath(folderPath);
 		const frozenTargetEvents = targetEvents.map(target => ({
@@ -1269,21 +1258,23 @@ export class TimelineManager {
 					});
 				}
 
-				// STEP 2: Only after all targets are verified, remove existing links from all entries
-				for (const entry of latestEntries) {
-					if (entry.items) {
-						for (const item of entry.items) {
-							if (item.chapter) {
-								const chapters = parseTimelineChapterList(item.chapter);
-								const newChapters = chapters.filter(c => !isLinkMatching(c));
-								item.chapter = serializeTimelineChapterList(newChapters);
+				// STEP 2: Only after all targets are verified, remove existing links from all entries (unless appending)
+				if (!(options?.append && resolvedTargets.length > 0)) {
+					for (const entry of latestEntries) {
+						if (entry.items) {
+							for (const item of entry.items) {
+								if (item.chapter) {
+									const chapters = parseTimelineChapterList(item.chapter);
+									const newChapters = chapters.filter(c => !isLinkMatching(c));
+									item.chapter = serializeTimelineChapterList(newChapters);
+								}
 							}
+							entry.chapter = aggregateTimelineChapterLists(entry.items.map(it => it.chapter));
+						} else if (entry.chapter) {
+							const chapters = parseTimelineChapterList(entry.chapter);
+							const newChapters = chapters.filter(c => !isLinkMatching(c));
+							entry.chapter = serializeTimelineChapterList(newChapters);
 						}
-						entry.chapter = aggregateTimelineChapterLists(entry.items.map(it => it.chapter));
-					} else if (entry.chapter) {
-						const chapters = parseTimelineChapterList(entry.chapter);
-						const newChapters = chapters.filter(c => !isLinkMatching(c));
-						entry.chapter = serializeTimelineChapterList(newChapters);
 					}
 				}
 

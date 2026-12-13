@@ -16,3 +16,8 @@ export function showPluginNotice(message: string | DocumentFragment, duration?: 
 	if (!noticesEnabled()) return undefined;
 	return duration === undefined ? new Notice(message) : new Notice(message, duration);
 }
+
+/** Always show critical errors and explicit user-triggered test feedback even when regular notices are disabled. */
+export function showImportantNotice(message: string | DocumentFragment, duration?: number): Notice {
+	return duration === undefined ? new Notice(message) : new Notice(message, duration);
+}

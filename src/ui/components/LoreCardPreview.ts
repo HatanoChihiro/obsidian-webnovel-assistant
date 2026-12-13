@@ -176,10 +176,6 @@ export class LoreCardPreview extends Component {
 		this.targetEl.addEventListener('mouseleave', this.onTargetLeave);
 		this.targetEl.addEventListener('focus', this.onTargetEnter);
 		this.targetEl.addEventListener('blur', this.onTargetLeave);
-
-		if (this.hasBeenConnected) {
-			this.observeTargetAncestors();
-		}
 	}
 
 	/** 卡片头部的展开按钮入口：立即弹出（受总开关控制，移动端无 hover 时唯一入口） */
@@ -197,6 +193,7 @@ export class LoreCardPreview extends Component {
 		this.closeRequested = true;
 		this.clearTimers();
 		this.removePanel();
+		this.disconnectDomObserver();
 	}
 
 	override onunload(): void {
@@ -287,6 +284,9 @@ export class LoreCardPreview extends Component {
 
 	private onTargetLeave = (): void => {
 		this.clearShowTimeout();
+		if (!this.panelEl) {
+			this.disconnectDomObserver();
+		}
 		// 拖拽时指针必然离开卡片，此时不能因此关闭
 		if (this.dragState) return;
 		// 常驻 / 置顶模式下不因鼠标移开而关闭，仅手动关闭
@@ -925,6 +925,9 @@ export class LoreCardPreview extends Component {
 		this.isPinned = false;
 		this.isDetachedByDrag = false;
 		this.clearDoubleTapCandidate();
+		if (this.showTimeout === null) {
+			this.disconnectDomObserver();
+		}
 		if (panelEl) this.options.onClose?.();
 	}
 }

@@ -333,7 +333,7 @@ describe('LoreCardPreview', () => {
 		vi.unstubAllGlobals();
 	});
 
-	it('同一文档内多张卡片共享单个 MutationObserver，全部卸载后自动断开', () => {
+	it('同一文档内多张卡片共享单个 MutationObserver，仅在激活时观察并在全部卸载或关闭后自动断开', async () => {
 		let createdCount = 0;
 		const disconnectSpy = vi.fn();
 		vi.stubGlobal('MutationObserver', class {
@@ -361,6 +361,13 @@ describe('LoreCardPreview', () => {
 			file: { path: '设定/人物.md', basename: '人物' },
 			heading: '男主角'
 		} as never, plugin as never);
+
+		// 未打开预览时不挂载文档级 MutationObserver
+		expect(createdCount).toBe(0);
+
+		h1.preview.open();
+		p2.open();
+		await flushMicrotasks();
 
 		expect(createdCount).toBe(1);
 		h1.preview.unload();
@@ -825,9 +832,16 @@ describe('LoreCardPreview', () => {
 			};
 			expect(cardOptions.onEdit).toEqual(expect.any(Function));
 			cardOptions.onEdit?.(testEntry);
-			expect(loreEditMock.construct).toHaveBeenCalledWith(mockApp, {
-				app: mockApp, characterManager: mockPlugin.characterManager
-			}, testEntry, '/');
+			expect(loreEditMock.construct).toHaveBeenCalledWith(
+				mockApp,
+				expect.objectContaining({
+					app: mockApp,
+					characterManager: mockPlugin.characterManager
+				}),
+				testEntry,
+				'/',
+				undefined
+			);
 			expect(loreEditMock.open).toHaveBeenCalledTimes(1);
 			expect(mockPlugin.characterManager.getLoreContent).not.toHaveBeenCalled();
 			expect(mockPlugin.characterManager.updateLoreContent).not.toHaveBeenCalled();
@@ -1407,8 +1421,10 @@ describe('LoreCardPreview', () => {
 
 			const board = fixture.container.querySelector('.wn-lore-board-content');
 			const filters = board?.querySelector('.wn-lore-file-tabs');
-			expect(board?.children[0]).toBe(filters);
-			expect(board?.children[1]?.hasClass('wn-lore-board-layout')).toBe(true);
+			expect(filters).toBeTruthy();
+			expect(board?.children[0] === filters || board?.children[0]?.children[0] === filters).toBe(true);
+			const layoutEl = board?.querySelector('.wn-lore-board-layout');
+			expect(layoutEl).toBeTruthy();
 			const tabs = fixture.container.querySelectorAll('.wn-lore-file-tab');
 			expect(tabs).toHaveLength(3);
 			expect(tabs[0].hasClass('is-active')).toBe(true);
@@ -1420,8 +1436,8 @@ describe('LoreCardPreview', () => {
 			const counts = fixture.container.querySelectorAll('.wn-lore-file-tab-count').map(count => count.textContent);
 			expect(counts).toEqual(['3', '2', '1']);
 
-			const rows = fixture.container.querySelectorAll(layout === 'table' ? '.wn-lore-board-group' : '.wn-lore-file-panel');
-			expect(rows).toHaveLength(layout === 'table' ? 3 : 2);
+			const rows = fixture.container.querySelectorAll(layout === 'table' ? '.wn-lore-appearance-item' : '.wn-lore-card-wrapper');
+			expect(rows).toHaveLength(3);
 			expect(rows.every(row => row.hidden === false)).toBe(true);
 		});
 
@@ -1429,27 +1445,29 @@ describe('LoreCardPreview', () => {
 			const fixture = buildTableFixture();
 			await fixture.render();
 
-			const rows = fixture.container.querySelectorAll('.wn-lore-board-group');
-			const tabs = fixture.container.querySelectorAll('.wn-lore-file-tab');
 			const clickTab = (tab: MockElement) => {
-				const handler = tab.onclick as ((event: MouseEvent) => void) | undefined;
-				handler?.({} as MouseEvent);
+				tab.dispatchEvent('click');
 			};
-			// 行顺序按出现次数降序：男主角(人物) / 宗门(势力) / 女主角(人物)
-			clickTab(tabs[2]);
+			// 行顺序按总提及降序：男主角(人物) / 宗门(势力) / 女主角(人物)
+			clickTab(fixture.container.querySelectorAll('.wn-lore-file-tab')[2]);
 			await flushMicrotasks(1);
 
-			expect(rows.map(row => row.hidden)).toEqual([true, false, true]);
+			expect(
+				fixture.container.querySelectorAll('.wn-lore-appearance-name-btn').map(el => el.textContent)
+			).toEqual(['宗门']);
 			expect(fixture.settings.loreBoardActiveFile).toBe('设定/势力.md');
 			expect(fixture.saveSettings).toHaveBeenCalledTimes(1);
-			expect(tabs[2].hasClass('is-active')).toBe(true);
-			expect(tabs[0].hasClass('is-active')).toBe(false);
+			const tabsAfterFilter = fixture.container.querySelectorAll('.wn-lore-file-tab');
+			expect(tabsAfterFilter[2].hasClass('is-active')).toBe(true);
+			expect(tabsAfterFilter[0].hasClass('is-active')).toBe(false);
 
-			clickTab(tabs[0]);
+			clickTab(tabsAfterFilter[0]);
 			await flushMicrotasks(1);
-			expect(rows.every(row => row.hidden === false)).toBe(true);
-			expect(fixture.settings.loreBoardActiveFile).toBeUndefined();
-			expect(tabs[0].hasClass('is-active')).toBe(true);
+			expect(
+				fixture.container.querySelectorAll('.wn-lore-appearance-name-btn').map(el => el.textContent)
+			).toEqual(['男主角', '宗门', '女主角']);
+			expect(fixture.settings.loreBoardActiveFile).toBe('');
+			expect(fixture.container.querySelectorAll('.wn-lore-file-tab')[0].hasClass('is-active')).toBe(true);
 		});
 
 		it('打开看板时沿用上次选择的设定文件，并过滤表格行', async () => {
@@ -1457,10 +1475,11 @@ describe('LoreCardPreview', () => {
 			await fixture.render();
 
 			const tabs = fixture.container.querySelectorAll('.wn-lore-file-tab');
-			const rows = fixture.container.querySelectorAll('.wn-lore-board-group');
 			expect(tabs).toHaveLength(3);
 			expect(tabs[1].hasClass('is-active')).toBe(true);
-			expect(rows.map(row => row.hidden)).toEqual([false, true, false]);
+			expect(
+				fixture.container.querySelectorAll('.wn-lore-appearance-name-btn').map(el => el.textContent)
+			).toEqual(['男主角', '女主角']);
 		});
 
 		it('仅有一个设定文件时不渲染选项卡，全部行保持可见', async () => {
@@ -1468,7 +1487,7 @@ describe('LoreCardPreview', () => {
 			await fixture.render();
 
 			expect(fixture.container.querySelectorAll('.wn-lore-file-tab')).toHaveLength(0);
-			const rows = fixture.container.querySelectorAll('.wn-lore-board-group');
+			const rows = fixture.container.querySelectorAll('.wn-lore-appearance-item');
 			expect(rows).toHaveLength(3);
 			expect(rows.every(row => row.hidden === false)).toBe(true);
 		});
@@ -1547,11 +1566,13 @@ describe('LoreCardPreview', () => {
 				currentBookPath: '小说'
 			});
 
-			const rows = container.querySelectorAll('.wn-lore-board-group');
+			container.querySelector('.wn-lore-appearance-expand-all-btn')?.dispatchEvent('click');
+
+			const rows = container.querySelectorAll('.wn-lore-appearance-item');
 			expect(rows).toHaveLength(2);
 
 			// 设定行本身仍按全书总出现次数降序：主角(22) > 配角(7)
-			expect(rows.map(row => row.querySelector('.wn-lore-board-group-title')?.textContent)).toEqual(['主角', '配角']);
+			expect(rows.map(row => row.querySelector('.wn-lore-appearance-name-btn')?.textContent)).toEqual(['主角', '配角']);
 
 			const mainCards = rows[0].querySelectorAll('.wn-lore-board-mini-card');
 			expect(mainCards.map(card => card.querySelector('.wn-lore-board-mini-card-title')?.textContent)).toEqual([
@@ -1668,8 +1689,10 @@ describe('LoreCardPreview', () => {
 				currentBookPath: '小说'
 			});
 
-			const rows = container.querySelectorAll('.wn-lore-board-group');
-			expect(rows.map(row => row.querySelector('.wn-lore-board-group-title')?.textContent)).toEqual([
+			container.querySelector('.wn-lore-appearance-expand-all-btn')?.dispatchEvent('click');
+
+			const rows = container.querySelectorAll('.wn-lore-appearance-item');
+			expect(rows.map(row => row.querySelector('.wn-lore-appearance-name-btn')?.textContent)).toEqual([
 				'并列最高',
 				'次数相同',
 				'单章人物'

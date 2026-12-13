@@ -12,17 +12,18 @@ interface MergeChoice {
 export class ChapterMergeDirectoryModal extends Modal {
 	constructor(app: App, private choices: MergeChoice[], private choose: (path: string) => void) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-merge-picker-window');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-pinned-shell', 'wn-merge-picker-window');
 	}
 
 	onOpen(): void {
 		this.setTitle(t('merge.directory'));
-		const input = this.contentEl.createEl('input', { type: 'search', cls: 'wn-merge-picker-search' });
+		const pinnedHeader = this.contentEl.createDiv({ cls: 'wn-modal-pinned-header' });
+		const input = pinnedHeader.createEl('input', { type: 'search', cls: 'wn-merge-picker-search' });
 		input.placeholder = t('merge.search-placeholder');
 		input.setAttribute('aria-label', t('merge.search-placeholder'));
-		const status = this.contentEl.createDiv({ cls: 'wn-merge-picker-hint' });
+		const status = pinnedHeader.createDiv({ cls: 'wn-merge-picker-hint' });
 		status.setAttribute('role', 'status');
-		const results = this.contentEl.createDiv({ cls: 'wn-merge-picker-results' });
+		const results = this.contentEl.createDiv({ cls: 'wn-merge-picker-results wn-modal-scroll-body' });
 		const render = (): void => {
 			const query = input.value.trim().toLocaleLowerCase();
 			const matches = this.choices.filter(choice => choice.label.toLocaleLowerCase().includes(query));
@@ -60,19 +61,20 @@ export class ChapterMergeSelectionModal extends Modal {
 		private changed: () => void
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-merge-picker-window');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-pinned-shell', 'wn-merge-picker-window');
 	}
 
 	onOpen(): void {
 		this.active = true;
 		this.setTitle(t('merge.range'));
-		this.contentEl.createDiv({ text: t('merge.range-hint'), cls: 'wn-merge-picker-hint' });
+		const body = this.contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+		body.createDiv({ text: t('merge.range-hint'), cls: 'wn-merge-picker-hint' });
 		const choices = mergeChapterChoices(this.items);
 		let start = choices[0];
 		let end = choices[choices.length - 1];
-		const startLabel = this.contentEl.createEl('label', { text: t('merge.range-start') });
+		const startLabel = body.createEl('label', { text: t('merge.range-start') });
 		const startButton = startLabel.createEl('button', { text: start?.label ?? '', cls: 'wn-merge-picker-result' });
-		const endLabel = this.contentEl.createEl('label', { text: t('merge.range-end') });
+		const endLabel = body.createEl('label', { text: t('merge.range-end') });
 		const endButton = endLabel.createEl('button', { text: end?.label ?? '', cls: 'wn-merge-picker-result' });
 		const pick = (isStart: boolean): void => {
 			this.child = new ChapterMergeDirectoryModal(this.app, choices, path => {
@@ -86,7 +88,7 @@ export class ChapterMergeSelectionModal extends Modal {
 		};
 		startButton.onclick = () => pick(true);
 		endButton.onclick = () => pick(false);
-		const actions = this.contentEl.createDiv({ cls: 'wn-merge-picker-actions' });
+		const actions = this.contentEl.createDiv({ cls: 'wn-merge-picker-actions wn-modal-pinned-footer' });
 		for (const checked of [true, false]) {
 			const button = actions.createEl('button', { text: t(checked ? 'merge.range-select' : 'merge.range-deselect') });
 			button.disabled = !start || !end;

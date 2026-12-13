@@ -48,6 +48,12 @@ export class MockElement {
 		return this.children[0] ?? null;
 	}
 
+	get nextSibling(): MockElement | null {
+		if (!this.parentElement) return null;
+		const idx = this.parentElement.children.indexOf(this);
+		return idx !== -1 ? (this.parentElement.children[idx + 1] ?? null) : null;
+	}
+
 	get classList() {
 		return {
 			add: (...tokens: string[]) => {
@@ -153,6 +159,26 @@ export class MockElement {
 		child.parentElement = this;
 		this.children.push(child);
 		return child;
+	}
+
+	insertBefore(newChild: MockElement, referenceChild: MockElement | null) {
+		if (!referenceChild) {
+			return this.appendChild(newChild);
+		}
+		const refIdx = this.children.indexOf(referenceChild);
+		if (refIdx === -1) {
+			throw new Error('Failed to execute insertBefore: reference node is not a child of this node');
+		}
+		if (newChild.parentElement) {
+			const oldIdx = newChild.parentElement.children.indexOf(newChild);
+			if (oldIdx !== -1) {
+				newChild.parentElement.children.splice(oldIdx, 1);
+			}
+		}
+		const insertIdx = this.children.indexOf(referenceChild);
+		newChild.parentElement = this;
+		this.children.splice(insertIdx, 0, newChild);
+		return newChild;
 	}
 
 	createDiv(opts?: string | { cls?: string; text?: string }) {

@@ -1,6 +1,10 @@
 import type { App, Editor } from 'obsidian';
 import { TFile, normalizePath } from 'obsidian';
-import type { ForeshadowingEntry, ParsedForeshadowingEntry } from '../types/foreshadowing';
+import type {
+	ForeshadowingEntry,
+	ParsedForeshadowingEntry,
+	ForeshadowingExpectedRecovery
+} from '../types/foreshadowing';
 import { ForeshadowingStatus } from '../types/foreshadowing';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { SerializedWriter } from '../utils/SerializedWriter';
@@ -61,33 +65,35 @@ export class ForeshadowingManager {
 	}
 
 	/**
+	 * 按书籍文件夹路径创建或获取伏笔文件（供无正文规划场景直接创建）
+	 */
+	async ensureForeshadowingFileByFolder(folderPath: string): Promise<TFile> {
+		const folder = folderPath === '/' ? '' : folderPath.replace(/^\/+|\/+$/g, '');
+		const existing = this.findForeshadowingFile(folder);
+		const expectedName = this.plugin.settings.foreshadowing?.fileName || getDefaultFileName('foreshadowingFileName');
+		if (existing) {
+			if (existing.name !== expectedName + '.md') {
+				const newPath = normalizePath(folder ? `${folder}/${expectedName}.md` : `${expectedName}.md`);
+				try { await this.app.fileManager.renameFile(existing, newPath); } catch (e) { console.warn('[ForeshadowingManager] 重命名伏笔文件失败:', e); }
+			}
+			const found = this.app.vault.getAbstractFileByPath(normalizePath(folder ? `${folder}/${expectedName}.md` : `${expectedName}.md`));
+			return found instanceof TFile ? found : existing;
+		}
+
+		const path = normalizePath(folder ? `${folder}/${expectedName}.md` : `${expectedName}.md`);
+		if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
+			await this.app.vault.createFolder(folder);
+		}
+		return await this.app.vault.create(path, '');
+	}
+
+	/**
 	 * 创建伏笔文件（空文件，不添加标题）
 	 * 如已有任何语言版本则直接返回
 	 */
 	async createForeshadowingFile(sourceFile: TFile): Promise<TFile> {
 		const folder = findBookRoot(this.app, this.plugin, sourceFile);
-		// 检查是否已有伏笔文件（多语言查找）
-		const existing = this.findForeshadowingFile(folder);
-		if (existing) {
-			// 如果找到的文件名与当前设置不一致，自动重命名
-			const expectedName = this.plugin.settings.foreshadowing?.fileName || getDefaultFileName('foreshadowingFileName');
-			if (existing.name !== expectedName + '.md') {
-				const newPath = normalizePath(folder + '/' + expectedName + '.md');
-				try { await this.app.fileManager.renameFile(existing, newPath); } catch (e) { console.warn('[ForeshadowingManager] 重命名伏笔文件失败:', e); }
-			}
-			const found = this.app.vault.getAbstractFileByPath(normalizePath(folder + '/' + expectedName + '.md'));
-				return found instanceof TFile ? found : existing;
-		}
-
-		const path = this.getForeshadowingFilePath(sourceFile);
-
-		// 确保文件夹存在
-		if (folder && !this.app.vault.getAbstractFileByPath(folder)) {
-			await this.app.vault.createFolder(folder);
-		}
-
-		// 创建空文件，不添加标题（避免影响第一条伏笔的解析）
-		return await this.app.vault.create(path, '');
+		return this.ensureForeshadowingFileByFolder(folder);
 	}
 
 	/**
@@ -119,34 +125,22 @@ export class ForeshadowingManager {
 
 	/**
 	 * 完整的标注伏笔流程：检查文件、必要时创建、追加条目
-	 * 如果伏笔文件中已存在相同说明的条目，则将新引用追加到该条目
+	 * 如果伏笔文件中已存在相同说明的条目，则将新引用追加到该条目（若原条目为「待埋设」则自动转为「未回收」）
 	 * @returns 伏笔文件，供调用方决定是否打开
 	 */
 	async addForeshadowing(
 		sourceFile: TFile,
 		content: string,
 		description: string,
-		tags: string[]
+		tags: string[],
+		options?: {
+			expectedRecovery?: ForeshadowingExpectedRecovery;
+			important?: boolean;
+		}
 	): Promise<{ file: TFile; merged: boolean }> {
 		return this.writer.enqueue(async () => {
-			let targetFile: TFile | null = null;
-
 			const folder = findBookRoot(this.app, this.plugin, sourceFile);
-			const foundFile = this.findForeshadowingFile(folder);
-			if (foundFile) {
-				// 如果找到的文件名与当前设置不一致，自动重命名
-				const expectedName = this.plugin.settings.foreshadowing?.fileName || getDefaultFileName('foreshadowingFileName');
-				if (foundFile.name !== expectedName + '.md') {
-					const newPath = normalizePath(folder + '/' + expectedName + '.md');
-					try { await this.app.fileManager.renameFile(foundFile, newPath); } catch (e) { console.warn('[ForeshadowingManager] 重命名伏笔文件失败:', e); }
-				}
-				const targetPath = normalizePath(folder + '/' + expectedName + '.md');
-				const abstractFile = this.app.vault.getAbstractFileByPath(targetPath);
-				if (!(abstractFile instanceof TFile)) return { file: sourceFile, merged: false };
-				targetFile = abstractFile;
-			} else {
-				targetFile = await this.createForeshadowingFile(sourceFile);
-			}
+			const targetFile = await this.ensureForeshadowingFileByFolder(folder);
 
 			const now = window.moment().format('YYYY-MM-DD HH:mm');
 			const sourceLink = ChapterSorter.generateChapterLinktext(
@@ -173,6 +167,21 @@ export class ForeshadowingManager {
 							time: now,
 							text: content.trim()
 						});
+						// 若原条目处于「待埋设」规划状态，正文埋设后自动流转为「未回收」
+						if (entry.status === ForeshadowingStatus.Planned) {
+							entry.status = ForeshadowingStatus.Pending;
+						}
+						// 合并新增标签
+						if (tags.length > 0) {
+							entry.tags = [...new Set([...entry.tags, ...tags])];
+						}
+						// 若原条目尚未设定预计回收而本次传入了预计回收，则补充写入
+						if (options?.expectedRecovery && !entry.expectedRecovery) {
+							entry.expectedRecovery = options.expectedRecovery;
+						}
+						if (options?.important) {
+							entry.important = true;
+						}
 						
 						const formatted = ForeshadowingParser.formatParsedEntry(entry);
 						merged = true;
@@ -188,15 +197,131 @@ export class ForeshadowingManager {
 					tags,
 					status: ForeshadowingStatus.Pending,
 					createdAt: now,
+					expectedRecovery: options?.expectedRecovery,
+					important: options?.important
 				};
 				
 				const formatted = this.formatEntry(entry);
 				// 确保文件末尾有换行再追加
-				const separator = existingContent.endsWith('\n') ? '' : '\n';
+				const separator = !existingContent || existingContent.endsWith('\n') ? '' : '\n';
 				return existingContent + separator + formatted;
 			});
 			
 			return { file: targetFile, merged };
+		});
+	}
+
+	/**
+	 * 在面板中直接新增规划伏笔（无正文出处，初始状态为「待埋设」）
+	 */
+	async addPlannedForeshadowing(
+		folderPath: string,
+		payload: {
+			description: string;
+			tags: string[];
+			expectedRecovery?: ForeshadowingExpectedRecovery;
+			important?: boolean;
+		}
+	): Promise<{ file: TFile; created: boolean }> {
+		return this.writer.enqueue(async () => {
+			const targetFile = await this.ensureForeshadowingFileByFolder(folderPath);
+			const now = window.moment().format('YYYY-MM-DD HH:mm');
+			const trimmedDesc = payload.description.trim();
+			let created = false;
+
+			await this.app.vault.process(targetFile, (existingContent) => {
+				const existing = this.findEntryByDescription(existingContent, trimmedDesc);
+				if (existing.found) {
+					return existingContent;
+				}
+				const entry: ForeshadowingEntry = {
+					sourceFile: '',
+					content: '',
+					description: trimmedDesc,
+					tags: payload.tags,
+					status: ForeshadowingStatus.Planned,
+					createdAt: now,
+					expectedRecovery: payload.expectedRecovery,
+					important: payload.important
+				};
+				const formatted = this.formatEntry(entry);
+				const separator = !existingContent || existingContent.endsWith('\n') ? '' : '\n';
+				created = true;
+				return existingContent + separator + formatted;
+			});
+
+			return { file: targetFile, created };
+		});
+	}
+
+	/**
+	 * 编辑已有伏笔条目（支持修改说明、标签、状态、预计回收、重要标记及维护引用/回收记录）
+	 */
+	async updateForeshadowingEntry(
+		targetFile: TFile,
+		originalDescription: string,
+		updates: {
+			description: string;
+			tags: string[];
+			status: ForeshadowingStatus;
+			expectedRecovery?: ForeshadowingExpectedRecovery;
+			important?: boolean;
+			contents?: ParsedForeshadowingEntry['contents'];
+			recoveryLogs?: ParsedForeshadowingEntry['recoveryLogs'];
+		}
+	): Promise<{ success: boolean; conflict?: boolean }> {
+		return this.writer.enqueue(async () => {
+			let success = false;
+			let conflict = false;
+			const nextDesc = updates.description.trim();
+
+			await this.app.vault.process(targetFile, (content) => {
+				const foundOrigin = this.findEntryByDescription(content, originalDescription);
+				if (!foundOrigin.found || foundOrigin.startPos === -1) return content;
+
+				if (nextDesc !== originalDescription.trim()) {
+					const dup = this.findEntryByDescription(content, nextDesc);
+					if (dup.found && dup.startPos !== foundOrigin.startPos) {
+						conflict = true;
+						return content;
+					}
+				}
+
+				const parsed = this.parseEntries(foundOrigin.matchedText);
+				if (parsed.length === 0) return content;
+
+				const entry = parsed[0];
+				entry.description = nextDesc;
+				entry.tags = updates.tags;
+				entry.status = updates.status;
+				entry.expectedRecovery = updates.expectedRecovery;
+				if (updates.important !== undefined) {
+					entry.important = updates.important;
+				}
+				if (updates.contents !== undefined) {
+					entry.contents = updates.contents;
+					if (entry.contents.length === 0) {
+						entry.sourceFile = '';
+					} else if (!entry.sourceFile) {
+						entry.sourceFile = entry.contents[0].source;
+					}
+				}
+				if (updates.recoveryLogs !== undefined) {
+					entry.recoveryLogs = updates.recoveryLogs;
+					if (entry.recoveryLogs.length === 0) {
+						entry.recoveryFiles = undefined;
+						entry.recoveredAts = undefined;
+						entry.recoveryFile = undefined;
+						entry.recoveredAt = undefined;
+					}
+				}
+
+				const formatted = ForeshadowingParser.formatParsedEntry(entry);
+				success = true;
+				return content.slice(0, foundOrigin.startPos) + formatted + content.slice(foundOrigin.endPos);
+			});
+
+			return { success, conflict };
 		});
 	}
 
@@ -366,10 +491,10 @@ export class ForeshadowingManager {
 				if (!isFound) return content;
 
 				let newText = matchedText;
-				const statusPattern = /(\*\*(?:状态|狀態|ステータス|Status)\*\*：)(未回收|未回収|pending|Pending|Unresolved)/;
+				const statusPattern = /(\*\*(?:状态|狀態|ステータス|Status)\*\*[：:])(待埋设|待埋設|設置予定|planned|Planned|未回收|未回収|pending|Pending|Unresolved|阶段回收中|階段回收中|段階的回収中|Resolution in Progress|Partially Recovered)/;
 				if (statusPattern.test(newText)) {
 					found = true;
-					newText = newText.replace(statusPattern, (match, p1) => {
+					newText = newText.replace(statusPattern, (_match, p1: string) => {
 						return `${p1}${getForeshadowingStatusText(ForeshadowingStatus.Deprecated)}`;
 					});
 				} else {
@@ -383,7 +508,7 @@ export class ForeshadowingManager {
 	}
 
 	/**
-	 * 将指定条目从已废弃恢复为未回收
+	 * 将指定条目从已废弃恢复为待埋设（无正文出处）或未回收（已有正文出处）
 	 */
 	async markAsPending(
 		targetFile: TFile,
@@ -395,12 +520,16 @@ export class ForeshadowingManager {
 				const { found: isFound, startPos, endPos, matchedText } = this.findEntryByDescription(content, description);
 				if (!isFound) return content;
 
+				const parsed = this.parseEntries(matchedText);
+				const hasSourceQuotes = parsed.length > 0 && (parsed[0].contents.length > 0 || Boolean(parsed[0].sourceFile));
+				const restoreStatus = hasSourceQuotes ? ForeshadowingStatus.Pending : ForeshadowingStatus.Planned;
+
 				let newText = matchedText;
-				const statusPattern = /(\*\*(?:状态|狀態|ステータス|Status)\*\*：)(已废弃|已廢棄|破棄済み|deprecated|Deprecated|Abandoned)/;
+				const statusPattern = /(\*\*(?:状态|狀態|ステータス|Status)\*\*[：:])(已废弃|已廢棄|破棄済み|deprecated|Deprecated|Abandoned)/;
 				if (statusPattern.test(newText)) {
 					found = true;
-					newText = newText.replace(statusPattern, (match, p1) => {
-						return `${p1}${getForeshadowingStatusText(ForeshadowingStatus.Pending)}`;
+					newText = newText.replace(statusPattern, (_match, p1: string) => {
+						return `${p1}${getForeshadowingStatusText(restoreStatus)}`;
 					});
 				} else {
 					return content;
@@ -471,13 +600,17 @@ export class ForeshadowingManager {
 			});
 		});
 	}
-	async getExistingTags(sourceFile: TFile): Promise<string[]> {
-		const folder = sourceFile.parent?.path || '';
-		const foreshadowFile = this.getForeshadowingFileByFolder(folder);
+	async getExistingTagsByFolder(folderPath: string): Promise<string[]> {
+		const foreshadowFile = this.getForeshadowingFileByFolder(folderPath);
 		if (!foreshadowFile) return [];
 		const content = await this.app.vault.cachedRead(foreshadowFile);
 		const entries = this.parseEntries(content);
 		return [...new Set(entries.flatMap(e => e.tags))];
+	}
+
+	async getExistingTags(sourceFile: TFile): Promise<string[]> {
+		const folder = findBookRoot(this.app, this.plugin, sourceFile) || '';
+		return this.getExistingTagsByFolder(folder);
 	}
 
 	async getExistingDescriptions(sourceFile: TFile): Promise<string[]> {

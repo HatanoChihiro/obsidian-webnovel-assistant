@@ -50,8 +50,21 @@ body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p:not(:empty
 body.wn-card-indent-active .wn-lore-card .wn-lore-card-body p:empty::before,
 body.wn-card-indent-active .wn-lore-card .wn-lore-markdown p:empty::before,
 body.wn-card-indent-active .webnovel-lore-popover .wn-lore-card-body p:empty::before,
-body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p:empty::before {
+body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p:empty::before,
+body.wn-card-indent-active .wn-lore-card .wn-lore-markdown p:is(.wn-lore-inline-evo-host, .wn-lore-inline-lines)::before,
+body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p:is(.wn-lore-inline-evo-host, .wn-lore-inline-lines)::before {
 	display: none;
+}
+
+body.wn-card-indent-active .wn-lore-card .wn-lore-markdown p.wn-lore-inline-evo-host > .wn-lore-inline-evo-row > .wn-lore-inline-evo-content::before,
+body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p.wn-lore-inline-evo-host > .wn-lore-inline-evo-row > .wn-lore-inline-evo-content::before,
+body.wn-card-indent-active .wn-lore-card .wn-lore-markdown p.wn-lore-inline-lines > .wn-lore-inline-line:first-child:not(.wn-lore-inline-evo-host)::before,
+body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p.wn-lore-inline-lines > .wn-lore-inline-line:first-child:not(.wn-lore-inline-evo-host)::before,
+body.wn-card-indent-active .wn-lore-card .wn-lore-markdown p.wn-lore-inline-lines > .wn-lore-inline-line:first-child > .wn-lore-inline-evo-row > .wn-lore-inline-evo-content::before,
+body.wn-card-indent-active .webnovel-lore-popover .wn-lore-markdown p.wn-lore-inline-lines > .wn-lore-inline-line:first-child > .wn-lore-inline-evo-row > .wn-lore-inline-evo-content::before {
+	content: "";
+	display: inline-block;
+	width: var(--wn-card-indent, 2em);
 }
 
 .wn-lore-card .wn-lore-card-body p .wn-soft-break-spacer,

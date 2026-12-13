@@ -44,6 +44,7 @@
 		margin-bottom: 6px;
 		width: 100%;
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: center;
 		align-items: center;
 		gap: 8px;
@@ -52,6 +53,10 @@
 	body.is-phone .wn-corkboard-header-buttons button,
 	body.is-phone .wn-corkboard-header-buttons div[class*="-btn"],
 	body.is-phone .wn-timeline-add-node-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 32px;
 		font-size: var(--wn-phone-font-control);
 		padding: 0.3em 0.625em;
 		border-radius: 4px;
@@ -184,8 +189,7 @@
 		flex-shrink: 0;
 	}
 
-	body.is-phone .wn-timeline-content,
-	body.is-phone .wn-timeline-card {
+	body.is-phone .wn-timeline-content {
 		padding: var(--wn-phone-card-body-padding);
 		font-size: 1em;
 	}
@@ -288,46 +292,6 @@
 	}
 
 	/* 设定看板 - 表格模式 (Table Mode) 手机端精细微缩 */
-	body.is-phone .wn-lore-board-group {
-		padding: var(--wn-phone-card-body-padding);
-		margin-bottom: 6px;
-		border-radius: 6px;
-	}
-
-	body.is-phone .wn-lore-board-group-header {
-		margin-top: 2px;
-		margin-bottom: 4px;
-		padding-bottom: 4px;
-	}
-
-	body.is-phone .wn-lore-board-group-title {
-		font-size: var(--wn-phone-font-title);
-		font-weight: 600;
-	}
-
-	body.is-phone .wn-lore-board-group-count {
-		font-size: var(--wn-phone-font-meta);
-	}
-
-	body.is-phone .wn-lore-board-group-relations {
-		gap: 3px 8px;
-		margin-left: 6px;
-	}
-
-	body.is-phone .wn-lore-board-relation-item {
-		gap: 3px;
-		font-size: var(--wn-phone-font-body);
-	}
-
-	body.is-phone .wn-lore-board-relation-badge {
-		font-size: var(--wn-phone-font-meta);
-		padding: 1px 3px;
-	}
-
-	body.is-phone .wn-lore-board-relation-targets {
-		font-size: var(--wn-phone-font-body);
-	}
-
 	body.is-phone .wn-lore-board-cards {
 		gap: 4px;
 	}
@@ -340,16 +304,15 @@
 	}
 
 	body.is-phone .wn-lore-board-layout-table .wn-lore-board-mini-card-title {
-		font-size: calc(var(--wn-phone-font-title) - 2px);
+		font-size: var(--wn-phone-font-title);
 	}
 
 	body.is-phone .wn-lore-board-layout-table .wn-lore-board-mini-card-count {
-		font-size: calc(var(--wn-phone-font-meta) - 1px);
+		font-size: var(--wn-phone-font-meta);
 	}
 
 	/* 伏笔侧面板卡片与回收/废弃按钮字体恢复侧栏标准字号 */
-	body.is-phone .wn-foreshadowing-entry-card,
-	body.is-phone .wn-foreshadowing-card {
+	body.is-phone .wn-foreshadowing-entry-card {
 		padding: var(--wn-phone-card-padding);
 		margin-bottom: 10px;
 		font-size: 1em;

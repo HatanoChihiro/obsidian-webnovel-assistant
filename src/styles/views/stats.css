@@ -46,41 +46,46 @@
 
 /* Stats Tab Group */
 
-.wn-stats-tab-btn {
+.wn-history-stats-modal button.wn-stats-tab-btn {
 	background: var(--background-secondary);
 	border: 1px solid var(--background-modifier-border);
 	box-shadow: none;
 	color: var(--text-muted);
 	cursor: pointer;
-	padding: 4px 8px;
-	border-radius: 4px;
-	transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+	padding: 4px 10px;
+	height: auto;
+	min-height: 0;
+	line-height: 1.3;
+	border-radius: var(--radius-s, 4px);
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 	font-family: var(--font-interface);
 	font-weight: 500;
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 }
 
 
 /* Stats Tab Btn */
-.wn-stats-tab-btn:hover {
+.wn-history-stats-modal button.wn-stats-tab-btn:hover {
 	background: var(--background-modifier-hover);
 	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
 	color: var(--text-normal);
+	box-shadow: none;
 }
 
 
-.wn-stats-tab-btn:focus-visible {
+.wn-history-stats-modal button.wn-stats-tab-btn:focus-visible {
 	outline: 2px solid var(--wn-control-focus);
 	outline-offset: 1px;
 }
 
 
-.wn-stats-tab-btn.is-active,
-.wn-stats-tab-btn[aria-pressed="true"] {
+.wn-history-stats-modal button.wn-stats-tab-btn.is-active,
+.wn-history-stats-modal button.wn-stats-tab-btn[aria-pressed="true"] {
 	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
 	border-color: var(--interactive-accent);
 	color: var(--text-normal);
 	font-weight: 600;
+	box-shadow: none;
 }
 
 
@@ -149,6 +154,28 @@
 	gap: 4px;
 }
 
+.wn-stats-filter-mobile {
+	display: none;
+	align-items: center;
+	gap: 6px;
+}
+
+.wn-history-stats-modal button.wn-stats-filter-select {
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-body);
+	font-weight: 500;
+	padding: 0 6px 0 8px;
+	height: 28px;
+	border-radius: var(--radius-s, 4px);
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	box-shadow: none;
+	color: var(--text-normal);
+	box-sizing: border-box;
+	min-width: 0;
+	cursor: pointer;
+}
+
 
 /* Chart scroll container */
 
@@ -189,9 +216,10 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 /* Stats Large Chart Container */
 .wn-stats-large-chart-container {
 	position: relative;
-	height: 160px;
+	height: 180px;
 	padding: 8px 4px;
 	margin-top: 8px;
+	box-sizing: border-box;
 }
 
 
@@ -209,10 +237,20 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 	align-items: center;
 	justify-content: flex-end;
 	height: 100%;
-	min-width: 36px;
+	min-width: 44px;
 	max-width: 60px;
 	flex: 1;
 	z-index: 1;
+}
+
+
+.wn-stats-bar-track {
+	flex: 1 1 0;
+	min-height: 0;
+	width: 100%;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
 }
 
 
@@ -249,18 +287,6 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 	font-family: var(--font-monospace);
 	white-space: nowrap;
 	flex-shrink: 0;
-}
-
-
-.wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars {
-	min-width: 100%;
-	width: max-content;
-}
-
-
-.wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-label,
-.wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-value {
-	display: none;
 }
 
 
@@ -424,7 +450,7 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 	border: 1px dashed var(--background-modifier-border);
 	border-radius: 8px;
 	background: color-mix(in srgb, var(--background-primary) 50%, transparent);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	margin-bottom: 12px;
 }
 
@@ -439,12 +465,12 @@ body .wn-history-stats-modal .wn-stats-chart-scroll-wrapper:hover::-webkit-scrol
 
 /* Right column efficiency metrics: adaptive in narrow space */
 
-.wn-homepage-grid-right .wn-stats-efficiency-row {
+.wn-homepage-cell-stats .wn-stats-efficiency-row {
 	flex-wrap: wrap;
 }
 
 
-.wn-homepage-grid-right .wn-stats-efficiency-card {
+.wn-homepage-cell-stats .wn-stats-efficiency-card {
 	min-width: 80px;
 }
 

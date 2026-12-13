@@ -1,17 +1,22 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import type { App, TFile } from 'obsidian';
 import { Modal, Setting, MarkdownView } from 'obsidian';
-import type { ForeshadowingSettings } from '../types/foreshadowing';
+import type { ForeshadowingExpectedRecovery, ParsedForeshadowingEntry } from '../types/foreshadowing';
 import type { ChapterSorterContext } from '../services/ChapterSorter';
 import { t } from '../i18n';
+import { getForeshadowingStatusText } from '../i18n/data-keys';
 import { ChapterSorter } from '../services/ChapterSorter';
 import { getFileVolumePath } from '../utils/chapterDisplayOrder';
+import { SearchableSelect } from './components/SearchableSelect';
+import { ForeshadowingExpectedRecoveryPicker } from './components/ForeshadowingExpectedRecoveryPicker';
+import {
+	loadForeshadowingTimelineNodes,
+	parseForeshadowingTagsInput,
+	renderForeshadowingTagInput,
+	type ForeshadowingModalPlugin
+} from './components/ForeshadowingModalHelpers';
 
-export interface ForeshadowingInputModalPlugin {
-	settings: {
-		foreshadowing?: Pick<ForeshadowingSettings, 'defaultTags'>;
-	};
-}
+export type ForeshadowingInputModalPlugin = ForeshadowingModalPlugin;
 
 export interface ForeshadowingRecoveryModalPlugin extends ChapterSorterContext {
 	lastFilePath?: string;
@@ -29,30 +34,35 @@ export class ForeshadowingInputModal extends Modal {
 	private plugin: ForeshadowingInputModalPlugin;
 	private sourceFileName: string;
 	private selectedContent: string;
-	private onSubmit: (description: string, tags: string[]) => void;
+	private onSubmit: (description: string, tags: string[], expectedRecovery?: ForeshadowingExpectedRecovery) => void;
 	private extraTags: string[];
 	private existingDescriptions: string[];
+	private folderPath: string;
 
 	private descriptionEl!: HTMLTextAreaElement;
 	private tagsEl!: HTMLInputElement;
+	private expectedPicker!: ForeshadowingExpectedRecoveryPicker;
+	private focusTimer: { win: Window; id: number } | null = null;
 
 	constructor(
 		app: App,
 		plugin: ForeshadowingInputModalPlugin,
 		sourceFileName: string,
 		selectedContent: string,
-		onSubmit: (description: string, tags: string[]) => void,
+		onSubmit: (description: string, tags: string[], expectedRecovery?: ForeshadowingExpectedRecovery) => void,
 		extraTags: string[] = [],
-		existingDescriptions: string[] = []
+		existingDescriptions: string[] = [],
+		folderPath: string = ''
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 		this.sourceFileName = sourceFileName;
 		this.selectedContent = selectedContent;
 		this.onSubmit = onSubmit;
 		this.extraTags = extraTags;
 		this.existingDescriptions = existingDescriptions;
+		this.folderPath = folderPath;
 	}
 
 	onOpen() {
@@ -62,8 +72,10 @@ export class ForeshadowingInputModal extends Modal {
 
 		new Setting(contentEl).setName(t('modal.mark-foreshadowing')).setHeading();
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// 来源和内容预览
-		const infoEl = contentEl.createDiv({ cls: 'wn-foreshadowing-info' });
+		const infoEl = body.createDiv({ cls: 'wn-foreshadowing-info' });
 		infoEl.createDiv({
 			text: t('modal.source-label', { name: this.sourceFileName }),
 			cls: 'wn-foreshadowing-source'
@@ -89,35 +101,37 @@ export class ForeshadowingInputModal extends Modal {
 			}
 		}
 
-		let descSelect: HTMLSelectElement | null = null;
+		let descSelect: SearchableSelect | null = null;
 		if (uniqueDescriptions.length > 0) {
-			new Setting(contentEl)
+			new Setting(body)
 				.setName(t('modal.existing-foreshadowing-optional'))
 				.setDesc(t('modal.existing-foreshadowing-desc'));
-			descSelect = contentEl.createEl('select', { cls: 'wn-foreshadowing-select-input wn-foreshadowing-desc-select' });
-			descSelect.addClass('webnovel-modal-input');
-			descSelect.setAttr('aria-label', t('modal.existing-foreshadowing-optional'));
-			descSelect.createEl('option', { value: '', text: t('modal.select-existing-foreshadowing') });
-			for (const desc of uniqueDescriptions) {
-				const label = desc.length > 50 ? desc.slice(0, 50) + '…' : desc;
-				descSelect.createEl('option', { value: desc, text: label });
-			}
-			descSelect.addEventListener('change', () => {
-				if (descSelect?.value) {
-					this.descriptionEl.value = descSelect.value;
-				} else {
-					this.descriptionEl.value = '';
+			descSelect = new SearchableSelect({
+				container: body,
+				cls: 'wn-foreshadowing-select-input wn-foreshadowing-desc-select',
+				inputCls: 'webnovel-modal-input',
+				ariaLabel: t('modal.existing-foreshadowing-optional'),
+				placeholder: t('modal.search-existing-foreshadowing'),
+				emptyOptionLabel: t('modal.select-existing-foreshadowing'),
+				noMatchText: t('common.no-matching-foreshadowing'),
+				options: uniqueDescriptions.map(desc => ({
+					value: desc,
+					label: desc.length > 50 ? desc.slice(0, 50) + '…' : desc,
+					searchText: desc
+				})),
+				onChange: (value) => {
+					this.descriptionEl.value = value;
+					this.descriptionEl.removeClass('wn-border-error');
 				}
-				this.descriptionEl.removeClass('wn-border-error');
 			});
 		}
 
 		// 补充说明（必填）
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.supplementary-note'))
 			.setDesc(t('modal.supplementary-note-desc'));
 
-		this.descriptionEl = contentEl.createEl('textarea', {
+		this.descriptionEl = body.createEl('textarea', {
 			cls: 'wn-foreshadowing-description',
 			placeholder: t('modal.supplementary-note-placeholder'),
 		});
@@ -127,45 +141,29 @@ export class ForeshadowingInputModal extends Modal {
 			this.descriptionEl.addEventListener('input', () => {
 				const val = this.descriptionEl.value.trim();
 				if (uniqueDescriptions.includes(val)) {
-					descSelect.value = val;
+					descSelect.setValue(val, { silent: true });
 				} else {
-					descSelect.value = '';
+					descSelect.setValue('', { silent: true });
 				}
 			});
 		}
 		// 标签（可选）
-		new Setting(contentEl)
-			.setName(t('modal.tags-optional'))
-			.setDesc(t('modal.tags-desc'));
+		this.tagsEl = renderForeshadowingTagInput(body, this.plugin, this.extraTags);
 
-		this.tagsEl = contentEl.createEl('input', {
-			type: 'text',
-			placeholder: t('modal.tags-placeholder'),
-			cls: 'wn-foreshadowing-tags-input'
+		// 预计回收位置（可选）
+		new Setting(body)
+			.setName(t('foreshadowing.expected-recovery'))
+			.setDesc(t('foreshadowing.expected-recovery-desc'));
+
+		this.expectedPicker = new ForeshadowingExpectedRecoveryPicker({
+			container: body,
+			timelineNodes: []
 		});
-		this.tagsEl.addClass('webnovel-modal-input');
-		// 常用标签快捷按钮
-		const globalTags: string[] = this.plugin.settings.foreshadowing?.defaultTags || [];
-		const allTags = [...new Set([...globalTags, ...this.extraTags])];
-		if (allTags.length > 0) {
-			const tagBtnContainer = contentEl.createDiv({ cls: 'wn-foreshadowing-tag-buttons' });
-			tagBtnContainer.addClass('wn-base-tag-button-container');
-			for (const tag of allTags) {
-				const btn = tagBtnContainer.createEl('button', { text: `#${tag}` });
-				btn.addClass('wn-base-tag-button');
-				btn.onclick = () => {
-					const current = this.tagsEl.value.trim();
-					const existing = current ? current.split(/[,，\s]+/) : [];
-					if (!existing.includes(tag)) {
-						this.tagsEl.value = [...existing, tag].join(', ');
-					}
-				};
-			}
-		}
+		void this.loadTimelineNodes();
 
 		// 按钮区
 		const btnContainer = contentEl.createDiv();
-		btnContainer.addClass('wn-base-button-container');
+		btnContainer.addClass('wn-base-button-container', 'wn-modal-pinned-footer');
 		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 
@@ -173,7 +171,16 @@ export class ForeshadowingInputModal extends Modal {
 		confirmBtn.onclick = () => this.submit();
 
 		// 聚焦说明输入框
-		window.setTimeout(() => this.descriptionEl.focus(), 50);
+		const focusWin = this.descriptionEl.ownerDocument?.defaultView ?? window;
+		this.focusTimer = {
+			win: focusWin,
+			id: focusWin.setTimeout(() => {
+				this.focusTimer = null;
+				if (this.descriptionEl.isConnected !== false) {
+					this.descriptionEl.focus();
+				}
+			}, 50)
+		};
 
 		// Ctrl+Enter 提交
 		contentEl.addEventListener('keydown', (e) => {
@@ -184,6 +191,15 @@ export class ForeshadowingInputModal extends Modal {
 		});
 	}
 
+	private loadTimelineNodes(): Promise<void> {
+		return loadForeshadowingTimelineNodes(
+			this.plugin,
+			this.folderPath,
+			this.expectedPicker,
+			() => this.contentEl.isConnected
+		);
+	}
+
 	private submit() {
 		const description = this.descriptionEl.value.trim();
 		if (!description) {
@@ -192,13 +208,27 @@ export class ForeshadowingInputModal extends Modal {
 			this.descriptionEl.focus();
 			return;
 		}
-		const tagsRaw = this.tagsEl.value.trim();
-		const tags = tagsRaw ? tagsRaw.split(/[,，\s]+/).filter(Boolean) : [];
-		this.onSubmit(description, tags);
+		const expectedErr = this.expectedPicker.validate();
+		if (expectedErr) {
+			showPluginNotice(expectedErr);
+			return;
+		}
+		const tags = parseForeshadowingTagsInput(this.tagsEl.value);
+		const expectedRecovery = this.expectedPicker.getValue();
+		if (expectedRecovery) {
+			this.onSubmit(description, tags, expectedRecovery);
+		} else {
+			this.onSubmit(description, tags);
+		}
 		this.close();
 	}
 
 	onClose() {
+		if (this.focusTimer) {
+			this.focusTimer.win.clearTimeout?.(this.focusTimer.id);
+			this.focusTimer = null;
+		}
+		this.expectedPicker?.close();
 		this.contentEl.empty();
 	}
 }
@@ -227,7 +257,7 @@ class ChapterMultiSelectModal extends Modal {
 
 	constructor(app: App, candidates: ChapterCandidateOption[], onSubmit: (chapters: string[]) => void) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.candidates = candidates;
 		this.onSubmit = onSubmit;
 	}
@@ -237,19 +267,23 @@ class ChapterMultiSelectModal extends Modal {
 		contentEl.empty();
 
 		new Setting(contentEl).setName(t('modal.select-recovery-chapters')).setHeading();
-		contentEl.createEl('p', { 
+		const pinnedHeader = contentEl.createDiv({ cls: 'wn-modal-pinned-header' });
+		pinnedHeader.createEl('p', { 
 			text: t('modal.multi-recovery-hint'),
 			cls: 'setting-item-description'
 		});
 
 		// 搜索框
-		const searchInput = contentEl.createEl('input', {
+		const searchInput = pinnedHeader.createEl('input', {
 			type: 'text',
 			placeholder: t('modal.search-chapters')
 		});
 		searchInput.addClass('webnovel-modal-input');
+
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// 章节列表
-		this.listEl = contentEl.createDiv({ cls: 'wn-chapter-multi-select-list' });
+		this.listEl = body.createDiv({ cls: 'wn-chapter-multi-select-list' });
 		this.listEl.addClass('webnovel-modal-list');
 		this.renderChapterList(this.candidates);
 
@@ -261,7 +295,7 @@ class ChapterMultiSelectModal extends Modal {
 		});
 
 		// 已选择的章节显示
-		const selectedEl = contentEl.createDiv({ cls: 'wn-selected-chapters' });
+		const selectedEl = body.createDiv({ cls: 'wn-selected-chapters' });
 		selectedEl.addClass('webnovel-modal-selected');
 		const updateSelected = () => {
 			selectedEl.empty();
@@ -281,7 +315,7 @@ class ChapterMultiSelectModal extends Modal {
 
 		// 按钮区
 		const btnContainer = contentEl.createDiv();
-		btnContainer.addClass('wn-base-button-container');
+		btnContainer.addClass('wn-base-button-container', 'wn-modal-pinned-footer');
 		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 
@@ -339,6 +373,18 @@ class ChapterMultiSelectModal extends Modal {
 	}
 }
 
+export interface ForeshadowingRecoveryModalOptions {
+	defaultChapterFile?: TFile;
+	selectableEntries?: ParsedForeshadowingEntry[];
+	onSelectSubmit?: (
+		selectedDescription: string,
+		recoveryFileNames: string[],
+		isStage: boolean,
+		note: string,
+		quote?: string
+	) => void;
+}
+
 /**
  * 标记伏笔已回收时弹出的对话框
  * 用户选择或输入回收章节文件名（支持多章节）
@@ -349,6 +395,9 @@ export class ForeshadowingRecoveryModal extends Modal {
 	private folderPath: string;
 	private onSubmit: (recoveryFileNames: string[], isStage: boolean, note: string, quote?: string) => void;
 	private initialQuote: string;
+	private selectedDescription: string = '';
+	private foreshadowingSelect: SearchableSelect | null = null;
+	private focusTimer: { win: Window; id: number } | null = null;
 	
 	private isStage = false;
 	private inputEl!: HTMLInputElement;
@@ -363,10 +412,11 @@ export class ForeshadowingRecoveryModal extends Modal {
 		folderPath: string,
 		onSubmit: (recoveryFileNames: string[], isStage: boolean, note: string, quote?: string) => void,
 		private readonly resolutionMode: 'selectable' | 'final' = 'selectable',
-		initialQuote: string = ''
+		initialQuote: string = '',
+		private readonly options?: ForeshadowingRecoveryModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 		this.contentPreview = contentPreview;
 		this.folderPath = folderPath;
@@ -388,18 +438,63 @@ export class ForeshadowingRecoveryModal extends Modal {
 
 		new Setting(contentEl).setName(t('modal.mark-recovered')).setHeading();
 
-		// 内容预览
-		const preview = this.contentPreview.length > 60
-			? this.contentPreview.slice(0, 60) + '…'
-			: this.contentPreview;
-		contentEl.createEl('p', {
-			text: t('modal.foreshadowing-preview', { preview }),
-			cls: 'wn-foreshadowing-preview'
-		});
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
+		this.selectedDescription = '';
+		this.foreshadowingSelect = null;
+
+		if (this.options?.selectableEntries) {
+			const seenDescriptions = new Set<string>();
+			const uniqueEntries: ParsedForeshadowingEntry[] = [];
+			for (const entry of this.options.selectableEntries) {
+				const desc = entry.description.trim();
+				if (!desc || seenDescriptions.has(desc)) continue;
+				seenDescriptions.add(desc);
+				uniqueEntries.push(entry);
+			}
+
+			new Setting(body).setName(t('modal.select-foreshadowing-to-recover'));
+			this.foreshadowingSelect = new SearchableSelect({
+				container: body,
+				cls: 'wn-foreshadowing-select-input wn-foreshadowing-desc-select',
+				inputCls: 'webnovel-modal-input',
+				ariaLabel: t('modal.select-foreshadowing-to-recover'),
+				placeholder: t('modal.search-foreshadowing-to-recover'),
+				noMatchText: t('common.no-matching-foreshadowing'),
+				options: uniqueEntries.map(entry => {
+					const shortDesc = entry.description.length > 50
+						? entry.description.slice(0, 50) + '…'
+						: entry.description;
+					const statusLabel = getForeshadowingStatusText(entry.status);
+					return {
+						value: entry.description,
+						label: `[${statusLabel}] ${shortDesc}`,
+						searchText: [
+							entry.description,
+							...entry.tags,
+							...entry.contents.map(c => c.text)
+						].filter(Boolean).join(' ')
+					};
+				}),
+				onChange: (value) => {
+					this.selectedDescription = value;
+					this.foreshadowingSelect?.inputEl.removeClass('wn-border-error');
+				}
+			});
+		} else {
+			// 内容预览
+			const preview = this.contentPreview.length > 60
+				? this.contentPreview.slice(0, 60) + '…'
+				: this.contentPreview;
+			body.createEl('p', {
+				text: t('modal.foreshadowing-preview', { preview }),
+				cls: 'wn-foreshadowing-preview'
+			});
+		}
 
 		if (this.resolutionMode === 'selectable') {
 			// 回收模式选择 (阶段回收 vs 彻底回收)
-			const modeSetting = new Setting(contentEl)
+			const modeSetting = new Setting(body)
 				.setName(t('common.recovery-mode'))
 				.setDesc(t('common.recovery-mode-desc'));
 
@@ -451,22 +546,23 @@ export class ForeshadowingRecoveryModal extends Modal {
 		const activeSelection = activeView?.editor ? activeView.editor.getSelection().trim() : '';
 
 		// 文件选择
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.recovery-chapter'))
 			.setDesc(t('modal.recovery-chapter-desc'));
 
-		this.inputEl = contentEl.createEl('input', {
+		this.inputEl = body.createEl('input', {
 			type: 'text',
 			placeholder: t('modal.recovery-placeholder'),
 		});
 		this.inputEl.addClass('webnovel-modal-input');
-		if (activeFile) {
-			this.inputEl.value = ChapterSorter.generateChapterLinktext(this.app, this.plugin, activeFile, this.folderPath, { useAlias: true });
+		const targetChapterFile = this.options?.defaultChapterFile ?? activeFile;
+		if (targetChapterFile) {
+			this.inputEl.value = ChapterSorter.generateChapterLinktext(this.app, this.plugin, targetChapterFile, this.folderPath, { useAlias: true });
 		}
 
 		// 如果有章节文件，显示选择按钮
 		if (this.candidateChapters.length > 0) {
-			const btnRow = contentEl.createDiv({ cls: 'webnovel-btn-row' });
+			const btnRow = body.createDiv({ cls: 'webnovel-btn-row' });
 			const selectBtn = btnRow.createEl('button', { text: t('modal.select-from-list'), cls: 'webnovel-select-btn' });
 			selectBtn.onclick = () => {
 				new ChapterMultiSelectModal(this.app, this.candidateChapters, (selectedChapters) => {
@@ -477,7 +573,7 @@ export class ForeshadowingRecoveryModal extends Modal {
 				}).open();
 			};
 			
-			const hint = contentEl.createEl('p', {
+			const hint = body.createEl('p', {
 				text: t('modal.chapter-count-hint', { count: this.candidateChapters.length }),
 				cls: 'setting-item-description'
 			});
@@ -485,22 +581,22 @@ export class ForeshadowingRecoveryModal extends Modal {
 		}
 
 		// 阶段推进说明 / 备注
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('common.stage-note'))
 			.setDesc(t('common.stage-note-placeholder'));
 
-		this.noteEl = contentEl.createEl('input', {
+		this.noteEl = body.createEl('input', {
 			type: 'text',
 			placeholder: t('common.stage-note-placeholder'),
 		});
 		this.noteEl.addClass('webnovel-modal-input');
 
 		// 关联原文（可选）
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.associated-quote'))
 			.setDesc(t('modal.associated-quote-placeholder'));
 
-		this.quoteEl = contentEl.createEl('textarea', {
+		this.quoteEl = body.createEl('textarea', {
 			placeholder: t('modal.associated-quote-placeholder'),
 			cls: 'wn-foreshadowing-quote-input webnovel-modal-textarea'
 		});
@@ -511,14 +607,27 @@ export class ForeshadowingRecoveryModal extends Modal {
 
 		// 按钮区
 		const btnContainer = contentEl.createDiv();
-		btnContainer.addClass('wn-base-button-container');
+		btnContainer.addClass('wn-base-button-container', 'wn-modal-pinned-footer');
 		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 
 		const confirmBtn = btnContainer.createEl('button', { text: t('common.confirm'), cls: 'mod-cta' });
 		confirmBtn.onclick = () => this.submit();
 
-		window.setTimeout(() => this.inputEl.focus(), 50);
+		const focusWin = this.inputEl.ownerDocument?.defaultView ?? window;
+		this.focusTimer = {
+			win: focusWin,
+			id: focusWin.setTimeout(() => {
+				this.focusTimer = null;
+				if (this.foreshadowingSelect) {
+					if (this.foreshadowingSelect.inputEl.isConnected !== false) {
+						this.foreshadowingSelect.inputEl.focus();
+					}
+				} else if (this.inputEl.isConnected !== false) {
+					this.inputEl.focus();
+				}
+			}, 50)
+		};
 
 		this.inputEl.addEventListener('keydown', (e) => {
 			if (e.key === 'Enter') {
@@ -529,6 +638,12 @@ export class ForeshadowingRecoveryModal extends Modal {
 	}
 
 	private submit() {
+		if (this.options?.selectableEntries && !this.selectedDescription) {
+			this.foreshadowingSelect?.inputEl.addClass('wn-border-error');
+			showPluginNotice(t('modal.please-select-foreshadowing'));
+			this.foreshadowingSelect?.inputEl.focus();
+			return;
+		}
 		const value = this.inputEl.value.trim().replace(/\.md$/gi, '');
 		if (!value) {
 			this.inputEl.addClass('wn-border-error');
@@ -540,11 +655,19 @@ export class ForeshadowingRecoveryModal extends Modal {
 		const chapters = value.split(/[,，\n]+/).filter(Boolean).map(ch => ch.trim());
 		const note = this.noteEl.value.trim();
 		const quote = this.quoteEl.value.trim();
-		this.onSubmit(chapters, this.isStage, note, quote || undefined);
+		if (this.options?.selectableEntries && this.options.onSelectSubmit) {
+			this.options.onSelectSubmit(this.selectedDescription, chapters, this.isStage, note, quote || undefined);
+		} else {
+			this.onSubmit(chapters, this.isStage, note, quote || undefined);
+		}
 		this.close();
 	}
 
 	onClose() {
+		if (this.focusTimer) {
+			this.focusTimer.win.clearTimeout?.(this.focusTimer.id);
+			this.focusTimer = null;
+		}
 		this.contentEl.empty();
 	}
 }
@@ -568,7 +691,7 @@ export class ConfirmCreateForeshadowingFileModal extends Modal {
 		onConfirm: () => void
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.fileName = fileName;
 		this.folderPath = folderPath;
 		this.onConfirm = onConfirm;

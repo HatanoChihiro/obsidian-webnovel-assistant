@@ -761,11 +761,13 @@ describe('settings search', () => {
 			expect(entries.some(entry => entry.titleKey === 'setting.show-floating-stats')).toBe(tier !== 'desktop');
 			if (tier !== 'desktop') {
 				const floatingEntry = entries.find(entry => entry.titleKey === 'setting.show-floating-stats');
-				expect(floatingEntry?.category).toBe('immersive');
+				expect(floatingEntry?.category).toBe('obs');
 			}
 			expect(entries.some(entry => entry.titleKey === 'setting.immersive-typewriter-enable')).toBe(true);
 			expect(entries.some(entry => entry.titleKey === 'setting.immersive-manuscript-mode')).toBe(true);
-			expect(entries.some(entry => entry.category === 'obs')).toBe(tier === 'desktop');
+			expect(entries.some(entry => entry.category === 'obs')).toBe(true);
+			expect(entries.some(entry => entry.titleKey === 'setting.enable-obs-overlay')).toBe(tier === 'desktop');
+			expect(entries.some(entry => entry.titleKey === 'setting.snapshot-provider')).toBe(true);
 			expect(entries.some(entry => entry.titleKey === 'setting.enable-mobile-focus-timer')).toBe(false);
 			expect(entries.some(entry => entry.titleKey === 'setting.idle-threshold')).toBe(true);
 			for (const entry of entries) {
@@ -801,7 +803,7 @@ describe('settings search', () => {
 			const result = searchSettingsCatalogue(zhCN['setting.idle-threshold'], { tier, translate: translateWith(zhCN) })
 				.filter(match => match.entry.titleKey === 'setting.idle-threshold');
 			expect(result).toHaveLength(1);
-			expect(result[0].entry.category).toBe(tier === 'desktop' ? 'obs' : 'immersive');
+			expect(result[0].entry.category).toBe('obs');
 		}
 	});
 	it('includes both light and dark eye-care background color settings in the search catalogue under eyecare-mode', () => {

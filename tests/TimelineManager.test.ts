@@ -2926,6 +2926,56 @@ timeline:
 
             await service.destroy();
         });
+
+        it('excludes deprecated foreshadowings (both planted quotes and recovery logs) from chapter references', async () => {
+            const folder = { path: 'Book 1', isRoot: () => false, parent: null };
+            const fsFile = Object.assign(new TFile(), { name: 'Foreshadowing.md', basename: 'Foreshadowing', path: 'Book 1/Foreshadowing.md', extension: 'md', parent: folder, stat: { mtime: 1, size: 100 } });
+            const ch1 = Object.assign(new TFile(), { name: 'Chapter 1.md', basename: 'Chapter 1', path: 'Book 1/Chapter 1.md', extension: 'md', parent: folder, stat: { mtime: 1, size: 100 } });
+
+            const fsContent = [
+                '## Active Clue',
+                '> [[Chapter 1]] - 2026-01-01 10:00',
+                '> Active planted quote',
+                '',
+                '**状态**：未回收',
+                '',
+                '---',
+                '',
+                '## Abandoned Clue',
+                '> [[Chapter 1]] - 2026-01-02 10:00',
+                '> Deprecated planted quote',
+                '',
+                '**状态**：已废弃',
+                '',
+                '**回收记录**：',
+                '- [阶段] [[Chapter 1]] - 2026-01-03 10:00：Deprecated note',
+                '  > Deprecated recovered quote',
+                '',
+                '---',
+                ''
+            ].join('\n');
+
+            mockApp.vault.getAbstractFileByPath.mockImplementation((p: string) => {
+                if (p === fsFile.path) return fsFile;
+                if (p === ch1.path) return ch1;
+                return null;
+            });
+            mockApp.vault.read.mockImplementation(async (f: TFile) => (f === fsFile ? fsContent : ''));
+            mockApp.vault.cachedRead.mockImplementation(async (f: TFile) => (f === fsFile ? fsContent : ''));
+            mockPlugin.getTrackedMarkdownFiles.mockReturnValue([ch1]);
+            mockPlugin.getVaultMarkdownFiles.mockReturnValue([ch1]);
+            mockPlugin.foreshadowingManager = new ForeshadowingManager(mockApp, mockPlugin);
+            mockPlugin.settings.timeline = { fileName: 'Timeline', defaultTypes: [], showEditorReferences: false };
+            mockPlugin.settings.foreshadowing = { fileName: 'Foreshadowing', defaultTags: [], showEditorReferences: true };
+
+            const service = new ChapterReferenceService(mockApp, mockPlugin);
+            const refs = await service.prefetchReferences(ch1);
+
+            expect(refs.map(r => r.quote)).toEqual(['Active planted quote']);
+            expect(refs.some(r => r.type === 'foreshadowing' && r.status === ForeshadowingStatus.Deprecated)).toBe(false);
+
+            await service.destroy();
+        });
     });
 
     describe('Pending events and time-pending nodes (Regressions)', () => {
@@ -3042,6 +3092,25 @@ timeline:
             }, 'Book 1', resolved);
             expect(manager.parseEntries(harness.getContent()).map(entry => entry.description))
                 .toEqual(['First event', 'Second event revised']);
+        });
+
+        it('round-trips a blank scheduled event card added under an existing node', async () => {
+            const harness = makeVaultHarness('## Nightfall\n\n- First event\n\n---\n');
+            const initial = manager.parseEntries(harness.getContent())[0];
+            await manager.updateEntry(0, {
+                ...initial,
+                items: [
+                    ...(initial.items || []),
+                    { description: '', chapter: '' }
+                ]
+            }, 'Book 1', initial);
+
+            expect(harness.getContent()).toContain('- <!-- wn-blank -->');
+            const parsed = manager.parseEntries(harness.getContent());
+            expect(parsed).toHaveLength(1);
+            expect(parsed[0].items).toHaveLength(2);
+            expect(parsed[0].items?.[1].description).toBe('');
+            expect(parsed[0].items?.[1].chapter).toBe('');
         });
 
         it('round-trips pending events and multiple distinct time-pending nodes without exposing pending events to parseEntries', async () => {
@@ -3326,6 +3395,32 @@ timeline:
             expect(startNodeId).toMatch(/^nd_/);
             expect(added.event.endNode).toBe(startNodeId);
             expect(docAfterPending.pendingEvents[0].endNode).toBe(startNodeId);
+        });
+
+        it('preserves existing event links and avoids duplicates when syncChapterToEventItem is called with append: true', async () => {
+            const harness = makeVaultHarness(
+                '## 第1天\n\n- 事件一 [[Chapter 1]]\n\n---\n\n## 第2天\n\n- 事件二\n\n---\n\n## 第3天\n\n- 事件三\n\n---\n'
+            );
+
+            await manager.syncChapterToEventItem(
+                harness.ch1,
+                [{ entryIndex: 2, itemIndex: 0 }],
+                'Book 1',
+                { append: true }
+            );
+            // Calling append again on an already-linked event should not duplicate the wikilink
+            await manager.syncChapterToEventItem(
+                harness.ch1,
+                [{ entryIndex: 0, itemIndex: 0 }],
+                'Book 1',
+                { append: true }
+            );
+
+            const entries = (await manager.loadEntries('Book 1'))!;
+            expect(entries[0].items?.[0].chapter).toContain('Chapter 1');
+            expect(entries[0].items?.[0].chapter.match(/Chapter 1/g)).toHaveLength(1);
+            expect(entries[2].items?.[0].chapter).toContain('Chapter 1');
+            expect(harness.fmMap.get(harness.ch1.path)?.timeline).toEqual(['第1天', '第3天']);
         });
     });
 });

@@ -11,7 +11,7 @@ import { getTimelineLoreColor } from './timelineColors';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../ui/LoreHoverPopover';
 import type { CharacterManager } from '../services/CharacterManager';
 import { t } from '../i18n';
-import type { TooltipOptions } from 'obsidian';
+import type { TFile, TooltipOptions } from 'obsidian';
 import { setTooltip } from 'obsidian';
 
 export interface LoreBadgePlugin extends LoreHoverPopoverPlugin {
@@ -110,6 +110,8 @@ function isRecoveredIn(f: ParsedForeshadowingEntry, currentFileOrPath: string): 
 
 export interface LoreBadgeRenderOptions {
 	colorizeByName?: boolean;
+	/** 仅章节卡片传入所属章节文件，用于悬停设定时按该章节推算状态；未传则展示最新状态 */
+	chapterFile?: TFile | null;
 }
 
 export function applyLoreBadgeColor(badgeEl: HTMLElement, loreName: string): void {
@@ -147,6 +149,7 @@ export function renderLoreBadges(
 	if (validLores.length === 0) return;
 
 	const colorizeByName = options?.colorizeByName === true;
+	const popoverOptions = options?.chapterFile ? { chapterFile: options.chapterFile } : undefined;
 
 	const clearUnresolvedState = (badgeEl: HTMLElement, realLoreName: string) => {
 		if (badgeEl.hasClass('is-unresolved')) {
@@ -164,21 +167,29 @@ export function renderLoreBadges(
 		let hoverTimeout: number | null = null;
 		const ownerWindow = badgeEl.ownerDocument?.defaultView ?? window;
 		badgeEl.addEventListener('mouseenter', () => {
+			if (hoverTimeout !== null) {
+				ownerWindow.clearTimeout(hoverTimeout);
+				hoverTimeout = null;
+			}
 			if (plugin.characterManager?.getCharacterFile(bookPath, realLoreName)) {
 				clearUnresolvedState(badgeEl, realLoreName);
 			}
 			if (!isLorePopoverEnabled(plugin.settings)) return;
 			hoverTimeout = ownerWindow.setTimeout(() => {
+				hoverTimeout = null;
 				if (!badgeEl.isConnected || !badgeEl.matches(':hover')) return;
 				const entry = plugin.characterManager.getCharacterFile(bookPath, realLoreName);
 				if (entry) {
 					clearUnresolvedState(badgeEl, realLoreName);
-					new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath);
+					new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath, popoverOptions);
 				}
 			}, 500);
 		});
 		badgeEl.addEventListener('mouseleave', () => {
-			if (hoverTimeout) ownerWindow.clearTimeout(hoverTimeout);
+			if (hoverTimeout !== null) {
+				ownerWindow.clearTimeout(hoverTimeout);
+				hoverTimeout = null;
+			}
 		});
 		badgeEl.addEventListener('click', (e) => {
 			if (!isLorePopoverEnabled(plugin.settings)) return;
@@ -186,7 +197,7 @@ export function renderLoreBadges(
 			const entry = plugin.characterManager.getCharacterFile(bookPath, realLoreName);
 			if (entry) {
 				clearUnresolvedState(badgeEl, realLoreName);
-				new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath);
+				new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath, popoverOptions);
 			}
 		});
 	};

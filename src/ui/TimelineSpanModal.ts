@@ -12,6 +12,7 @@ import {
 	renderTypePickerSection,
 	type TimelineEndNodeOption
 } from './TimelineTypePickerModal';
+import { SearchableSelect, type SearchableSelectOption } from './components/SearchableSelect';
 
 export function buildTimelineNodeRefOptions(entries: readonly TimelineEntry[]): TimelineEndNodeOption[] {
 	const options: TimelineEndNodeOption[] = [];
@@ -42,13 +43,14 @@ export interface TimelineSpanModalOptions {
 export class TimelineSpanModal extends Modal {
 	private isSaving = false;
 	private submitted = false;
+	private focusTimer: { win: Window; id: number } | null = null;
 
 	constructor(
 		app: App,
 		private readonly options: TimelineSpanModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-timeline-type-picker-modal', 'wn-timeline-span-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell', 'wn-timeline-type-picker-modal', 'wn-timeline-span-modal');
 	}
 
 	onOpen(): void {
@@ -61,7 +63,7 @@ export class TimelineSpanModal extends Modal {
 			.setName(this.options.title || (isEdit ? t('timeline.edit-major-event') : t('timeline.new-major-event')))
 			.setHeading();
 
-		const form = contentEl.createDiv('wn-timeline-span-form');
+		const form = contentEl.createDiv('wn-timeline-span-form wn-modal-scroll-body');
 
 		// 1. 标题
 		form.createEl('label', { cls: 'wn-timeline-form-label', text: t('timeline.major-event-title') });
@@ -76,37 +78,43 @@ export class TimelineSpanModal extends Modal {
 		const rangeRow = form.createDiv('wn-timeline-span-range-row');
 		const startCol = rangeRow.createDiv('wn-timeline-span-range-col');
 		startCol.createEl('label', { cls: 'wn-timeline-form-label', text: t('timeline.span-start-node') });
-		const startSelect = startCol.createEl('select', { cls: 'wn-timeline-form-input' });
 
 		const endCol = rangeRow.createDiv('wn-timeline-span-range-col');
 		endCol.createEl('label', { cls: 'wn-timeline-form-label', text: t('timeline.span-end-node') });
-		const endSelect = endCol.createEl('select', { cls: 'wn-timeline-form-input' });
 
 		const nodeOptions = this.options.nodeOptions;
-		const populateNodeSelect = (select: HTMLSelectElement, currentValue: string) => {
-			if (nodeOptions.length === 0) {
-				select.createEl('option', { value: '', text: t('timeline.no-nodes-available') });
-			}
+		const buildNodeSelectOptions = (currentValue: string): SearchableSelectOption[] => {
+			const opts: SearchableSelectOption[] = [];
 			if (currentValue && !nodeOptions.some(opt => opt.ref === currentValue)) {
-				select.createEl('option', {
+				opts.push({
 					value: currentValue,
-					text: `${currentValue} (${t('timeline.missing-end-node')})`
+					label: `${currentValue} (${t('timeline.missing-end-node')})`
 				});
 			}
 			for (const opt of nodeOptions) {
-				select.createEl('option', { value: opt.ref, text: opt.label });
+				opts.push({ value: opt.ref, label: opt.label });
 			}
-			if (currentValue) {
-				select.value = currentValue;
-			} else if (nodeOptions.length > 0) {
-				select.value = nodeOptions[0].ref;
-			}
+			return opts;
 		};
 
 		const defaultStart = initial?.startNode || nodeOptions[0]?.ref || '';
 		const defaultEnd = initial?.endNode || (nodeOptions.length > 1 ? nodeOptions[nodeOptions.length - 1].ref : defaultStart);
-		populateNodeSelect(startSelect, defaultStart);
-		populateNodeSelect(endSelect, defaultEnd);
+		const startSelect = new SearchableSelect({
+			container: startCol,
+			inputCls: 'wn-timeline-form-input',
+			ariaLabel: t('timeline.span-start-node'),
+			placeholder: nodeOptions.length === 0 ? t('timeline.no-nodes-available') : t('modal.search-start-node'),
+			options: buildNodeSelectOptions(defaultStart),
+			value: defaultStart
+		});
+		const endSelect = new SearchableSelect({
+			container: endCol,
+			inputCls: 'wn-timeline-form-input',
+			ariaLabel: t('timeline.span-end-node'),
+			placeholder: nodeOptions.length === 0 ? t('timeline.no-nodes-available') : t('modal.search-end-node'),
+			options: buildNodeSelectOptions(defaultEnd),
+			value: defaultEnd
+		});
 
 		// 3. 描述（可选）
 		form.createEl('label', { cls: 'wn-timeline-form-label', text: t('timeline.major-event-desc-optional') });
@@ -138,7 +146,7 @@ export class TimelineSpanModal extends Modal {
 		customTypeInput = typePicker.customInput;
 
 		// 5. 底部按钮
-		const footer = form.createDiv('wn-base-button-container wn-timeline-form-btns wn-timeline-span-footer');
+		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns wn-timeline-span-footer wn-modal-pinned-footer');
 		if (isEdit && this.options.onDelete) {
 			const deleteBtn = footer.createEl('button', {
 				type: 'button',
@@ -187,8 +195,8 @@ export class TimelineSpanModal extends Modal {
 				titleInput.focus();
 				return;
 			}
-			const startNode = startSelect.value.trim();
-			const endNode = endSelect.value.trim() || startNode;
+			const startNode = startSelect.getValue().trim();
+			const endNode = endSelect.getValue().trim() || startNode;
 			if (!startNode) {
 				showPluginNotice(t('timeline.no-nodes-available'));
 				return;
@@ -222,11 +230,15 @@ export class TimelineSpanModal extends Modal {
 		};
 
 		const win = titleInput.ownerDocument?.defaultView ?? window;
-		win.setTimeout(() => {
-			if (titleInput.isConnected !== false) {
-				titleInput.focus();
-			}
-		}, 40);
+		this.focusTimer = {
+			win,
+			id: win.setTimeout(() => {
+				this.focusTimer = null;
+				if (titleInput.isConnected !== false) {
+					titleInput.focus();
+				}
+			}, 40)
+		};
 	}
 
 	override close(): void {
@@ -235,6 +247,10 @@ export class TimelineSpanModal extends Modal {
 	}
 
 	onClose(): void {
+		if (this.focusTimer) {
+			this.focusTimer.win.clearTimeout?.(this.focusTimer.id);
+			this.focusTimer = null;
+		}
 		this.contentEl.empty();
 		if (!this.submitted) {
 			this.options.onCancel?.();
@@ -252,6 +268,7 @@ export interface TimelineEndNodePickerModalOptions {
 
 export class TimelineEndNodePickerModal extends Modal {
 	private submitted = false;
+	private select: SearchableSelect | null = null;
 
 	constructor(
 		app: App,
@@ -268,18 +285,27 @@ export class TimelineEndNodePickerModal extends Modal {
 		new Setting(contentEl).setName(this.options.title).setHeading();
 
 		const current = this.options.currentEndNode?.trim() || '';
-		const select = contentEl.createEl('select', { cls: 'wn-timeline-form-input wn-timeline-end-node-select' });
-		select.createEl('option', { value: '', text: t('timeline.no-end-node') });
+		const endOpts: SearchableSelectOption[] = [];
 		if (current && !this.options.nodeOptions.some(opt => opt.ref === current)) {
-			select.createEl('option', {
+			endOpts.push({
 				value: current,
-				text: `${current} (${t('timeline.missing-end-node')})`
+				label: `${current} (${t('timeline.missing-end-node')})`
 			});
 		}
 		for (const opt of this.options.nodeOptions) {
-			select.createEl('option', { value: opt.ref, text: opt.label });
+			endOpts.push({ value: opt.ref, label: opt.label });
 		}
-		select.value = current;
+		const select = new SearchableSelect({
+			container: contentEl,
+			cls: 'wn-timeline-end-node-select',
+			inputCls: 'wn-timeline-form-input',
+			ariaLabel: this.options.title,
+			placeholder: t('modal.search-end-node'),
+			emptyOptionLabel: t('timeline.no-end-node'),
+			options: endOpts,
+			value: current
+		});
+		this.select = select;
 
 		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns');
 		const cancelBtn = footer.createEl('button', {
@@ -297,13 +323,15 @@ export class TimelineEndNodePickerModal extends Modal {
 		confirmBtn.onclick = () => {
 			if (this.submitted) return;
 			this.submitted = true;
-			const nextVal = select.value.trim() || undefined;
+			const nextVal = select.getValue().trim() || undefined;
 			this.close();
 			void this.options.onSelect(nextVal);
 		};
 	}
 
 	onClose(): void {
+		this.select?.close();
+		this.select = null;
 		this.contentEl.empty();
 		if (!this.submitted) {
 			this.options.onCancel?.();

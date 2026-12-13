@@ -22,7 +22,8 @@
 	margin-bottom: 12px;
 }
 
-.webnovel-tl-chapter-row-sm .wn-timeline-form-input {
+.webnovel-tl-chapter-row-sm .wn-timeline-form-input,
+.webnovel-tl-chapter-row-sm .wn-searchable-select {
 	flex: 1;
 }
 
@@ -248,4 +249,72 @@ body.is-phone .wn-timeline-edit-form .wn-timeline-form-btns button.wn-timeline-a
 
 .wn-timeline-end-node-select {
 	width: 100%;
+}
+
+/* Unified Modal Layout for TimelineAddModal / TimelineEditModal */
+.wn-timeline-modal-body {
+	display: flex;
+	flex-direction: column;
+}
+
+.wn-timeline-modal-body .wn-timeline-form-label {
+	font-size: var(--font-ui-small);
+	font-weight: 500;
+	color: var(--text-normal);
+	margin-top: 10px;
+	margin-bottom: 4px;
+}
+
+.wn-timeline-modal-body > .wn-timeline-form-label:first-child {
+	margin-top: 0;
+}
+
+.wn-timeline-modal-body .wn-timeline-form-input,
+.wn-timeline-modal-body .wn-timeline-chapter-picker-btn {
+	padding: 6px 10px;
+	font-size: var(--font-ui-small);
+	min-height: 32px;
+	border-radius: 4px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wn-timeline-modal-body .wn-timeline-form-input:hover:not(:disabled),
+.wn-timeline-modal-body .wn-timeline-chapter-picker-btn:hover {
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+}
+
+.wn-timeline-modal-body .wn-timeline-form-input:focus,
+.wn-timeline-modal-body .wn-timeline-form-input:focus-visible,
+.wn-timeline-modal-body .wn-timeline-chapter-picker-btn:focus-visible {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+	outline: none;
+}
+
+.wn-timeline-modal-body .wn-timeline-form-textarea {
+	padding: 8px 10px;
+	font-size: var(--font-ui-small);
+	min-height: 72px;
+	height: auto;
+}
+
+.wn-timeline-modal-body .webnovel-modal-event-block {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 6px);
+	padding: 12px;
+	margin-bottom: 12px;
+	background: var(--background-secondary);
+}
+
+.wn-timeline-modal-body .webnovel-modal-event-block > .wn-timeline-form-label:first-child {
+	margin-top: 0;
+}
+
+body:is(.is-phone, .is-tablet) .wn-timeline-modal-body :is(select, input[type="text"], button).wn-timeline-form-input {
+	height: auto;
+	min-height: 34px;
+	line-height: 1.3;
+	padding: 5px 10px;
 }

@@ -2,6 +2,7 @@ import { showPluginNotice } from '../../services/PluginNoticeService';
 import type { TFile } from 'obsidian';
 import { setIcon, setTooltip, Menu } from 'obsidian';
 import {
+	aggregateTimelineChapterLists,
 	deepCloneEntry,
 	deepClonePendingEvent,
 	deepCloneSpan,
@@ -16,6 +17,7 @@ import {
 	getTimelineNodeDisplayTime,
 	parseTimelineChapterList,
 	resolveTimelineNodeRefIndex,
+	serializeTimelineChapterList,
 	type PendingTimelineEvent,
 	type TimelineEntry,
 	type TimelineItem,
@@ -24,29 +26,42 @@ import {
 import { CorkboardGridRenderer } from './CorkboardGridRenderer';
 import { TimelineAddModal } from '../TimelineAddModal';
 import { TimelineEditModal } from '../TimelineEditModal';
-import { TimelineLorePickerModal, TimelineTypePickerModal } from '../TimelineTypePickerModal';
+import {
+	TimelineEventMetaModal
+} from '../TimelineTypePickerModal';
 import { TimelineEndNodePickerModal, TimelineSpanModal, buildTimelineNodeRefOptions } from '../TimelineSpanModal';
 import type { TimelineNodeOption } from './TimelineFormComponent';
 import { t } from '../../i18n';
 import { Logger } from '../../utils/Logger';
 import { smartLocateAndHighlight } from '../../utils/leaf';
 import { ChapterSorter } from '../../services/ChapterSorter';
-import { collectTimelineTypeOptions, getTimelineTypeColor } from '../../utils/timelineColors';
+import { collectTimelineTypeOptions, getTimelineEvolutionColor, getTimelineTypeColor } from '../../utils/timelineColors';
 import { createCardImportanceButton } from './CardImportanceButton';
-import { setupStickyNoteParagraphEditor, teardownStickyNoteParagraphEditor, setStickyNoteEditorContent } from './StickyNoteParagraphEditor';
+import { setStickyNoteEditorContent } from './StickyNoteParagraphEditor';
 import { renderLoreBadges } from '../../utils/badge';
 import { renderTrajectoryMode } from './TrajectoryBoardRenderer';
+import {
+	buildLoreProgressContext,
+	collectTimelineEvolutionCards,
+	type TimelineEvolutionCard
+} from '../../services/lore/LoreEvolutionService';
+import type { LoreEntry, LoreSnapshot } from '../../services/CharacterManager';
+import { LoreEditModal } from '../LoreEditModal';
 import {
 	ConfirmDeleteEventModal,
 	DRAG_MIME_ENTRY_INDEX,
 	DRAG_MIME_EVENT_INDEX,
 	DRAG_MIME_EVENT_TIME,
-	focusTimelineDescriptionEnd,
-	getPlaintextContent,
 	type TimelineBoardOptions,
 	type TimelineEventRef,
 	type TimelineInsertAnchorProvider
 } from './timeline/TimelineBoardTypes';
+import {
+	bindTimelineInlineDescriptionEditor,
+	openTimelineChapterPickerModal,
+	openTimelineLorePickerModal,
+	openTimelineTypePickerModal
+} from './timeline/TimelineEventCardActions';
 import { createTimelineBoardDragController } from './timeline/TimelineBoardDragController';
 import { eventRefKey as eventKey, groupTimelineChapters } from './timeline/TimelineBoardGrouping';
 import { renderTimelineBoardSidebar } from './timeline/TimelineBoardSidebar';
@@ -54,8 +69,6 @@ import { renderWaterfallSpanGutter, type WaterfallSpanningItem } from './timelin
 
 export type {
 	TimelineBoardTimelineManager,
-	TimelineBoardCharacterManager,
-	TimelineBoardSettings,
 	TimelineBoardPlugin,
 	TimelineBoardOptions
 } from './timeline/TimelineBoardTypes';
@@ -120,6 +133,60 @@ export class TimelineBoardRenderer {
 			...allEntries.flatMap(e => getTimelineEntryLores(e)),
 			...pendingEvents.flatMap(p => p.lores || [])
 		])];
+
+		const timelineFile = timelineManager.getTimelineFile(bookFolder);
+		const chapterIndex = ChapterSorter.createReferenceIndex(
+			app,
+			plugin,
+			bookFolder,
+			{ eligibleChapters: files, sourcePath: timelineFile?.path }
+		);
+
+		// Dynamically project timeline-bound lore evolutions & relation changes onto timeline nodes
+		let evolutionCardsByNodeIdx = new Map<number, TimelineEvolutionCard[]>();
+		let totalEvolutionCardCount = 0;
+		if (plugin.characterManager?.getLoreSnapshot && loreEntries.length > 0 && allEntries.length > 0) {
+			const snapshotItems: Array<{ entry: LoreEntry; snapshot: LoreSnapshot }> = [];
+			const loadedSnapshots = await Promise.all(
+				loreEntries.map(async (loreEntry) => {
+					try {
+						const snap = await plugin.characterManager.getLoreSnapshot!(loreEntry, currentBookPath);
+						return snap ? { entry: loreEntry, snapshot: snap } : null;
+					} catch {
+						return null;
+					}
+				})
+			);
+			for (const item of loadedSnapshots) {
+				if (item) snapshotItems.push(item);
+			}
+			const evoProgressCtx = buildLoreProgressContext(
+				app,
+				plugin,
+				bookFolder,
+				allEntries,
+				timelineFile?.path || '',
+				{ eligibleChapters: files, referenceIndex: chapterIndex }
+			);
+			const rawMap = collectTimelineEvolutionCards(snapshotItems, allEntries, evoProgressCtx);
+			const activeLoreFilterSet = currentTimelineLoreFilter
+				? new Set(Array.from(currentTimelineLoreFilter))
+				: null;
+			if (activeLoreFilterSet && activeLoreFilterSet.size > 0) {
+				for (const [nodeIdx, cards] of rawMap.entries()) {
+					const filtered = cards.filter(c => activeLoreFilterSet.has(c.loreName));
+					if (filtered.length > 0) {
+						evolutionCardsByNodeIdx.set(nodeIdx, filtered);
+						totalEvolutionCardCount += filtered.length;
+					}
+				}
+			} else {
+				evolutionCardsByNodeIdx = rawMap;
+				for (const cards of rawMap.values()) {
+					totalEvolutionCardCount += cards.length;
+				}
+			}
+		}
 		const nodeRefOptions = buildTimelineNodeRefOptions(allEntries);
 		const existingNodeOptions: TimelineNodeOption[] = allEntries.map(e => ({
 			time: e.time,
@@ -128,6 +195,53 @@ export class TimelineBoardRenderer {
 			type: e.type,
 			lores: getTimelineEntryLores(e)
 		}));
+		const openCreateNodeModal = async (beforeSave?: () => Promise<boolean>): Promise<void> => {
+			let tlFile = timelineManager.getTimelineFile(bookFolder);
+			if (!tlFile) {
+				// 自动创建时间线.md
+				try {
+					tlFile = await timelineManager.createTimelineFile(bookFolder);
+					if (tlFile) {
+						const msg = t('notice.timeline-file-created');
+						showPluginNotice(msg.replace('{name}', tlFile.path));
+					}
+				} catch (e) {
+					console.error('[TimelineBoardRenderer] 创建时间线文件失败:', e);
+					showPluginNotice(t('notice.timeline-file-create-failed'));
+					return;
+				}
+			}
+			const modal = new TimelineAddModal(
+				app,
+				plugin,
+				'',
+				'',
+				bookFolder,
+				(entry) => {
+					void (async () => {
+						if (beforeSave && !(await beforeSave())) {
+							return;
+						}
+						onSaveStateChange(true);
+						try {
+							await timelineManager.appendEntry(entry, bookFolder);
+							showPluginNotice(t('notice.timeline-added'));
+						} catch (e) {
+							console.error('[TimelineBoardRenderer] 写入记录失败:', e);
+						} finally {
+							onSaveStateChange(false);
+							reloadBoard();
+						}
+					})();
+				},
+				true,
+				allTypeOptions,
+				undefined,
+				t('modal.new-event'),
+				existingNodeOptions
+			);
+			modal.open();
+		};
 		const openCreateSpanModal = (beforeSave?: () => Promise<boolean>): void => {
 			if (!timelineManager.addSpan) return;
 			if (nodeRefOptions.length === 0) {
@@ -238,7 +352,13 @@ export class TimelineBoardRenderer {
 		};
 
 		if (entries) {
-			entries = filterTimelineEntries(entries, currentTimelineFilter, currentTimelineLoreFilter);
+			const filteredEntries = filterTimelineEntries(entries, currentTimelineFilter, currentTimelineLoreFilter);
+			if (!hasActiveTypeFilter && hasActiveLoreFilter && totalEvolutionCardCount > 0) {
+				const keptSet = new Set(filteredEntries);
+				entries = allEntries.filter((e, idx) => keptSet.has(e) || (evolutionCardsByNodeIdx.get(idx)?.length ?? 0) > 0);
+			} else {
+				entries = filteredEntries;
+			}
 		}
 
 		const displayEntries = (entries && isDescending) ? [...entries].reverse() : (entries ? [...entries] : []);
@@ -246,14 +366,7 @@ export class TimelineBoardRenderer {
 			allEntries.map((entry, index) => [entry, index])
 		);
 
-		const timelineFile = timelineManager.getTimelineFile(bookFolder);
 		const timelineSource = timelineFile ? { file: timelineFile, path: timelineFile.path } : undefined;
-		const chapterIndex = ChapterSorter.createReferenceIndex(
-			app,
-			plugin,
-			bookFolder,
-			{ eligibleChapters: files, sourcePath: timelineFile?.path }
-		);
 
 		const resolveLinkToFile = (link: string): TFile | null => {
 			return chapterIndex.resolve(link);
@@ -276,6 +389,7 @@ export class TimelineBoardRenderer {
 		};
 
 		if (isTrajectoryMode) {
+			options.onRegisterAddNodeAction?.(() => openCreateNodeModal());
 			renderTrajectoryMode({
 				ownerComponent: options.ownerComponent,
 				sourceLeaf: options.sourceLeaf,
@@ -302,7 +416,25 @@ export class TimelineBoardRenderer {
 				showChapterSummary: options.showTrajectoryChapterSummary,
 				onToggleChapterSummary: options.onToggleTrajectoryChapterSummary,
 				spans,
-				onEditSpan: timelineManager.updateSpan ? (span) => openEditSpanModal(span) : undefined
+				onEditSpan: timelineManager.updateSpan ? (span) => openEditSpanModal(span) : undefined,
+				evolutionCardsByNodeIdx,
+				onOpenEvolutionCard: (evoCard) => {
+					new LoreEditModal(
+						app,
+						{
+							app,
+							settings: plugin.settings,
+							timelineManager: plugin.timelineManager,
+							characterManager: plugin.characterManager
+						},
+						evoCard.loreEntry,
+						currentBookPath,
+						{
+							initialTab: evoCard.targetTab,
+							focusStageTitle: evoCard.stageTitle
+						}
+					).open();
+				}
 			});
 			const tTraj = performance.now();
 			Logger.info(`[Perf Phase] Timeline.trajectoryMode: ${(tTraj - tEntries).toFixed(2)}ms`);
@@ -600,6 +732,95 @@ export class TimelineBoardRenderer {
 					})();
 				};
 
+				const launchAddEventCardModal = (): void => {
+					if (isNodeActionLaunching) {
+						return;
+					}
+					isNodeActionLaunching = true;
+					const targetBookFolder = bookFolder;
+					void (async () => {
+						try {
+							if (pendingInlineSaves.size > 0) {
+								const inlineSaveOk = await awaitPendingInlineSaves();
+								if (!inlineSaveOk) {
+									return;
+								}
+							}
+
+							const targetIndex = entryIndex;
+							const originalEntrySnapshot = deepCloneEntry(entry);
+
+							new TimelineEventMetaModal(app, {
+								title: t('timeline.add-event-card'),
+								typeOptions: allTypeOptions,
+								loreOptions: allLoreOptions,
+								endNodeOptions: nodeRefOptions,
+								showDescriptionInput: true,
+								onConfirm: async ({ description, type: selectedType, lores: selectedLores, endNode: selectedEndNode }) => {
+									if (pendingInlineSaves.size > 0) {
+										const inlineSaveOk = await awaitPendingInlineSaves();
+										if (!inlineSaveOk) {
+											return;
+										}
+									}
+									onSaveStateChange(true);
+									try {
+										if (!timelineSource) {
+											const message = t('common.no-files-hint', { type: t('setting.timeline') });
+											showPluginNotice(message);
+											return;
+										}
+										const existingItems = getTimelineEntryItems(originalEntrySnapshot).map(it => ({
+											...it,
+											type: getTimelineItemType(it, originalEntrySnapshot) || '',
+											lores: getTimelineItemLores(it, originalEntrySnapshot)
+										}));
+										const newItem: TimelineItem = {
+											description: (description || '').trim(),
+											chapter: '',
+											type: selectedType || '',
+											lores: selectedLores.length > 0 ? selectedLores : [],
+											endNode: selectedEndNode || undefined
+										};
+										const updatedEntry: TimelineEntry = {
+											...originalEntrySnapshot,
+											items: [...existingItems, newItem]
+										};
+										const result = await timelineManager.updateEntry(
+											targetIndex,
+											updatedEntry,
+											targetBookFolder,
+											originalEntrySnapshot,
+											timelineSource
+										);
+										if (!result) {
+											const hasFile = Boolean(timelineManager.getTimelineFile(targetBookFolder));
+											const msg = !hasFile
+												? t('common.no-files-hint', { type: t('setting.timeline') })
+												: t('timeline.conflict-notice');
+											showPluginNotice(msg);
+											return;
+										}
+										reloadBoard();
+									} catch (err) {
+										Logger.error('[TimelineBoard] 在节点下新增事件卡片失败:', err);
+										const msg = err instanceof Error ? err.message : String(err);
+										if (msg !== t('timeline.conflict-notice')) {
+											showPluginNotice(t('modal.save-failed', { error: msg }));
+										}
+									} finally {
+										onSaveStateChange(false);
+									}
+								}
+							}).open();
+						} catch (err) {
+							Logger.error('[TimelineBoard] 打开新增事件卡片对话框失败:', err);
+						} finally {
+							isNodeActionLaunching = false;
+						}
+					})();
+				};
+
 				const openNodeActionsMenu = (): void => {
 					const menu = new Menu();
 					menu.addItem((item) => {
@@ -607,6 +828,13 @@ export class TimelineBoardRenderer {
 							.setIcon('pencil')
 							.onClick(() => {
 								launchEditNodeModal();
+							});
+					});
+					menu.addItem((item) => {
+						item.setTitle(t('timeline.add-event-card'))
+							.setIcon('plus')
+							.onClick(() => {
+								launchAddEventCardModal();
 							});
 					});
 					menu.addItem((item) => {
@@ -631,14 +859,159 @@ export class TimelineBoardRenderer {
 					openNodeActionsMenu();
 				};
 
-				// 2. Render each item row (sub-lane) or empty structural node dropzone
+				// 1.5. Prepare projected lore evolution cards for this timeline node
 				const items: TimelineItem[] = getTimelineEntryItems(entry);
 				const visibleItemIndices = items
 					.map((item, index) => ({ item, index }))
 					.filter(({ item }) => matchesActiveItemFilters(item, entry))
 					.map(({ index }) => index);
+				const visibleItemIndexSet = new Set<number>(visibleItemIndices);
 
-				if (visibleItemIndices.length === 0) {
+				const nodeEvoCards = evolutionCardsByNodeIdx.get(entryIndex) || [];
+				const topEvoCards: TimelineEvolutionCard[] = [];
+				const beforeItemEvoMap = new Map<number, TimelineEvolutionCard[]>();
+				for (const evoCard of nodeEvoCards) {
+					if (evoCard.beforeItemIndex !== undefined && visibleItemIndexSet.has(evoCard.beforeItemIndex)) {
+						const bucket = beforeItemEvoMap.get(evoCard.beforeItemIndex) || [];
+						bucket.push(evoCard);
+						beforeItemEvoMap.set(evoCard.beforeItemIndex, bucket);
+					} else {
+						topEvoCards.push(evoCard);
+					}
+				}
+
+				const renderEvolutionCardRow = (evoCard: TimelineEvolutionCard) => {
+					const isExitEvo = evoCard.targetTab === 'base';
+					const isRelationEvo = evoCard.targetTab === 'relations';
+					const evoTypeCls = isExitEvo
+						? 'is-exit-evo'
+						: (isRelationEvo ? 'is-relation-evo' : 'is-state-evo');
+					const evoRow = nodeDiv.createDiv(
+						`wn-timeline-item-row is-no-chapters is-lore-evolution ${evoTypeCls}`
+					);
+					const descShell = evoRow.createDiv(
+						`wn-timeline-item-desc-shell has-type-color is-lore-evolution ${evoTypeCls}${evoCard.important ? ' is-important' : ''}`
+					);
+					if (!isExitEvo) {
+						descShell.setCssProps({
+							'--wn-timeline-type-color': getTimelineEvolutionColor(isRelationEvo ? 'relation' : 'state')
+						});
+					}
+					descShell.setAttr('role', 'button');
+					descShell.setAttr('tabindex', '0');
+
+					const openLoreEditor = () => {
+						new LoreEditModal(
+							app,
+							{
+								app,
+								settings: plugin.settings,
+								timelineManager: plugin.timelineManager,
+								characterManager: plugin.characterManager
+							},
+							evoCard.loreEntry,
+							currentBookPath,
+							{
+								initialTab: evoCard.targetTab,
+								focusStageTitle: evoCard.stageTitle
+							}
+						).open();
+					};
+
+					// 顶部元信息行：设定徽章 -> 演变/退场徽章 -> 重要星标（同行垂直居中）
+					const topMetaRow = descShell.createDiv('wn-timeline-item-type-row is-evo-top');
+					renderLoreBadges(topMetaRow, [evoCard.loreName], bookFolder, plugin, true, 0, { colorizeByName: true });
+					topMetaRow.createSpan({
+						cls: `wn-timeline-type-badge wn-timeline-item-type-badge wn-timeline-evo-kind-badge ${evoTypeCls}`,
+						text: isExitEvo
+							? t('timeline.lore-evolution-exit-badge')
+							: (isRelationEvo
+								? t('timeline.lore-evolution-relation-badge')
+								: t('timeline.lore-evolution-state-badge'))
+					});
+
+					let descEl: HTMLElement | null = null;
+					if (evoCard.changes.length > 0) {
+						descEl = descShell.createDiv(
+							`wn-timeline-item-desc is-lore-evolution${evoCard.important ? ' is-important' : ''}`
+						);
+						const chipsWrap = descEl.createDiv('wn-timeline-evo-chips');
+						for (const ch of evoCard.changes) {
+							const isRemoved = ch.kind === 'attr_remove' || ch.kind === 'rel_remove';
+							chipsWrap.createSpan({
+								cls: `wn-timeline-evo-chip${isRemoved ? ' is-removed' : ''}`,
+								text: ch.summary.replace(/^~~|~~$/g, '')
+							});
+						}
+					}
+
+					if (plugin.characterManager?.toggleLoreEvolutionCardImportance && evoCard.sourceIndices.length > 0) {
+						createCardImportanceButton({
+							container: topMetaRow,
+							isImportant: Boolean(evoCard.important),
+							cardEl: descEl ?? descShell,
+							onToggle: async (nextImportant) => {
+								const previousImportant = Boolean(evoCard.important);
+								evoCard.important = nextImportant;
+								descShell.toggleClass('is-important', nextImportant);
+								onSaveStateChange(true);
+								try {
+									await plugin.characterManager.toggleLoreEvolutionCardImportance!(
+										evoCard.loreEntry,
+										evoCard.targetTab,
+										evoCard.sourceIndices,
+										nextImportant,
+										currentBookPath
+									);
+								} catch (err) {
+									evoCard.important = previousImportant;
+									descShell.toggleClass('is-important', previousImportant);
+									Logger.error('[TimelineBoard] 更新演变卡片重要状态失败:', err);
+									throw err;
+								} finally {
+									onSaveStateChange(false);
+								}
+							}
+						});
+					}
+					if (evoCard.endNodeLabel) {
+						descShell.addClass('has-continues-btn');
+						const actionRail = descShell.createDiv({ cls: 'wn-timeline-item-actions' });
+						const continuesLabel = t('timeline.continues-to', { node: evoCard.endNodeLabel });
+						const continuesBtn = actionRail.createEl('button', {
+							type: 'button',
+							cls: 'clickable-icon wn-timeline-item-continues-btn'
+						});
+						continuesBtn.setAttr('aria-label', continuesLabel);
+						setTooltip(continuesBtn, continuesLabel);
+						setIcon(continuesBtn, 'arrow-right-from-line');
+						continuesBtn.onclick = (e: MouseEvent) => {
+							e.stopPropagation();
+							openLoreEditor();
+						};
+					}
+
+					descShell.addEventListener('click', (e) => {
+						const target = e.target as HTMLElement | null;
+						if (target?.closest('.wn-lore-badge, .wn-timeline-item-actions, .wn-card-importance-btn')) return;
+						e.stopPropagation();
+						openLoreEditor();
+					});
+					descShell.addEventListener('keydown', (e: KeyboardEvent) => {
+						if (e.key === 'Enter' || e.key === ' ') {
+							e.preventDefault();
+							e.stopPropagation();
+							openLoreEditor();
+						}
+					});
+				};
+
+				for (const evoCard of topEvoCards) {
+					renderEvolutionCardRow(evoCard);
+				}
+
+				// 2. Render each item row (sub-lane) or empty structural node dropzone
+				if (visibleItemIndices.length === 0 && nodeEvoCards.length === 0) {
 					const emptyNodeZone = nodeDiv.createDiv({
 						cls: 'wn-timeline-empty-node-dropzone',
 						text: t('timeline.empty-node-hint')
@@ -652,6 +1025,12 @@ export class TimelineBoardRenderer {
 
 				for (let visibleIndex = 0; visibleIndex < visibleItemIndices.length; visibleIndex++) {
 					const itemIdx = visibleItemIndices[visibleIndex];
+					const anchoredEvoCards = beforeItemEvoMap.get(itemIdx);
+					if (anchoredEvoCards && anchoredEvoCards.length > 0) {
+						for (const evoCard of anchoredEvoCards) {
+							renderEvolutionCardRow(evoCard);
+						}
+					}
 					const itemRow = nodeDiv.createDiv('wn-timeline-item-row');
 					itemRow.setAttribute('draggable', 'true');
 					itemRow.addEventListener('dragstart', (e) => {
@@ -683,16 +1062,18 @@ export class TimelineBoardRenderer {
 						descShell.setCssProps({ '--wn-timeline-type-color': itemTypeColor });
 					}
 
-					const openItemTypePicker = (e: MouseEvent) => {
-						e.stopPropagation();
-						new TimelineTypePickerModal(app, {
-							title: t('timeline.change-event-type'),
+					const openItemTypePicker = (e?: MouseEvent) => {
+						e?.stopPropagation();
+						openTimelineTypePickerModal({
+							app,
 							typeOptions: allTypeOptions,
 							currentType: itemType || undefined,
-							onSelect: async (nextType) => {
-								if (pendingInlineSaves.size > 0 && !await awaitPendingInlineSaves()) {
-									return;
-								}
+							pendingInlineSaves,
+							awaitPendingInlineSaves,
+							onSaveStateChange,
+							reloadBoard,
+							errorMessage: '[TimelineBoard] 更新事件类型失败:',
+							onSave: (nextType) => {
 								const originalIndex = entryIndex;
 								const currentItems = entry.items?.length ? entry.items : items;
 								const originalEntry = deepCloneEntry(entry);
@@ -701,33 +1082,28 @@ export class TimelineBoardRenderer {
 									type: idx === itemIdx ? (nextType || '') : (getTimelineItemType(it, entry) || ''),
 									lores: getTimelineItemLores(it, entry)
 								}));
-								const updatedEntry: TimelineEntry = {
-									...entry,
-									items: updatedItems
+								return {
+									promise: timelineManager.updateEntry(originalIndex, {
+										...entry,
+										items: updatedItems
+									}, bookFolder, originalEntry)
 								};
-								onSaveStateChange(true);
-								try {
-									await timelineManager.updateEntry(originalIndex, updatedEntry, bookFolder, originalEntry);
-								} catch (err) {
-									Logger.error('[TimelineBoard] 更新事件类型失败:', err);
-								} finally {
-									onSaveStateChange(false);
-									reloadBoard();
-								}
 							}
-						}).open();
+						});
 					};
 
-					const openItemLorePicker = (e: MouseEvent) => {
-						e.stopPropagation();
-						new TimelineLorePickerModal(app, {
-							title: t('timeline.edit-event-lore'),
+					const openItemLorePicker = (e?: MouseEvent) => {
+						e?.stopPropagation();
+						openTimelineLorePickerModal({
+							app,
 							loreOptions: allLoreOptions,
 							selectedLores: itemLores,
-							onConfirm: async (nextLores) => {
-								if (pendingInlineSaves.size > 0 && !await awaitPendingInlineSaves()) {
-									return;
-								}
+							pendingInlineSaves,
+							awaitPendingInlineSaves,
+							onSaveStateChange,
+							reloadBoard,
+							errorMessage: '[TimelineBoard] 更新事件设定失败:',
+							onSave: (nextLores) => {
 								const originalIndex = entryIndex;
 								const currentItems = entry.items?.length ? entry.items : items;
 								const originalEntry = deepCloneEntry(entry);
@@ -736,21 +1112,49 @@ export class TimelineBoardRenderer {
 									type: getTimelineItemType(it, entry) || '',
 									lores: idx === itemIdx ? nextLores : getTimelineItemLores(it, entry)
 								}));
-								const updatedEntry: TimelineEntry = {
-									...entry,
-									items: updatedItems
+								return {
+									promise: timelineManager.updateEntry(originalIndex, {
+										...entry,
+										items: updatedItems
+									}, bookFolder, originalEntry)
 								};
-								onSaveStateChange(true);
-								try {
-									await timelineManager.updateEntry(originalIndex, updatedEntry, bookFolder, originalEntry);
-								} catch (err) {
-									Logger.error('[TimelineBoard] 更新事件设定失败:', err);
-								} finally {
-									onSaveStateChange(false);
-									reloadBoard();
-								}
 							}
-						}).open();
+						});
+					};
+
+					const openItemChapterPicker = () => {
+						openTimelineChapterPickerModal({
+							app,
+							plugin,
+							bookFolder,
+							chapterFiles: files,
+							currentChapterValue: items[itemIdx].chapter,
+							timelineFilePath: timelineFile?.path,
+							pendingInlineSaves,
+							awaitPendingInlineSaves,
+							onSaveStateChange,
+							reloadBoard,
+							errorMessage: '[TimelineBoard] 更新事件关联章节失败:',
+							onSave: (selectedLinkTexts) => {
+								const originalIndex = entryIndex;
+								const currentItems = entry.items?.length ? entry.items : items;
+								const originalEntry = deepCloneEntry(entry);
+								const nextChapterStr = serializeTimelineChapterList(selectedLinkTexts);
+								const updatedItems = currentItems.map((it, idx) => ({
+									...it,
+									type: getTimelineItemType(it, entry) || '',
+									lores: getTimelineItemLores(it, entry),
+									chapter: idx === itemIdx ? nextChapterStr : it.chapter
+								}));
+								return {
+									promise: timelineManager.updateEntry(originalIndex, {
+										...entry,
+										chapter: aggregateTimelineChapterLists(updatedItems.map(it => it.chapter)),
+										items: updatedItems
+									}, bookFolder, originalEntry)
+								};
+							}
+						});
 					};
 
 					let descEl: HTMLElement;
@@ -764,38 +1168,30 @@ export class TimelineBoardRenderer {
 					if (hasDesc) {
 						descEl = descShell.createDiv({ cls: descCls });
 						setStickyNoteEditorContent(descEl, rawDesc);
-					} else if (itemIdx === 0) {
+					} else {
 						descEl = descShell.createDiv({
 							text: t('modal.describe-event-placeholder'),
 							cls: descCls
 						});
-					} else {
-						descEl = descShell.createDiv({ text: '', cls: descCls });
 					}
 
-					// Bottom-left metadata bar on the card (outside the scrollable text region)
-					const typeRow = descShell.createDiv('wn-timeline-item-type-row');
-					if (itemType) {
-						const typeBadge = typeRow.createEl('button', {
-							type: 'button',
-							cls: 'wn-timeline-type-badge wn-timeline-item-type-badge',
-							text: itemType
-						});
-						typeBadge.setAttr('aria-label', t('timeline.change-event-type'));
-						setTooltip(typeBadge, t('timeline.change-event-type'));
-						typeBadge.onclick = openItemTypePicker;
+					// Bottom-left metadata bar on the card (badges only, outside the scrollable text region)
+					if (itemType || itemLores.length > 0) {
+						const typeRow = descShell.createDiv('wn-timeline-item-type-row');
+						if (itemType) {
+							const typeBadge = typeRow.createEl('button', {
+								type: 'button',
+								cls: 'wn-timeline-type-badge wn-timeline-item-type-badge',
+								text: itemType
+							});
+							typeBadge.setAttr('aria-label', t('timeline.change-event-type'));
+							setTooltip(typeBadge, t('timeline.change-event-type'));
+							typeBadge.onclick = openItemTypePicker;
+						}
+						if (itemLores.length > 0) {
+							renderLoreBadges(typeRow, itemLores, bookFolder, plugin, true, 0, { colorizeByName: true });
+						}
 					}
-					if (itemLores.length > 0) {
-						renderLoreBadges(typeRow, itemLores, bookFolder, plugin, true, 0, { colorizeByName: true });
-					}
-					const editLoreBtn = typeRow.createEl('button', {
-						type: 'button',
-						cls: 'clickable-icon wn-timeline-item-lore-btn'
-					});
-					editLoreBtn.setAttr('aria-label', t('timeline.edit-event-lore'));
-					setTooltip(editLoreBtn, t('timeline.edit-event-lore'));
-					setIcon(editLoreBtn, 'book-open');
-					editLoreBtn.onclick = openItemLorePicker;
 
 					const itemEndNode = items[itemIdx].endNode?.trim();
 					let continuesTargetEndIdx = -1;
@@ -810,52 +1206,7 @@ export class TimelineBoardRenderer {
 						continuesTargetEndIdx = resolveTimelineNodeRefIndex(allEntries, itemEndNode);
 					}
 
-					// Action rail is outside the scrolling description so it remains fixed.
-					const actionRail = descShell.createDiv({ cls: 'wn-timeline-item-actions' });
-					createCardImportanceButton({
-						container: actionRail,
-						isImportant,
-						cardEl: descEl,
-						onToggle: async (newImportant) => {
-							if (pendingInlineSaves.size > 0) {
-								const inlineSaveOk = await awaitPendingInlineSaves();
-								if (!inlineSaveOk) {
-									throw new Error('Timeline inline save failed');
-								}
-							}
-							const originalIndex = entryIndex;
-							const currentItems = entry.items?.length ? entry.items : items;
-							const previousImportant = currentItems[itemIdx].important;
-							const originalEntry = deepCloneEntry(entry);
-							currentItems[itemIdx].important = newImportant;
-							if (newImportant) {
-								descShell.addClass('is-important');
-							} else {
-								descShell.removeClass('is-important');
-							}
-							onSaveStateChange(true);
-							try {
-								await timelineManager.updateEntry(originalIndex, entry, bookFolder, originalEntry);
-							} catch (err) {
-								currentItems[itemIdx].important = previousImportant;
-								if (previousImportant) {
-									descShell.addClass('is-important');
-								} else {
-									descShell.removeClass('is-important');
-								}
-								Logger.error('[TimelineBoard] 更新事件重要状态失败:', err);
-								throw err;
-							} finally {
-								onSaveStateChange(false);
-							}
-						}
-					});
-
-					// Delete button (在竖向单列中位于星标下方)
-					const deleteBtn = actionRail.createDiv({ cls: 'wn-timeline-item-delete-btn' });
-					setIcon(deleteBtn, 'trash');
-					deleteBtn.onclick = (e) => {
-						e.stopPropagation();
+					const openItemDeleteConfirm = () => {
 						new ConfirmDeleteEventModal(app, t('modal.confirm-delete-event'), () => {
 							void (async () => {
 								if (pendingInlineSaves.size > 0) {
@@ -898,16 +1249,122 @@ export class TimelineBoardRenderer {
 						}).open();
 					};
 
-					if (!itemType) {
-						const setTypeBtn = actionRail.createEl('button', {
-							type: 'button',
-							cls: 'clickable-icon wn-timeline-item-type-btn'
+					const buildItemActionsMenu = (): Menu => {
+						const menu = new Menu();
+						menu.addItem((item) => {
+							item.setTitle(t('timeline.link-chapters'))
+								.setIcon('file-text')
+								.onClick(() => {
+									openItemChapterPicker();
+								});
 						});
-						setTypeBtn.setAttr('aria-label', t('timeline.set-event-type'));
-						setTooltip(setTypeBtn, t('timeline.set-event-type'));
-						setIcon(setTypeBtn, 'tag');
-						setTypeBtn.onclick = openItemTypePicker;
-					}
+						menu.addItem((item) => {
+							item.setTitle(t('timeline.edit-event-lore'))
+								.setIcon('book-open')
+								.onClick(() => {
+									openItemLorePicker();
+								});
+						});
+						menu.addItem((item) => {
+							item.setTitle(itemType ? t('timeline.change-event-type') : t('timeline.set-event-type'))
+								.setIcon('tag')
+								.onClick(() => {
+									openItemTypePicker();
+								});
+						});
+						menu.addItem((item) => {
+							item.setTitle(t('timeline.edit-end-node'))
+								.setIcon('arrow-right-from-line')
+								.onClick(() => {
+									openEditItemEndNodeModal(entry, entryIndex, itemIdx, flushInlineSavesIfNeeded);
+								});
+						});
+						menu.addSeparator();
+						menu.addItem((item) => {
+							item.setTitle(t('common.delete'))
+								.setIcon('trash')
+								.setWarning(true)
+								.onClick(() => {
+									openItemDeleteConfirm();
+								});
+						});
+						return menu;
+					};
+
+					// Action rail is outside the scrolling description so it remains fixed.
+					const actionRail = descShell.createDiv({ cls: 'wn-timeline-item-actions' });
+					createCardImportanceButton({
+						container: actionRail,
+						isImportant,
+						cardEl: descEl,
+						onToggle: async (newImportant) => {
+							if (pendingInlineSaves.size > 0) {
+								const inlineSaveOk = await awaitPendingInlineSaves();
+								if (!inlineSaveOk) {
+									throw new Error('Timeline inline save failed');
+								}
+							}
+							const originalIndex = entryIndex;
+							const currentItems = entry.items?.length ? entry.items : items;
+							const previousImportant = currentItems[itemIdx].important;
+							const originalEntry = deepCloneEntry(entry);
+							currentItems[itemIdx].important = newImportant;
+							if (newImportant) {
+								descShell.addClass('is-important');
+							} else {
+								descShell.removeClass('is-important');
+							}
+							onSaveStateChange(true);
+							try {
+								await timelineManager.updateEntry(originalIndex, entry, bookFolder, originalEntry);
+							} catch (err) {
+								currentItems[itemIdx].important = previousImportant;
+								if (previousImportant) {
+									descShell.addClass('is-important');
+								} else {
+									descShell.removeClass('is-important');
+								}
+								Logger.error('[TimelineBoard] 更新事件重要状态失败:', err);
+								throw err;
+							} finally {
+								onSaveStateChange(false);
+							}
+						}
+					});
+
+					const moreBtn = actionRail.createEl('button', {
+						type: 'button',
+						cls: 'clickable-icon wn-timeline-item-more-btn',
+						attr: {
+							'aria-label': t('timeline.event-actions'),
+							draggable: 'false'
+						}
+					});
+					setTooltip(moreBtn, t('timeline.event-actions'));
+					setIcon(moreBtn, 'more-horizontal');
+					moreBtn.addEventListener('dragstart', (e) => {
+						e.preventDefault();
+						e.stopPropagation();
+					});
+					moreBtn.addEventListener('keydown', (e: KeyboardEvent) => {
+						if (e.key === 'Enter' || e.key === ' ') {
+							e.stopPropagation();
+						}
+					});
+					moreBtn.onclick = (e: MouseEvent) => {
+						e.stopPropagation();
+						const menu = buildItemActionsMenu();
+						const rect = moreBtn.getBoundingClientRect();
+						menu.showAtPosition({ x: rect.left, y: rect.bottom }, moreBtn.ownerDocument);
+					};
+
+					descShell.addEventListener('contextmenu', (e: MouseEvent) => {
+						if (descEl.hasClass('is-editing')) return;
+						e.preventDefault();
+						e.stopPropagation();
+						const menu = buildItemActionsMenu();
+						menu.showAtMouseEvent(e);
+					});
 
 					if (itemEndNode && continuesTargetEndIdx !== entryIndex) {
 						descShell.addClass('has-continues-btn');
@@ -927,117 +1384,41 @@ export class TimelineBoardRenderer {
 					}
 
 					// Inline edit logic
-					descEl.onclick = (e: MouseEvent) => {
-						e.stopPropagation();
-						if (descEl.hasClass('is-editing') || descEl.getAttribute('contenteditable') === 'plaintext-only') return;
-						const currentDesc = items[itemIdx].description || '';
-						const prevScrollTop = descEl.scrollTop ?? 0;
-						const prevScrollHeight = descEl.scrollHeight ?? 0;
-						const clientHeight = descEl.clientHeight ?? 0;
-						const maxScrollBefore = Math.max(0, prevScrollHeight - clientHeight);
-						const wasNearBottom = maxScrollBefore <= 0 || prevScrollTop >= maxScrollBefore - 8;
-
-						descEl.empty();
-						descEl.removeClass('is-empty');
-						descEl.addClass('is-editing');
-						setupStickyNoteParagraphEditor(descEl, currentDesc);
-
-						focusTimelineDescriptionEnd(descEl);
-
-						const applyScroll = () => {
-							const newMaxScroll = Math.max(0, (descEl.scrollHeight ?? 0) - (descEl.clientHeight ?? 0));
-							if (wasNearBottom) {
-								descEl.scrollTop = newMaxScroll;
-							} else {
-								descEl.scrollTop = Math.min(prevScrollTop, newMaxScroll);
+					bindTimelineInlineDescriptionEditor({
+						descEl,
+						getCurrentDescription: () => items[itemIdx].description || '',
+						preserveScroll: true,
+						errorMessage: '[TimelineBoard] 更新描述失败:',
+						onSaveStateChange,
+						registerPendingInlineSave,
+						reloadBoard,
+						saveDescription: async (newVal) => {
+							const originalIndex = entryIndex;
+							const originalEntry = deepCloneEntry(entry);
+							const updatedItems = items.map((it, idx) =>
+								idx === itemIdx ? { ...it, description: newVal } : { ...it }
+							);
+							const updatedEntry: TimelineEntry = {
+								...entry,
+								items: updatedItems,
+								description: updatedItems.length > 0 ? entry.description : newVal
+							};
+							await timelineManager.updateEntry(originalIndex, updatedEntry, bookFolder, originalEntry);
+							items[itemIdx].description = newVal;
+							if (!entry.items) {
+								entry.description = newVal;
 							}
-						};
-
-						applyScroll();
-
-						const ownerWindow = descEl.ownerDocument?.defaultView;
-						if (ownerWindow?.requestAnimationFrame) {
-							ownerWindow.requestAnimationFrame(() => {
-								if (descEl.isConnected === false) return;
-								applyScroll();
-							});
 						}
-
-
-						let currentSavePromise: Promise<boolean> | null = null;
-						const saveDesc = (): Promise<boolean> => {
-							if (currentSavePromise) return currentSavePromise;
-
-							const savePromise = (async (): Promise<boolean> => {
-								const newVal = getPlaintextContent(descEl).trim();
-								if (newVal === currentDesc) {
-									teardownStickyNoteParagraphEditor(descEl);
-									descEl.removeClass('is-editing');
-									if (!currentDesc) {
-										descEl.addClass('is-empty');
-									}
-									return true;
-								}
-
-								onSaveStateChange(true);
-								try {
-									const originalIndex = entryIndex;
-									const originalEntry = deepCloneEntry(entry);
-									const updatedItems = items.map((it, idx) =>
-										idx === itemIdx ? { ...it, description: newVal } : { ...it }
-									);
-									const updatedEntry: TimelineEntry = {
-										...entry,
-										items: updatedItems,
-										description: updatedItems.length > 0 ? entry.description : newVal
-									};
-									await timelineManager.updateEntry(originalIndex, updatedEntry, bookFolder, originalEntry);
-									items[itemIdx].description = newVal;
-									if (!entry.items) {
-										entry.description = newVal;
-									}
-									teardownStickyNoteParagraphEditor(descEl);
-									descEl.removeClass('is-editing');
-									if (!newVal) {
-										descEl.addClass('is-empty');
-									}
-									return true;
-								} catch (err) {
-									currentSavePromise = null;
-									Logger.error('[TimelineBoard] 更新描述失败:', err);
-									return false;
-								} finally {
-									onSaveStateChange(false);
-								}
-							})();
-
-							const trackedPromise: Promise<boolean> = savePromise.finally(() => {
-								if (currentSavePromise === trackedPromise) {
-									currentSavePromise = null;
-								}
-							});
-
-							currentSavePromise = trackedPromise;
-							registerPendingInlineSave(currentSavePromise);
-
-							void currentSavePromise.then((success) => {
-								if (success) {
-									reloadBoard();
-								}
-							});
-
-							return currentSavePromise;
-						};
-
-						descEl.onblur = () => saveDesc();
-
-					};
+					});
 
 					// Cards container
 					const cardsContainer = itemRow.createDiv('wn-timeline-cards-container');
 
 					const key = `${entryIndex}|${itemIdx}`;
 					const filesInItem = fileGroups.get(key) || [];
+					if (filesInItem.length === 0) {
+						itemRow.addClass('is-no-chapters');
+					}
 					CorkboardGridRenderer.render({
 						app, plugin, container: cardsContainer, files: filesInItem, foreshadowingMap, draggable: true, currentBookPath, onSaveStateChange, hideVolumeHeaders: true, maxLoreLines: 1
 					});
@@ -1394,58 +1775,15 @@ export class TimelineBoardRenderer {
 		});
 
 		// Add Timeline Node & Major Event Buttons
+		const triggerWaterfallAddNode = () => openCreateNodeModal(() => (
+			pendingInlineSaves.size > 0 ? awaitPendingInlineSaves() : Promise.resolve(true)
+		));
+		options.onRegisterAddNodeAction?.(triggerWaterfallAddNode);
 		const addNodeRow = mainCol.createDiv('wn-timeline-add-node-row');
 		const addNodeBtn = addNodeRow.createDiv({ cls: 'wn-timeline-add-node-btn' });
 		addNodeBtn.textContent = t('corkboard.new-timeline-node');
-		addNodeBtn.onclick = async () => {
-			let tlFile = timelineManager.getTimelineFile(bookFolder);
-			if (!tlFile) {
-				// 自动创建时间线.md
-				try {
-					tlFile = await timelineManager.createTimelineFile(bookFolder);
-					if (tlFile) {
-						const msg = t('notice.timeline-file-created');
-						showPluginNotice(msg.replace('{name}', tlFile.path));
-					}
-				} catch (e) {
-					console.error('[TimelineBoardRenderer] 创建时间线文件失败:', e);
-					showPluginNotice(t('notice.timeline-file-create-failed'));
-					return;
-				}
-			}
-			const modal = new TimelineAddModal(
-				app,
-				plugin,
-				'',
-				'',
-				bookFolder,
-				(entry) => {
-					void (async () => {
-						if (pendingInlineSaves.size > 0) {
-							const inlineSaveOk = await awaitPendingInlineSaves();
-							if (!inlineSaveOk) {
-								return;
-							}
-						}
-						onSaveStateChange(true);
-						try {
-							await timelineManager.appendEntry(entry, bookFolder);
-							showPluginNotice(t('notice.timeline-added'));
-						} catch (e) {
-							console.error('[TimelineBoardRenderer] 写入记录失败:', e);
-						} finally {
-							onSaveStateChange(false);
-							reloadBoard();
-						}
-					})();
-				},
-				true,
-				allTypeOptions,
-				undefined,
-				t('modal.new-event'),
-				existingNodeOptions
-			);
-			modal.open();
+		addNodeBtn.onclick = () => {
+			void triggerWaterfallAddNode();
 		};
 
 		renderTimelineBoardSidebar({
@@ -1457,6 +1795,8 @@ export class TimelineBoardRenderer {
 			sideCol,
 			bookFolder,
 			currentBookPath,
+			allChapters: files,
+			timelineFilePath: timelineFile?.path,
 			unscheduled,
 			pendingEvents,
 			foreshadowingMap,

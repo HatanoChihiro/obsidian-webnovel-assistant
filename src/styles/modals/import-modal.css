@@ -29,6 +29,12 @@
 	background-color: var(--background-secondary);
 }
 
+.wn-modal-scroll-body .wn-import-preview {
+	max-height: none;
+	overflow-y: visible;
+	margin-bottom: 0;
+}
+
 .wn-import-btn-container {
 	display: flex;
 	justify-content: flex-end;
@@ -77,11 +83,12 @@
 	flex-shrink: 0;
 }
 
-.wn-import-item-delete {
+button.wn-import-item-delete {
 	background: transparent;
 	border: none;
 	box-shadow: none;
 	padding: 2px 4px;
+	height: auto;
 	cursor: pointer;
 	color: var(--text-muted);
 	display: flex;

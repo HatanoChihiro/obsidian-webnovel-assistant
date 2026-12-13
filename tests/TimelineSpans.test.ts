@@ -554,11 +554,15 @@ describe('Timeline major event spans and spanning items', () => {
 		});
 
 		form.render();
-		const endSelect = container.querySelector('.wn-timeline-end-node-select') as unknown as HTMLSelectElement | null;
+		const endSelect = container.querySelector('.wn-timeline-end-node-select');
 		expect(endSelect).toBeTruthy();
-		if (endSelect) {
-			endSelect.value = 'n2';
-		}
+		const endInput = endSelect?.querySelector('.wn-searchable-select-input');
+		endInput?.dispatchEvent('focus');
+		const endOpt = endSelect
+			?.querySelectorAll('.wn-searchable-select-option')
+			.find(opt => opt.getAttribute('data-option-value') === 'n2');
+		expect(endOpt).toBeDefined();
+		endOpt?.click();
 
 		const saveBtn = container.querySelector('.mod-cta') as unknown as { onclick?: () => void } | null;
 		expect(saveBtn).toBeTruthy();

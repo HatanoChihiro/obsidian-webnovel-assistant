@@ -91,10 +91,21 @@ vi.mock('obsidian', () => {
 		}
 	}
 
+	class MockTFolder {
+		children: unknown[] = [];
+		constructor(public name: string, public path: string) {}
+	}
+
 	return {
 		Component: MockComponent,
 		ItemView: MockItemView,
 		TFile: MockTFile,
+		TFolder: MockTFolder,
+		Vault: {
+			recurseChildren: vi.fn((folder: { children?: unknown[] }, cb: (child: unknown) => void) => {
+				for (const child of folder.children ?? []) cb(child);
+			})
+		},
 		setIcon: vi.fn()
 	};
 });
@@ -198,7 +209,15 @@ describe('LoreOverviewView', () => {
 			undefined,
 			expect.any(Function),
 			expect.any(MockComponent),
-			{ hideTabs: true }
+			expect.objectContaining({
+				bookPath: 'NovelA',
+				activeFilePath: '',
+				sortKey: 'default',
+				sortDir: 'asc',
+				getFiles: expect.any(Function),
+				onActiveFileChange: expect.any(Function),
+				onSortChange: expect.any(Function)
+			})
 		);
 	});
 
@@ -222,7 +241,15 @@ describe('LoreOverviewView', () => {
 			new Set(['林默']),
 			expect.any(Function),
 			expect.any(MockComponent),
-			{ hideTabs: true }
+			expect.objectContaining({
+				bookPath: 'NovelA',
+				activeFilePath: '',
+				sortKey: 'default',
+				sortDir: 'asc',
+				getFiles: expect.any(Function),
+				onActiveFileChange: expect.any(Function),
+				onSortChange: expect.any(Function)
+			})
 		);
 	});
 
@@ -559,6 +586,59 @@ describe('LoreOverviewView', () => {
 		callbacks[0]();
 		expect(reload).not.toHaveBeenCalled();
 		await view.onClose();
+	});
+
+	it('keeps file tab and sort state independent from workbench settings and resets active tab on book switch', async () => {
+		getCurrentBookContextMock.mockReturnValue('NovelA');
+		plugin.settings = {
+			loreBoardActiveFile: 'NovelA/设定/旧工作台文件.md',
+			loreBoardState: { cardSortKey: 'totalMentions', cardSortDir: 'desc' }
+		} as unknown as LoreOverviewViewPlugin['settings'];
+		const saveSettings = vi.fn().mockResolvedValue(undefined);
+		plugin.saveSettings = saveSettings;
+
+		const view = new LoreOverviewView(mockLeaf, plugin);
+		await view.onOpen();
+
+		const renderMock = LoreBoardRenderer.renderCards as ReturnType<typeof vi.fn>;
+		const firstOptions = renderMock.mock.calls[0][8] as {
+			activeFilePath: string;
+			sortKey: string;
+			sortDir: string;
+			onActiveFileChange: (path: string) => void;
+			onSortChange: (key: string, dir: string) => void;
+		};
+		expect(firstOptions.activeFilePath).toBe('');
+		expect(firstOptions.sortKey).toBe('default');
+		expect(firstOptions.sortDir).toBe('asc');
+
+		firstOptions.onActiveFileChange('NovelA/设定/人物.md');
+		firstOptions.onSortChange('chapterCount', 'desc');
+		expect(plugin.settings.loreBoardActiveFile).toBe('NovelA/设定/旧工作台文件.md');
+		expect(plugin.settings.loreBoardState?.cardSortKey).toBe('totalMentions');
+		expect(saveSettings).not.toHaveBeenCalled();
+
+		renderMock.mockClear();
+		await view.reloadBoard();
+		const secondOptions = renderMock.mock.calls[0][8] as {
+			activeFilePath: string;
+			sortKey: string;
+			sortDir: string;
+		};
+		expect(secondOptions.activeFilePath).toBe('NovelA/设定/人物.md');
+		expect(secondOptions.sortKey).toBe('chapterCount');
+		expect(secondOptions.sortDir).toBe('desc');
+
+		renderMock.mockClear();
+		await view.setBookPath('NovelB');
+		const thirdOptions = renderMock.mock.calls[0][8] as {
+			activeFilePath: string;
+			sortKey: string;
+			sortDir: string;
+		};
+		expect(thirdOptions.activeFilePath).toBe('');
+		expect(thirdOptions.sortKey).toBe('chapterCount');
+		expect(thirdOptions.sortDir).toBe('desc');
 	});
 
 });

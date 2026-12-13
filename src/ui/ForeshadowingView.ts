@@ -1,11 +1,17 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
-import { setIcon } from 'obsidian';
+import { setIcon, setTooltip } from 'obsidian';
 import type { ForeshadowingSettings, ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { ForeshadowingStatus } from '../types/foreshadowing';
 import { ForeshadowingRecoveryModal, type ForeshadowingRecoveryModalPlugin } from './ForeshadowingModal';
+import { ForeshadowingEditModal } from './ForeshadowingEditModal';
+import {
+	executeForeshadowingRecovery,
+	type ForeshadowingModalPlugin
+} from './components/ForeshadowingModalHelpers';
 import { CreativeView } from './CreativeView';
 import type { ForeshadowingManager } from '../services/ForeshadowingManager';
+import { ForeshadowingParser } from '../utils/ForeshadowingParser';
 import { getForeshadowingStatusText, getDefaultFileName } from '../i18n/data-keys';
 import { t } from '../i18n';
 import { openFileAndFocus, smartLocateAndHighlight, getLeafForFileNavigation } from '../utils/leaf';
@@ -13,6 +19,14 @@ import type { ChapterSorterSettings } from '../services/ChapterSorter';
 import { ChapterSorter } from '../services/ChapterSorter';
 import type { CurrentBookContextPlugin } from '../utils/path';
 import { MultiSelectFilterRow } from './components/MultiSelectFilterRow';
+import { ForeshadowingBoardRenderer } from './components/ForeshadowingBoardRenderer';
+import { createCardImportanceButton } from './components/CardImportanceButton';
+import { rememberWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
+import {
+	appendUniqueSearchTag,
+	getSearchEffectiveTokens,
+	renderWorkbenchSearchBar
+} from './components/WorkbenchSearchBar';
 
 import type { AccurateCountSettings } from '../types/settings';
 import type { HomepageManager } from '../services/HomepageManager';
@@ -28,10 +42,16 @@ export type ForeshadowingViewManager = Pick<
 	| 'markAsDeprecated'
 	| 'markAsPending'
 	| 'toggleImportance'
->;
+> & Partial<Pick<
+	ForeshadowingManager,
+	| 'addPlannedForeshadowing'
+	| 'updateForeshadowingEntry'
+	| 'getExistingTagsByFolder'
+>>;
 
 export type ForeshadowingViewSettings = ChapterSorterSettings &
-	Pick<AccurateCountSettings, 'workspaceFolders' | 'loreFolderName' | 'timeline' | 'novelInfo'> & {
+	Pick<AccurateCountSettings, 'workspaceFolders' | 'loreFolderName' | 'timeline' | 'novelInfo'> &
+	Partial<Pick<AccurateCountSettings, 'workbenchSearchHistory'>> & {
 		foreshadowing: ForeshadowingSettings;
 	};
 
@@ -45,6 +65,8 @@ export interface ForeshadowingViewPlugin
 	settings: ForeshadowingViewSettings;
 	homepageManager?: ForeshadowingViewHomepageManager;
 	foreshadowingManager: ForeshadowingViewManager;
+	timelineManager?: ForeshadowingModalPlugin['timelineManager'];
+	saveSettings?: () => Promise<void>;
 }
 
 /**
@@ -54,6 +76,12 @@ export interface ForeshadowingViewPlugin
 export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 	private filterStatus: 'all' | ForeshadowingStatus = 'all';
 	private selectedTags: Set<string> = new Set();
+	private searchQuery: string = '';
+	private searchTags: string[] = [];
+	private isImportantOnly: boolean = false;
+	private filterDebounceTimer: { win: Window; id: number } | null = null;
+	private pendingFilterFocus: { start: number; end: number } | null = null;
+	private pendingFocusRaf: { win: Window; id: number } | null = null;
 	private pendingRefreshTimer: { win: Window; id: number } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: ForeshadowingViewPlugin) {
@@ -70,7 +98,6 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 	protected async onFolderChange() {
 		this.selectedTags.clear();
-		this.app.workspace.trigger('foreshadowing-filter-changed', []);
 		await super.onFolderChange();
 	}
 
@@ -97,8 +124,169 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		}
 	}
 
+	private clearFilterTimer(): void {
+		if (this.filterDebounceTimer !== null) {
+			this.filterDebounceTimer.win.clearTimeout(this.filterDebounceTimer.id);
+			this.filterDebounceTimer = null;
+		}
+	}
+
+	private cancelPendingFocusRaf(): void {
+		if (this.pendingFocusRaf !== null) {
+			this.pendingFocusRaf.win.cancelAnimationFrame(this.pendingFocusRaf.id);
+			this.pendingFocusRaf = null;
+		}
+	}
+
+	private getEffectiveSearchTokens(): string[] {
+		return getSearchEffectiveTokens(this.searchTags, this.searchQuery);
+	}
+
+	private addSearchTag(rawTag: string): void {
+		const result = appendUniqueSearchTag(this.searchTags, rawTag);
+		if (!result.added) return;
+		this.searchTags = result.tags;
+		if (this.plugin.settings) {
+			this.plugin.settings.workbenchSearchHistory = rememberWorkbenchSearchHistory(
+				this.plugin.settings.workbenchSearchHistory,
+				result.added
+			);
+			if (typeof this.plugin.saveSettings === 'function') {
+				void this.plugin.saveSettings();
+			}
+		}
+	}
+
+	private removeSearchTag(index: number): void {
+		if (index < 0 || index >= this.searchTags.length) return;
+		const next = [...this.searchTags];
+		next.splice(index, 1);
+		this.searchTags = next;
+		this.pendingFilterFocus = {
+			start: this.searchQuery.length,
+			end: this.searchQuery.length
+		};
+		void this.refresh();
+	}
+
+	private clearSearch(): void {
+		this.searchTags = [];
+		this.searchQuery = '';
+	}
+
+	private scheduleFilterRefresh(input: HTMLInputElement, immediate: boolean = false): void {
+		if (this.isViewClosed) return;
+		this.searchQuery = input.value;
+		this.pendingFilterFocus = {
+			start: input.selectionStart ?? input.value.length,
+			end: input.selectionEnd ?? input.value.length
+		};
+
+		const win = input.ownerDocument?.defaultView ?? this.containerEl?.ownerDocument?.defaultView ?? window;
+		this.clearFilterTimer();
+		const timerEntry = { win, id: 0 };
+		this.filterDebounceTimer = timerEntry;
+		timerEntry.id = win.setTimeout(() => {
+			if (this.filterDebounceTimer !== timerEntry || this.isViewClosed) return;
+			this.filterDebounceTimer = null;
+			void this.refresh();
+		}, immediate ? 0 : 200);
+	}
+
+	private restorePendingFilterFocus(generation: number, folder: string): void {
+		const pending = this.pendingFilterFocus;
+		if (!pending) return;
+
+		const container = this.containerEl.children[1] as HTMLElement | undefined;
+		const input = container?.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
+		if (!input) return;
+
+		this.pendingFilterFocus = null;
+		this.cancelPendingFocusRaf();
+
+		const win = input.ownerDocument?.defaultView ?? this.containerEl?.ownerDocument?.defaultView ?? window;
+		if (typeof win.requestAnimationFrame === 'function') {
+			const rafEntry = { win, id: 0 };
+			this.pendingFocusRaf = rafEntry;
+			rafEntry.id = win.requestAnimationFrame(() => {
+				if (this.pendingFocusRaf === rafEntry) {
+					this.pendingFocusRaf = null;
+				}
+				if (!this.isRefreshCurrent(generation, folder)) return;
+				if (!input.isConnected) return;
+				input.focus({ preventScroll: true });
+				const max = input.value.length;
+				input.setSelectionRange(Math.min(pending.start, max), Math.min(pending.end, max));
+			});
+		}
+	}
+
+	private renderFilterBar(container: HTMLElement, matchedCount: number, totalCount: number): void {
+		renderWorkbenchSearchBar({
+			container,
+			barCls: 'wn-foreshadowing-view-search-bar',
+			matchedCount,
+			totalCount,
+			query: this.searchQuery,
+			tags: this.searchTags,
+			placeholder: t('corkboard.filter-foreshadowing-placeholder'),
+			importantOnly: this.isImportantOnly,
+			onToggleImportant: () => {
+				this.isImportantOnly = !this.isImportantOnly;
+				void this.refresh();
+			},
+			onAddTag: (trimmed) => {
+				this.addSearchTag(trimmed);
+				this.searchQuery = '';
+			},
+			onRemoveTag: (index) => {
+				this.removeSearchTag(index);
+			},
+			onClearAll: () => {
+				this.clearSearch();
+			},
+			onEscapeClearTags: () => {
+				if (this.searchTags.length > 0) {
+					this.searchTags = [];
+					const input = container.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
+					if (input) this.scheduleFilterRefresh(input, true);
+					return true;
+				}
+				return false;
+			},
+			onCompositionStart: () => {
+				this.refreshGeneration++;
+				this.clearFilterTimer();
+			},
+			onRefresh: (input, immediate) => {
+				this.scheduleFilterRefresh(input, immediate);
+			},
+			historyList: this.plugin.settings?.workbenchSearchHistory ?? [],
+			onSelectHistory: (item) => {
+				this.addSearchTag(item);
+				this.pendingFilterFocus = {
+					start: this.searchQuery.length,
+					end: this.searchQuery.length
+				};
+				void this.refresh();
+			},
+			onClearHistory: async () => {
+				if (this.plugin.settings) {
+					this.plugin.settings.workbenchSearchHistory = [];
+				}
+				if (typeof this.plugin.saveSettings === 'function') {
+					await this.plugin.saveSettings();
+				}
+				void this.refresh();
+			}
+		});
+	}
+
 	async onClose() {
 		this.cancelPendingRefresh();
+		this.clearFilterTimer();
+		this.cancelPendingFocusRaf();
+		this.pendingFilterFocus = null;
 		await super.onClose();
 	}
 
@@ -130,14 +318,42 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		const titleRow = header.createDiv({ cls: 'wn-foreshadowing-view-title-row' });
 		titleRow.createSpan({ text: t('view.foreshadowing'), cls: 'wn-foreshadowing-view-title' });
 
+		if (typeof this.plugin.foreshadowingManager?.addPlannedForeshadowing === 'function') {
+			const addBtn = titleRow.createEl('button', {
+				type: 'button',
+				cls: 'clickable-icon wn-foreshadowing-add-btn',
+				attr: { 'aria-label': t('modal.add-foreshadowing') }
+			});
+			setIcon(addBtn, 'plus');
+			setTooltip(addBtn, t('modal.add-foreshadowing'));
+			addBtn.onclick = () => {
+				void this.openCreateForeshadowingModal(targetFolder);
+			};
+		}
+
 		// 当前文件夹标签
 		const folderLabel = header.createDiv({ cls: 'wn-foreshadowing-view-folder' });
 		folderLabel.setText(targetFolder || t('common.root-directory'));
+
+		// 预先按关键词、标签与状态筛选，便于顶部搜索栏展示匹配总数
+		let filtered: ParsedForeshadowingEntry[] = [];
+		if (entries !== null) {
+			const statusFiltered = this.filterStatus === 'all'
+				? entries
+				: entries.filter(e => e.status === this.filterStatus);
+			filtered = ForeshadowingBoardRenderer.filterEntries(statusFiltered, {
+				query: this.getEffectiveSearchTokens(),
+				selectedTags: this.selectedTags,
+				onlyImportant: this.isImportantOnly
+			});
+			this.renderFilterBar(header, filtered.length, entries.length);
+		}
 
 		// 筛选按钮
 		const filterRow = header.createDiv({ cls: 'wn-foreshadowing-view-filter-row' });
 		const filters: { label: string; value: 'all' | ForeshadowingStatus }[] = [
 			{ label: t('common.all'), value: 'all' },
+			{ label: getForeshadowingStatusText('planned'), value: ForeshadowingStatus.Planned },
 			{ label: getForeshadowingStatusText('pending'), value: ForeshadowingStatus.Pending },
 			{ label: getForeshadowingStatusText('partially_recovered'), value: ForeshadowingStatus.PartiallyRecovered },
 			{ label: getForeshadowingStatusText('recovered'), value: ForeshadowingStatus.Recovered },
@@ -178,24 +394,20 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 				selected: this.selectedTags,
 				onChange: (selected) => {
 					this.selectedTags = selected;
-					this.app.workspace.trigger('foreshadowing-filter-changed', Array.from(selected));
 					void this.refresh();
 				}
 			});
 		}
 
-		// 筛选
-		let filtered = entries;
-		if (this.filterStatus !== 'all') filtered = filtered.filter(e => e.status === this.filterStatus);
-		if (this.selectedTags.size > 0) filtered = filtered.filter(e => e.tags.some(tag => this.selectedTags.has(tag)));
-
 		if (filtered.length === 0) {
 			container.createDiv({ cls: 'wn-foreshadowing-view-empty', text: t('common.no-matching-foreshadowing') });
+			this.restorePendingFilterFocus(reqGen, targetFolder);
 			return;
 		}
 
 		// 按状态分组
 		const groups: { status: ForeshadowingStatus; label: string; items: ParsedForeshadowingEntry[] }[] = [
+			{ status: ForeshadowingStatus.Planned, label: getForeshadowingStatusText('planned'), items: [] },
 			{ status: ForeshadowingStatus.Pending, label: getForeshadowingStatusText('pending'), items: [] },
 			{ status: ForeshadowingStatus.PartiallyRecovered, label: getForeshadowingStatusText('partially_recovered'), items: [] },
 			{ status: ForeshadowingStatus.Recovered, label: getForeshadowingStatusText('recovered'), items: [] },
@@ -239,18 +451,23 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			// 条目列表
 			group.items.forEach(entry => this.renderEntry(list, entry, targetFolder));
 		});
+
+		this.restorePendingFilterFocus(reqGen, targetFolder);
 	}
 
 	private renderEntry(container: HTMLElement, entry: ParsedForeshadowingEntry, folder: string) {
 		const generation = this.refreshGeneration;
-		const statusCls = entry.status === ForeshadowingStatus.Pending
+		const statusCls = entry.status === ForeshadowingStatus.Planned
+			? 'planned'
+			: entry.status === ForeshadowingStatus.Pending
 			? 'pending'
 			: entry.status === ForeshadowingStatus.PartiallyRecovered
 			? 'partially-recovered'
 			: entry.status === ForeshadowingStatus.Recovered
 			? 'recovered'
 			: 'deprecated';
-		const card = container.createDiv({ cls: `wn-foreshadowing-entry-card wn-status-${statusCls}` });
+		const isImportant = Boolean(entry.important);
+		const card = container.createDiv({ cls: `wn-foreshadowing-entry-card wn-status-${statusCls}${isImportant ? ' is-important' : ''}` });
 
 		// 说明（主标题 - 点击跳转到伏笔文件对应条目）
 		const descRow = card.createDiv({ cls: 'wn-foreshadowing-entry-desc' });
@@ -282,27 +499,86 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			);
 		};
 
+		if (typeof this.plugin.foreshadowingManager?.toggleImportance === 'function') {
+			createCardImportanceButton({
+				container: descRow,
+				isImportant,
+				cardEl: card,
+				onToggle: async () => {
+					const foreshadowingFile = this.getForeshadowingFile(folder);
+					if (!foreshadowingFile) return;
+					const newImportant = await this.plugin.foreshadowingManager.toggleImportance(
+						foreshadowingFile,
+						entry.description
+					);
+					entry.important = newImportant;
+					if (this.isImportantOnly && !newImportant && this.isRefreshCurrent(generation, folder)) {
+						this.schedulePendingRefresh();
+					}
+				}
+			});
+		}
+
 		// 动态多节点步进器组件（置于标题与标注内容之间）
 		this.renderStageStepper(card, entry, folder);
 
-		// 引用内容（可能多条）
-		const quotesEl = card.createDiv({ cls: 'wn-foreshadowing-entry-quotes' });
-		entry.contents.forEach(c => {
-			const quoteEl = quotesEl.createDiv({ cls: 'wn-foreshadowing-entry-quote' });
-			const target = c.source || entry.sourceFile;
-			
-			if (c.source || c.time) {
-				const metaEl = quoteEl.createDiv({ cls: 'wn-foreshadowing-entry-quote-meta' });
-				metaEl.createSpan({ cls: 'wn-card-source-tag', text: t('common.tag-source') });
+		// 预计回收位置徽章
+		const expectedText = ForeshadowingParser.formatExpectedRecoveryText(entry.expectedRecovery);
+		if (expectedText) {
+			const expectedRow = card.createDiv({ cls: 'wn-foreshadowing-expected-row' });
+			const expectedBadge = expectedRow.createSpan({ cls: 'wn-foreshadowing-expected-badge' });
+			const iconEl = expectedBadge.createSpan({ cls: 'wn-foreshadowing-expected-icon' });
+			setIcon(iconEl, 'target');
+			expectedBadge.createSpan({
+				text: `${t('foreshadowing.expected-recovery-short')}：${expectedText}`
+			});
+		}
 
-				if (c.source) {
-					const chapterLink = metaEl.createSpan({
-						cls: 'wn-card-chapter-link wn-clickable-link',
-						text: ` [[${ChapterSorter.extractWikilinkDisplay(c.source)}]]`
-					});
-					chapterLink.title = t('common.jump-to-reference');
-					chapterLink.onclick = async (e) => {
-						e.stopPropagation();
+		// 引用内容（可能多条；无正文规划伏笔显示待埋设提示）
+		if (entry.contents.length === 0) {
+			card.createDiv({
+				cls: 'wn-foreshadowing-planned-hint',
+				text: t('foreshadowing.planned-no-source-hint')
+			});
+		} else {
+			const quotesEl = card.createDiv({ cls: 'wn-foreshadowing-entry-quotes' });
+			entry.contents.forEach(c => {
+				const quoteEl = quotesEl.createDiv({ cls: 'wn-foreshadowing-entry-quote' });
+				const target = c.source || entry.sourceFile;
+
+				if (c.source || c.time) {
+					const metaEl = quoteEl.createDiv({ cls: 'wn-foreshadowing-entry-quote-meta' });
+					metaEl.createSpan({ cls: 'wn-card-source-tag', text: t('common.tag-source') });
+
+					if (c.source) {
+						const chapterLink = metaEl.createSpan({
+							cls: 'wn-card-chapter-link wn-clickable-link',
+							text: ` [[${ChapterSorter.extractWikilinkDisplay(c.source)}]]`
+						});
+						chapterLink.title = t('common.jump-to-reference');
+						chapterLink.onclick = async (e) => {
+							e.stopPropagation();
+							const foreshadowingFile = this.getForeshadowingFile(folder);
+							const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
+							const file = ChapterSorter.resolveChapterFile(this.app, this.plugin, folder, target, { sourcePath });
+							if (this.isViewClosed) return;
+							if (file) {
+								await this.openFileWithSmartLocate(file, c.text);
+							} else {
+								showPluginNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(target) }));
+							}
+						};
+					}
+
+					if (c.time) {
+						metaEl.createSpan({ cls: 'wn-card-source-time', text: ` - ${c.time}` });
+					}
+				}
+
+				if (c.text) {
+					const textEl = quoteEl.createDiv({ cls: 'wn-foreshadowing-entry-quote-text', text: c.text });
+					textEl.title = t('common.jump-to-original');
+					textEl.onclick = async () => {
 						const foreshadowingFile = this.getForeshadowingFile(folder);
 						const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
 						const file = ChapterSorter.resolveChapterFile(this.app, this.plugin, folder, target, { sourcePath });
@@ -314,28 +590,8 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 						}
 					};
 				}
-
-				if (c.time) {
-					metaEl.createSpan({ cls: 'wn-card-source-time', text: ` - ${c.time}` });
-				}
-			}
-
-			if (c.text) {
-				const textEl = quoteEl.createDiv({ cls: 'wn-foreshadowing-entry-quote-text', text: c.text });
-				textEl.title = t('common.jump-to-original');
-				textEl.onclick = async () => {
-					const foreshadowingFile = this.getForeshadowingFile(folder);
-					const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
-					const file = ChapterSorter.resolveChapterFile(this.app, this.plugin, folder, target, { sourcePath });
-					if (this.isViewClosed) return;
-					if (file) {
-						await this.openFileWithSmartLocate(file, c.text);
-					} else {
-						showPluginNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(target) }));
-					}
-				};
-			}
-		});
+			});
+		}
 
 		// 回收轨迹与关联原文引用（样式与排版层级与上方“标注引用部分”保持完全一致）
 		if (entry.recoveryLogs && entry.recoveryLogs.length > 0) {
@@ -389,8 +645,24 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		// 操作按钮
 		const actions = footer.createDiv({ cls: 'wn-foreshadowing-entry-actions' });
 
-		// 回收按钮 (未回收 或 阶段回收中)
-		if (entry.status === ForeshadowingStatus.Pending || entry.status === ForeshadowingStatus.PartiallyRecovered) {
+		// 编辑按钮（所有状态均可用）
+		if (typeof this.plugin.foreshadowingManager?.updateForeshadowingEntry === 'function') {
+			const editBtn = actions.createEl('button', {
+				type: 'button',
+				text: t('common.edit'),
+				cls: 'wn-foreshadowing-action-btn wn-foreshadowing-edit-btn'
+			});
+			editBtn.onclick = () => {
+				void this.openEditForeshadowingModal(entry, folder, generation);
+			};
+		}
+
+		// 回收按钮 (待埋设、未回收 或 阶段回收中)
+		if (
+			entry.status === ForeshadowingStatus.Planned
+			|| entry.status === ForeshadowingStatus.Pending
+			|| entry.status === ForeshadowingStatus.PartiallyRecovered
+		) {
 			const recoverBtn = actions.createEl('button', { type: 'button', text: t('foreshadowing.action-recovery'), cls: 'wn-foreshadowing-action-btn wn-foreshadowing-recover-btn' });
 			recoverBtn.onclick = () => {
 				const actionFolder = folder;
@@ -402,30 +674,20 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 					entry.description,
 					actionFolder,
 					(recoveryFileNames, isStage, note, quote) => {
-						if (!this.plugin.foreshadowingManager) return;
-						void (async () => {
-							try {
-								let success = false;
-								if (isStage) {
-									success = await this.plugin.foreshadowingManager.markAsPartiallyRecovered(
-										foreshadowingFile, entry.description, recoveryFileNames[0] || '', note, quote
-									);
-								} else {
-									success = await this.plugin.foreshadowingManager.markAsRecovered(
-										foreshadowingFile, entry.description, recoveryFileNames, note, quote
-									);
-								}
-								if (success) {
-									showPluginNotice(isStage
-										? t('common.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.PartiallyRecovered) })
-										: t('notice.foreshadowing-recovered', { links: recoveryFileNames.map(f => `[[${f}]]`).join('、') }));
-									if (!this.isRefreshCurrent(generation, actionFolder)) return;
-									this.schedulePendingRefresh();
-								}
-							} catch (err) {
-								console.error('[ForeshadowingView] recovery failed:', err);
+						void executeForeshadowingRecovery({
+							manager: this.plugin.foreshadowingManager,
+							foreshadowingFile,
+							description: entry.description,
+							recoveryFileNames,
+							isStage,
+							note,
+							quote,
+							logTag: '[ForeshadowingView]',
+							onSuccess: () => {
+								if (!this.isRefreshCurrent(generation, actionFolder)) return;
+								this.schedulePendingRefresh();
 							}
-						})();
+						});
 					}
 				).open();
 			};
@@ -455,7 +717,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 		// 恢复按钮（已废弃状态显示）
 		if (entry.status === ForeshadowingStatus.Deprecated) {
-			const restoreBtn = actions.createEl('button', { type: 'button', text: t('common.restore'), cls: 'wn-foreshadowing-action-btn' });
+			const restoreBtn = actions.createEl('button', { type: 'button', text: t('common.restore'), cls: 'wn-foreshadowing-action-btn wn-foreshadowing-restore-btn' });
 			restoreBtn.onclick = async () => {
 				const actionFolder = folder;
 				const foreshadowingFile = this.getForeshadowingFile(actionFolder);
@@ -494,18 +756,22 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 		const firstContent = entry.contents[0];
 		const firstSource = firstContent?.source || entry.sourceFile;
-		const firstSourceName = ChapterSorter.extractWikilinkDisplay(firstSource);
+		const firstSourceName = firstSource ? ChapterSorter.extractWikilinkDisplay(firstSource) : '';
 		const firstTime = firstContent?.time || entry.createdAt || '';
 
-		sourceNode.title = `${t('modal.first-marked-at', { name: firstSourceName })}${firstTime ? ' · ' + firstTime : ''}`;
-		
-		sourceNode.onclick = async () => {
-			const foreshadowingFile = this.getForeshadowingFile(folder);
-			const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
-			const file = ChapterSorter.resolveChapterFile(this.app, this.plugin, folder, firstSource, { sourcePath });
-			if (this.isViewClosed) return;
-			if (file) await openFileAndFocus(this.app, getLeafForFileNavigation(this.app, file, { sourceLeaf: this.leaf }), file);
-		};
+		if (firstSourceName) {
+			sourceNode.title = `${t('modal.first-marked-at', { name: firstSourceName })}${firstTime ? ' · ' + firstTime : ''}`;
+			sourceNode.onclick = async () => {
+				const foreshadowingFile = this.getForeshadowingFile(folder);
+				const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
+				const file = ChapterSorter.resolveChapterFile(this.app, this.plugin, folder, firstSource, { sourcePath });
+				if (this.isViewClosed) return;
+				if (file) await openFileAndFocus(this.app, getLeafForFileNavigation(this.app, file, { sourceLeaf: this.leaf }), file);
+			};
+		} else {
+			sourceNode.addClass('is-planned');
+			sourceNode.title = `${getForeshadowingStatusText('planned')}${firstTime ? ' · ' + firstTime : ''}`;
+		}
 
 		// 阶段/终结节点
 		if (hasLogs) {
@@ -555,6 +821,96 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			setIcon(tailDot, 'circle');
 			tailNode.title = t('common.mark-final-recovered');
 		}
+	}
+
+	private async openCreateForeshadowingModal(folder: string): Promise<void> {
+		const fm = this.plugin.foreshadowingManager;
+		if (!fm?.addPlannedForeshadowing) return;
+		const generation = this.refreshGeneration;
+		let extraTags: string[] = [];
+		try {
+			if (fm.getExistingTagsByFolder) {
+				extraTags = await fm.getExistingTagsByFolder(folder);
+			}
+		} catch {
+			// Graceful fallback
+		}
+		if (!this.isRefreshCurrent(generation, folder)) return;
+
+		new ForeshadowingEditModal({
+			app: this.app,
+			plugin: this.plugin,
+			folderPath: folder,
+			mode: 'create',
+			extraTags,
+			onSubmit: async (data) => {
+				const res = await fm.addPlannedForeshadowing!(folder, {
+					description: data.description,
+					tags: data.tags,
+					expectedRecovery: data.expectedRecovery
+				});
+				if (!res.created) {
+					showPluginNotice(t('notice.foreshadowing-duplicate'));
+					return false;
+				}
+				showPluginNotice(t('notice.foreshadowing-added'));
+				if (this.isRefreshCurrent(generation, folder)) {
+					this.schedulePendingRefresh();
+				}
+				return true;
+			}
+		}).open();
+	}
+
+	private async openEditForeshadowingModal(
+		entry: ParsedForeshadowingEntry,
+		folder: string,
+		generation: number
+	): Promise<void> {
+		const fm = this.plugin.foreshadowingManager;
+		const foreshadowingFile = this.getForeshadowingFile(folder);
+		if (!fm?.updateForeshadowingEntry || !foreshadowingFile) return;
+
+		let extraTags: string[] = [];
+		try {
+			if (fm.getExistingTagsByFolder) {
+				extraTags = await fm.getExistingTagsByFolder(folder);
+			}
+		} catch {
+			// Graceful fallback
+		}
+		if (!this.isRefreshCurrent(generation, folder)) return;
+
+		new ForeshadowingEditModal({
+			app: this.app,
+			plugin: this.plugin,
+			folderPath: folder,
+			mode: 'edit',
+			entry,
+			extraTags,
+			onSubmit: async (data) => {
+				const res = await fm.updateForeshadowingEntry!(foreshadowingFile, entry.description, {
+					description: data.description,
+					tags: data.tags,
+					status: data.status,
+					expectedRecovery: data.expectedRecovery,
+					contents: data.contents,
+					recoveryLogs: data.recoveryLogs
+				});
+				if (res.conflict) {
+					showPluginNotice(t('notice.foreshadowing-duplicate'));
+					return false;
+				}
+				if (res.success) {
+					showPluginNotice(t('notice.foreshadowing-updated'));
+					if (this.isRefreshCurrent(generation, folder)) {
+						this.schedulePendingRefresh();
+					}
+					return true;
+				}
+				return false;
+			}
+		}).open();
 	}
 
 	private getForeshadowingFile(folder?: string): TFile | null {

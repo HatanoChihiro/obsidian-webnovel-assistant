@@ -600,7 +600,13 @@ export function createTimelineBoardDragController(
 		timeInput.focus();
 	};
 
-	const handleDrop = async (e: DragEvent, targetEvents: { time: string; entryIndex: number; itemIndex?: number }[]) => {
+	const isAppendChapterModifier = (e: DragEvent): boolean => Boolean(e.ctrlKey || e.metaKey);
+
+	const handleDrop = async (
+		e: DragEvent,
+		targetEvents: { time: string; entryIndex: number; itemIndex?: number }[],
+		append = false
+	) => {
 		e.preventDefault();
 		e.stopPropagation();
 		const path = e.dataTransfer?.getData(DRAG_MIME_CHAPTER) || e.dataTransfer?.getData('text/plain');
@@ -623,7 +629,15 @@ export function createTimelineBoardDragController(
 						expectedEntry
 					};
 				});
-				await timelineManager.syncChapterToEventItem(targetFile, enrichedTargetEvents, bookFolder);
+				await timelineManager.syncChapterToEventItem(
+					targetFile,
+					enrichedTargetEvents,
+					bookFolder,
+					append ? { append: true } : undefined
+				);
+				if (append) {
+					showPluginNotice(t('timeline.chapter-appended-notice'));
+				}
 			} catch (err) {
 				Logger.error('[TimelineBoard] syncChapterToEventItem 失败:', err);
 			} finally {
@@ -696,6 +710,7 @@ export function createTimelineBoardDragController(
 		let isInsertAfter = false;
 		const isBetweenNodeGap = el.hasClass('wn-timeline-gap') && !el.hasClass('wn-timeline-sub-gap');
 		const allowChapterDrop = config.allowChapterDrop !== false;
+		const allowAppendChapter = allowChapterDrop && targetEvents.length > 0;
 
 		const canAcceptDragKind = (kind: TimelineDragKind): boolean => {
 			if (kind === 'node') {
@@ -720,6 +735,8 @@ export function createTimelineBoardDragController(
 			el.removeClass('drag-over-event-top');
 			el.removeClass('drag-over-event-bottom');
 			el.removeClass('drag-over-chapter');
+			el.removeClass('drag-over-chapter-append');
+			el.removeAttribute('data-append-hint');
 			el.removeClass('drag-over');
 		};
 
@@ -751,7 +768,16 @@ export function createTimelineBoardDragController(
 					el.addClass('drag-over-event');
 				}
 			} else if (kind === 'chapter') {
-				el.addClass('drag-over-chapter');
+				if (allowAppendChapter && isAppendChapterModifier(e)) {
+					if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+					el.addClass('drag-over-chapter');
+					el.addClass('drag-over-chapter-append');
+					el.setAttribute('data-append-hint', t('timeline.drop-append-chapter-hint'));
+				} else {
+					el.addClass('drag-over-chapter');
+					el.removeClass('drag-over-chapter-append');
+					el.removeAttribute('data-append-hint');
+				}
 			} else {
 				el.addClass('drag-over');
 			}
@@ -873,7 +899,8 @@ export function createTimelineBoardDragController(
 			}
 
 			if (allowChapterDrop) {
-				void handleDrop(e, targetEvents);
+				const append = allowAppendChapter && isAppendChapterModifier(e);
+				void handleDrop(e, targetEvents, append);
 			}
 		});
 	};

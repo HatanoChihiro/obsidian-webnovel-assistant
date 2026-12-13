@@ -1,3 +1,99 @@
+## 🚀 v4.3.0
+
+### 新增功能
+
+#### 动态设定状态演变与时间轴联动
+
+- 支持为设定记录按章节、分卷或时间节点变化的属性与关系演变（含关系解除），使用纯 Markdown 存储，便于随时查看与维护。
+- 设定新增与编辑弹窗升级为「基础档案｜状态演变｜关系」三标签页，支持实时关键词检索与一键安全删除设定。
+- 设定卡片默认展示各属性与关系的最新状态并可就地展开历史轨迹；正文写作悬停自动显示当前章节状态，并支持一键切换查看最新状态。
+- 属性变化、关系变化、关系解除与设定退场均支持按需显示在时间轴瀑布流与设定轨迹中，点击卡片可直达编辑。
+
+#### 设定看板新增「出场统计」视图与退场追踪
+
+- 原表格视图升级为「出场统计」，集中展示各设定的出场章数、总提及次数、首次／最近出场位置、「久未出场」提醒以及全书出场分布热力轨。
+- 支持展开查看关联章节明细（标注退场与属性／关系变化节点）、多维度排序与包含未出场设定筛选，并适配移动端卡片视图。
+- 基础档案支持标记「退场」及退场位置；已退场设定在出场统计中显示「已退场」标识并取消久未出场提醒，也可按需显示在时间轴上。
+
+#### 伏笔规划、可视化编辑与预计回收提醒
+
+- 支持无正文时预先创建「待埋设」伏笔，后续在正文关联出处后自动转为「未回收」。
+- 伏笔侧面板与工作台伏笔看板新增可视化编辑弹窗，可直接修改伏笔说明、标签、预计回收位置及埋设／回收记录；卡片均支持星标标记重要。
+- 支持按章节、章节范围、时间节点或时间范围设置预计回收位置，写作临近或超期时在章节状态面板自动提醒，点击可直接弹出回收面板完成回收。
+- 正文选中内容新增右键「在此处回收伏笔」（及命令面板入口），可快速搜选伏笔并关联当前章节与选中文本完成阶段或彻底回收。
+
+#### 章节快照支持接入 Fast Note Sync 云端历史
+
+- 配合第三方插件 **Fast Note Sync** 及其服务端使用，在「设置 → 数据输出」中切换为云端快照源后，章节快照对比、演进回放、恢复与写作历程打点均可跨设备使用云端历史。
+
+### 功能优化
+
+- **全局弹窗选择器升级为可搜索下拉框**：伏笔、时间线、设定编辑与作品系列管理中的各类列表及自定义选择项（已有伏笔、时间节点、关联设定、事件类型、设定分类／类型、所属系列等）全面支持多关键词实时搜索、键盘快速选择及直接输入新建。
+- **工作台与侧面板筛选、搜索及排序增强**：工作台伏笔看板新增独立多选标签筛选栏；设定看板默认以卡片总览展示，与设定一览侧面板均支持「仅显示重要」星标筛选、分类筛选与多维度排序并记忆偏好；章节一览、设定一览与伏笔侧面板统一接入工作台搜索栏（支持多关键词标签、最近搜索历史与星标筛选）。
+- **关系图谱按最新生效区间展示与并行分线**：关系图谱仅展示当前最新进度仍生效的关系（已过期或已解除的关系不再滞留），同一对设定间同时生效的多条关系以多条独立弧线分别标注。
+- **移动端开放「数据输出」设置与独立悬浮窗配置**：移动端开放「数据输出」选项卡（归入专注判定与悬浮窗设置，OBS 仍为桌面端专属），移动端统计悬浮窗支持独立配置显示项，不再与沉浸模式顶栏互相影响。
+- **光标处拆分章节支持「插入并顺延」**：同目录已存在下一章时，可将拆分内容保存为下一章并自动顺延后续连续章节编号，保持原标题风格与双链完整。
+- **时间线看板交互优化**：支持在节点菜单直接新增事件卡片、在看板右上角快捷新建时间节点，新建表单中的已有节点列表更简洁，瀑布流卡片按内容紧凑自适应高度；已排期事件与待排事件卡片操作统一收拢为星标与「⋯」更多菜单（支持右键呼出，并可直接勾选或搜索关联多个章节、设定、事件类型、持续节点与删除），同时桌面端拖拽章节按住 `Ctrl`（macOS 为 `Cmd`）可追加关联到第 3 个及任意不相邻事件。
+- **章节状态面板升级**：各分区支持点击标题栏折叠展开，支持点击就地编辑章节摘要，并在伏笔与时间线条目中直接显示标签与事件类型配色。
+- **弹窗固定头尾与轻量化下拉交互**：长表单、搜索与统计弹窗固定顶部标题／页签与底部操作栏（仅滚动中间内容区），移动端弹出输入法时自动避让；设定排序、统计筛选、沉浸辅助切换、章节快照版本及手机端时间线筛选等统一升级为就地展开的下拉单选／多选列表（不再弹出系统全屏选择器）。
+- **统计图表与创作主页展示优化**：写作数据追踪「近 30 日」柱状图改为按今日起算的连续日历展示，创作主页热力图按容器宽度自适应展示周数。
+- **文件列表拖拽排序防误触优化**：开启智能章节排序后，拖拽同级文件或文件夹经过目标文件夹时更易触发排序、减少误拖入文件夹，插入位置指示更清晰。
+- **日语界面翻译优化（PR #68）**：优化时间线、轨迹视图、工作台与相关弹窗的日语术语与表达，感谢贡献者 `@kuuhakuhahsi`。
+
+### Bug 修复
+
+- 修复已废弃伏笔仍会在正文中高亮并触发悬浮弹窗的问题。
+- 修复设定卡片在编辑保存或同步后偶发显示为空白的问题。
+- 修复设定编辑弹窗无法识别含标点的加粗自定义属性的问题。
+
+### English Changelog
+
+#### New Features
+
+##### Dynamic Lore State Evolution & Timeline Projection
+
+- Record attribute and relationship changes (including ended relationships) by chapter, volume, or timeline node in plain Markdown for easy reading and maintenance.
+- Upgraded Add and Edit Lore modals to a unified three-tab layout (Base Profile | Evolution | Relations) with live keyword search and safe one-click deletion.
+- Lore cards display the latest state of each attribute and relationship with inline history expansion; writing hover popovers automatically show the active chapter's state with a one-click switch to the latest state.
+- Attribute changes, relationship changes, ended relationships, and lore exits can each be optionally projected onto the timeline waterfall and lore trajectory, with click-to-edit navigation.
+
+##### Appearance Statistics View & Lore Exit Tracking
+
+- Upgraded the former table view into Appearance Statistics, summarizing each lore entry's chapter count, total mentions, first/latest appearance, "long absent" reminders, and a full-book distribution heat strip.
+- Supports expanding chapter details (marking exit and attribute/relationship evolution chapters), multi-dimensional sorting, toggling unappeared entries, and a compact mobile card layout.
+- Added an "Exited" status and optional exit scope in Base Profile; exited entries show an "Exited" badge in place of absence warnings and can optionally appear on the timeline.
+
+##### Planned Foreshadowing, Visual Editor & Planned Recovery Reminders
+
+- Plan foreshadowing entries before writing with the new "Planned" status; linking manuscript text later automatically attaches the excerpt and transitions the entry to "Unresolved".
+- Added a visual edit modal to both the Foreshadowing sidebar and Workbench board to update descriptions, tags, planned recovery targets, planted excerpts, and recovery logs, with star toggles on all cards to mark important entries.
+- Set planned recovery targets by chapter, chapter range, timeline node, or time range; when approaching or past the target, the Chapter Status panel shows automatic reminders that open the resolution modal on click.
+- Added a "Resolve Foreshadowing Here" editor context menu action (and command palette command) for selected text to quickly search and resolve a foreshadowing entry against the current chapter and selection.
+
+##### Cloud Chapter Snapshots via Fast Note Sync
+
+- Works with the third-party **Fast Note Sync** plugin and its sync server; switch the snapshot source under Settings → Data Output to use cloud history across devices for chapter diff, evolution replay, restore, and Writing Journey checkpoints.
+
+#### Improvements
+
+- **Searchable dropdowns across modals**: Upgraded list and select-or-create pickers across foreshadowing, timeline, lore, and novel series modals (existing foreshadowing, timeline nodes, related lore, event types, lore categories/types, series, etc.) with live multi-keyword filtering, keyboard selection, and direct custom input.
+- **Enhanced filtering, search, and sorting across Workbench and sidebars**: Added an independent multi-select tag filter bar to the Workbench Foreshadowing board; set Card overview as the default Lore board view with persistent filter/sort preferences and matching category, sort, and "Important only" controls in the Lore Overview sidebar; unified the Chapter Overview, Lore Overview, and Foreshadowing sidebars with the Workbench search bar (multi-keyword tags, shared recent history, and star filter).
+- **Interval-based active relations & separate lines in Relation Graph**: Relation Graph now displays only relations active at the latest story progress (hiding expired or ended relations) and renders concurrent relations between the same pair as separate curved lines.
+- **Mobile Data Output settings & independent floating widget items**: Opened the Data Output settings tab on mobile (focus judgment and floating widget settings, while keeping OBS desktop-only) and let the mobile floating stats widget configure its displayed items independently from the immersive top bar.
+- **Insert & auto-shift when splitting chapters at cursor**: When the next chapter already exists in the same folder, splitting offers an "Insert & shift" option that cascades subsequent consecutive chapter numbers while preserving title styles and wikilinks.
+- **Timeline board workflow improvements**: Added direct event card creation from node menus, a top-right "New Timeline Node" shortcut, cleaner existing-node lists in forms, more compact adaptive card heights in the waterfall view, a unified `⋯` actions menu (also available via right-click, with searchable multi-chapter linking, lore, event type, end node, and delete) alongside the star toggle on scheduled and pending event cards, and `Ctrl` (`Cmd` on macOS) drag-to-append on desktop to link a chapter to additional or non-adjacent events.
+- **Chapter Status panel upgrades**: Made sections collapsible by clicking their headers, added click-to-edit chapter synopsis, and displayed foreshadowing tags alongside timeline type colors directly on items.
+- **Pinned modal controls & lightweight dropdowns**: Kept headers, tabs, and action footers fixed while scrolling inner content in long edit, search, and stats modals (with automatic mobile keyboard avoidance); replaced native full-screen mobile selectors with anchored downward single/multi-select dropdowns for Lore sorting, History Stats filters, mobile Timeline filters, immersive panel switching, and snapshot version pickers.
+- **Stats charts & Creative Homepage display**: Changed the History Stats 30-day bar chart to a continuous calendar ending today, and made the Creative Homepage heatmap adapt its displayed week count to available width.
+- **Reduced accidental folder drops during file explorer drag sorting**: Made sibling drag reordering over folders easier to trigger when smart chapter sorting is enabled, with a clearer insertion indicator.
+- **Japanese localization refinements (PR #68)**: Improved Japanese terminology and phrasing across timeline, trajectory, workbench, and modal views. Thanks to `@kuuhakuhahsi`.
+
+#### Bug Fixes
+
+- Fixed deprecated foreshadowings still appearing in editor highlights and hover popovers.
+- Fixed Lore cards occasionally rendering blank after editing, saving, or syncing.
+- Fixed the Edit Lore modal failing to recognize bold custom attributes containing punctuation.
+
 ## 🛠 v4.2.4
 
 ### 新增功能

@@ -24,11 +24,14 @@ vi.mock('obsidian', async (importOriginal) => {
 			const sEl = new MockElement('setting-item');
 			const nEl = new MockElement('setting-item-name');
 			const dEl = new MockElement('setting-item-description');
+			const cEl = new MockElement('setting-item-control');
 			sEl.appendChild(nEl);
 			sEl.appendChild(dEl);
+			sEl.appendChild(cEl);
 			this.settingEl = sEl as unknown as HTMLElement;
 			this.nameEl = nEl as unknown as HTMLElement;
 			this.descEl = dEl as unknown as HTMLElement;
+			this.controlEl = cEl as unknown as HTMLElement;
 			if (containerEl && typeof (containerEl as unknown as MockElement).appendChild === 'function') {
 				this.container = containerEl as unknown as MockElement;
 				this.container.appendChild(sEl);
@@ -305,6 +308,34 @@ describe('AddLoreModal Async Guards and Draft Cache', () => {
 		expect(bridge.parsedTemplate?.fields[0].label).toBe('Element');
 	});
 
+	it('should move descriptionSetting within basePanel without throwing when selecting and clearing templates', async () => {
+		const modal = createModal();
+		const bridge = asBridge(modal);
+		const file1 = Object.assign(new TFile(), { path: 'Templates/Valid.md', basename: 'Valid' });
+		mockApp.vault.cachedRead.mockResolvedValue('**Realm**: Divine');
+
+		await modal.onOpen();
+
+		const basePanel = (modal.contentEl as unknown as MockElement).querySelector('.wn-lore-edit-panel');
+		const descEl = (modal as unknown as { descriptionSetting: { settingEl: MockElement } }).descriptionSetting.settingEl;
+		const templateEl = (modal as unknown as { templateSetting: { settingEl: MockElement } }).templateSetting.settingEl;
+		const templateContainerEl = (modal as unknown as { templateContainerEl: MockElement }).templateContainerEl;
+		expect(basePanel).not.toBeNull();
+		expect(descEl.parentElement).toBe(basePanel);
+
+		await bridge.onSelectTemplate(file1);
+		expect(descEl.parentElement).toBe(basePanel);
+		const afterSelectIdxDesc = basePanel!.children.indexOf(descEl);
+		const afterSelectIdxContainer = basePanel!.children.indexOf(templateContainerEl);
+		expect(afterSelectIdxDesc).toBe(afterSelectIdxContainer + 1);
+
+		bridge.clearTemplate();
+		expect(descEl.parentElement).toBe(basePanel);
+		const afterClearIdxDesc = basePanel!.children.indexOf(descEl);
+		const afterClearIdxTemplate = basePanel!.children.indexOf(templateEl);
+		expect(afterClearIdxDesc).toBeLessThan(afterClearIdxTemplate);
+	});
+
 	it('should reuse edits if template source is unchanged, but reset defaults if template source changed', async () => {
 		const modal = createModal();
 		const bridge = asBridge(modal);
@@ -541,31 +572,22 @@ describe('AddLoreModal Async Guards and Draft Cache', () => {
 					updateLoreEntry: vi.fn().mockResolvedValue(true),
 				}
 			};
-			const options: string[] = [];
-			let selected = '';
-			let changeType = (_value: string) => {};
-			const dropdownSpy = vi.spyOn(Setting.prototype, 'addDropdown').mockImplementation(function (this: Setting, setup) {
-				const component = {
-					addOption: (value: string) => { options.push(value); return component; },
-					setValue: (value: string) => { selected = value; return component; },
-					onChange: (change: (value: string) => void) => { changeType = change; return component; },
-				} as unknown as DropdownComponent;
-				setup(component);
-				return this;
-			});
-			try {
-				const entry = { file, heading: 'Scout' };
-				const modal = new LoreEditModal(mockApp as unknown as App, plugin, entry, 'Book1');
-				(modal as unknown as { contentEl: MockElement }).contentEl = new MockElement('modal-content');
-				await modal.onOpen();
-				expect(selected).toBe('Traveler');
-				expect(options).toEqual(['__NONE__', 'Traveler', 'Landmark', '__NEW__']);
-				changeType('Landmark');
-				await modal.saveLore();
-				expect(plugin.characterManager.updateLoreEntry).toHaveBeenCalledWith(entry, expect.objectContaining({ type: 'Landmark' }));
-			} finally {
-				dropdownSpy.mockRestore();
-			}
+			const entry = { file, heading: 'Scout' };
+			const modal = new LoreEditModal(mockApp as unknown as App, plugin, entry, 'Book1');
+			const contentEl = new MockElement('modal-content');
+			(modal as unknown as { contentEl: MockElement }).contentEl = contentEl;
+			await modal.onOpen();
+			const typeWrapper = contentEl.querySelector('.wn-lore-type-select')!;
+			expect(typeWrapper).not.toBeNull();
+			const typeInput = typeWrapper.querySelector('.wn-searchable-select-input')!;
+			expect(typeInput.value).toBe('Traveler');
+			typeInput.dispatchEvent('focus');
+			const options = typeWrapper.querySelectorAll('.wn-searchable-select-option');
+			expect(options.map(opt => opt.getAttribute('data-option-value'))).toEqual(['', 'Traveler', 'Landmark']);
+			const landmarkOption = options.find(opt => opt.getAttribute('data-option-value') === 'Landmark');
+			landmarkOption?.click();
+			await modal.saveLore();
+			expect(plugin.characterManager.updateLoreEntry).toHaveBeenCalledWith(entry, expect.objectContaining({ type: 'Landmark' }));
 		});
 
 		it('renders body fields individually and saves edited values without losing other Markdown', async () => {
@@ -654,7 +676,9 @@ describe('AddLoreModal Async Guards and Draft Cache', () => {
 			expect(modal['loreRelations']).toEqual([{ label: 'Rival', target: 'Villain' }]);
 
 			// Content contains read-only category and heading
-			expect(modal.contentEl.textContent).toContain('Characters');
+			const collectText = (el: MockElement): string =>
+				[el.textContent, ...el.children.map(collectText)].join(' ');
+			expect(collectText(modal.contentEl as unknown as MockElement)).toContain('Characters');
 
 			// Save lore
 			const saveSuccess = await modal.saveLore();

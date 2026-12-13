@@ -17,6 +17,11 @@
 	overflow-y: auto;
 }
 
+.wn-modal-scroll-body.wn-template-choice-list {
+	max-height: none;
+	margin-top: 8px;
+}
+
 .wn-template-choice-item {
 	display: flex;
 	align-items: center;

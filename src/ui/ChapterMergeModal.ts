@@ -22,7 +22,7 @@ class SelectionRevisionModal extends Modal {
 		private onSubmit: (newText: string, noteText: string) => void
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-pinned-shell');
 	}
 
 	onOpen(): void {
@@ -33,7 +33,7 @@ class SelectionRevisionModal extends Modal {
 		const header = contentEl.createDiv({ cls: 'wn-merge-modal-header' });
 		header.createDiv({ text: t('merge.selection-title'), cls: 'wn-merge-modal-title' });
 
-		const body = contentEl.createDiv({ cls: 'wn-merge-selection-body' });
+		const body = contentEl.createDiv({ cls: 'wn-merge-selection-body wn-modal-scroll-body' });
 
 		// 1. 原文展示
 		const origBox = body.createDiv({ cls: 'wn-merge-rev-orig-text' });
@@ -50,7 +50,7 @@ class SelectionRevisionModal extends Modal {
 		noteInput.placeholder = t('merge.revision-note-placeholder');
 
 		// 4. 按钮组
-		const btnRow = contentEl.createDiv({ cls: 'wn-merge-modal-footer' });
+		const btnRow = contentEl.createDiv({ cls: 'wn-base-button-container wn-modal-pinned-footer' });
 		const cancelBtn = btnRow.createEl('button', { text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 
@@ -167,7 +167,7 @@ export class ChapterMergeModal extends Modal {
 
 	constructor(app: App, plugin: ChapterMergeModalPlugin, folder: TFolder) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 		this.folder = folder;
 	}
@@ -951,17 +951,17 @@ export class ChapterMergeModal extends Modal {
 
 		const rightGroup = footerEl.createDiv({ cls: 'wn-merge-footer-right' });
 
-		// 2. 应用并导出
+		// 2. 取消 / 关闭（置于主操作左侧）
+		const cancelBtn = rightGroup.createEl('button', { text: t('common.cancel'), cls: 'wn-btn-cancel' });
+		cancelBtn.onclick = () => this.close();
+
+		// 3. 应用并导出
 		this.applyExportBtn = rightGroup.createEl('button', { text: t('merge.btn-apply-and-export'), cls: 'wn-btn-apply-export' });
 		this.applyExportBtn.onclick = () => void this.handleApplyAndExport();
 
-		// 3. 导出合并文档 (主要按钮 mod-cta)
+		// 4. 导出合并文档 (主要按钮 mod-cta)
 		this.exportBtn = rightGroup.createEl('button', { text: t('merge.btn-export-merged'), cls: 'mod-cta wn-btn-export' });
 		this.exportBtn.onclick = () => void this.handleExportMerged();
-
-		// 4. 取消 / 关闭
-		const cancelBtn = rightGroup.createEl('button', { text: t('common.cancel'), cls: 'wn-btn-cancel' });
-		cancelBtn.onclick = () => this.close();
 
 		this.updateSelectionUI();
 	}

@@ -5,13 +5,13 @@
 .webnovel-drag-over-top>.nav-file-title,
 
 .webnovel-drag-over-top>.nav-folder-title {
-	border-top: 1px dashed color-mix(in srgb, var(--interactive-accent) 70%, transparent);
+	border-top: 2px solid var(--interactive-accent);
 }
 
 .webnovel-drag-over-bottom>.nav-file-title,
 
 .webnovel-drag-over-bottom>.nav-folder-title {
-	border-bottom: 1px dashed color-mix(in srgb, var(--interactive-accent) 70%, transparent);
+	border-bottom: 2px solid var(--interactive-accent);
 }
 
 .webnovel-dragging {

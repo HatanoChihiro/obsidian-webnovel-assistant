@@ -47,10 +47,14 @@ body.is-phone .webnovel-homepage-root {
 body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="webnovel-workbench"] .view-content,
 body:not(.is-phone):not(.is-tablet) .workspace-leaf-content.is-webnovel-workbench .view-content,
 body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="webnovel-corkboard"] .view-content,
+body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="webnovel-lore-overview"] .view-content,
 body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="wn-timeline-view"] .view-content,
 body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="writing-status-view"] .view-content,
 body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="foreshadowing-view"] .view-content,
-body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="immersive-sticky-notes-view"] .view-content {
+body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="sticky-note-list-view"] .view-content,
+body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="immersive-sticky-notes-view"] .view-content,
+body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="immersive-chapter-list-view"] .view-content,
+body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="immersive-chapter-status-view"] .view-content {
 	font-size: 16px;
 }
 
@@ -58,10 +62,14 @@ body:not(.is-phone):not(.is-tablet) .workspace-leaf-content[data-type="immersive
 body.is-tablet .workspace-leaf-content[data-type="webnovel-workbench"],
 body.is-tablet .workspace-leaf-content.is-webnovel-workbench,
 body.is-tablet .workspace-leaf-content[data-type="webnovel-corkboard"],
+body.is-tablet .workspace-leaf-content[data-type="webnovel-lore-overview"],
 body.is-tablet .workspace-leaf-content[data-type="wn-timeline-view"],
 body.is-tablet .workspace-leaf-content[data-type="writing-status-view"],
 body.is-tablet .workspace-leaf-content[data-type="foreshadowing-view"],
-body.is-tablet .workspace-leaf-content[data-type="immersive-sticky-notes-view"] {
+body.is-tablet .workspace-leaf-content[data-type="sticky-note-list-view"],
+body.is-tablet .workspace-leaf-content[data-type="immersive-sticky-notes-view"],
+body.is-tablet .workspace-leaf-content[data-type="immersive-chapter-list-view"],
+body.is-tablet .workspace-leaf-content[data-type="immersive-chapter-status-view"] {
 	font-size: var(--font-text-size, var(--font-ui-medium));
 }
 
@@ -69,10 +77,14 @@ body.is-tablet .workspace-leaf-content[data-type="immersive-sticky-notes-view"] 
 body.is-tablet .workspace-leaf-content[data-type="webnovel-workbench"] .view-content,
 body.is-tablet .workspace-leaf-content.is-webnovel-workbench .view-content,
 body.is-tablet .workspace-leaf-content[data-type="webnovel-corkboard"] .view-content,
+body.is-tablet .workspace-leaf-content[data-type="webnovel-lore-overview"] .view-content,
 body.is-tablet .workspace-leaf-content[data-type="wn-timeline-view"] .view-content,
 body.is-tablet .workspace-leaf-content[data-type="writing-status-view"] .view-content,
 body.is-tablet .workspace-leaf-content[data-type="foreshadowing-view"] .view-content,
-body.is-tablet .workspace-leaf-content[data-type="immersive-sticky-notes-view"] .view-content {
+body.is-tablet .workspace-leaf-content[data-type="sticky-note-list-view"] .view-content,
+body.is-tablet .workspace-leaf-content[data-type="immersive-sticky-notes-view"] .view-content,
+body.is-tablet .workspace-leaf-content[data-type="immersive-chapter-list-view"] .view-content,
+body.is-tablet .workspace-leaf-content[data-type="immersive-chapter-status-view"] .view-content {
 	font-size: inherit;
 }
 
@@ -80,10 +92,14 @@ body.is-tablet .workspace-leaf-content[data-type="immersive-sticky-notes-view"] 
 body.is-phone .workspace-leaf-content[data-type="webnovel-workbench"],
 body.is-phone .workspace-leaf-content.is-webnovel-workbench,
 body.is-phone .workspace-leaf-content[data-type="webnovel-corkboard"],
+body.is-phone .workspace-leaf-content[data-type="webnovel-lore-overview"],
 body.is-phone .workspace-leaf-content[data-type="wn-timeline-view"],
 body.is-phone .workspace-leaf-content[data-type="writing-status-view"],
 body.is-phone .workspace-leaf-content[data-type="foreshadowing-view"],
-body.is-phone .workspace-leaf-content[data-type="immersive-sticky-notes-view"] {
+body.is-phone .workspace-leaf-content[data-type="sticky-note-list-view"],
+body.is-phone .workspace-leaf-content[data-type="immersive-sticky-notes-view"],
+body.is-phone .workspace-leaf-content[data-type="immersive-chapter-list-view"],
+body.is-phone .workspace-leaf-content[data-type="immersive-chapter-status-view"] {
 	font-size: var(--wn-phone-ui-font-size);
 }
 
@@ -91,9 +107,13 @@ body.is-phone .workspace-leaf-content[data-type="immersive-sticky-notes-view"] {
 body.is-phone .workspace-leaf-content[data-type="webnovel-workbench"] .view-content,
 body.is-phone .workspace-leaf-content.is-webnovel-workbench .view-content,
 body.is-phone .workspace-leaf-content[data-type="webnovel-corkboard"] .view-content,
+body.is-phone .workspace-leaf-content[data-type="webnovel-lore-overview"] .view-content,
 body.is-phone .workspace-leaf-content[data-type="wn-timeline-view"] .view-content,
 body.is-phone .workspace-leaf-content[data-type="writing-status-view"] .view-content,
 body.is-phone .workspace-leaf-content[data-type="foreshadowing-view"] .view-content,
-body.is-phone .workspace-leaf-content[data-type="immersive-sticky-notes-view"] .view-content {
+body.is-phone .workspace-leaf-content[data-type="sticky-note-list-view"] .view-content,
+body.is-phone .workspace-leaf-content[data-type="immersive-sticky-notes-view"] .view-content,
+body.is-phone .workspace-leaf-content[data-type="immersive-chapter-list-view"] .view-content,
+body.is-phone .workspace-leaf-content[data-type="immersive-chapter-status-view"] .view-content {
 	font-size: inherit;
 }

@@ -144,7 +144,7 @@
 	white-space: nowrap;
 }
 
-.wn-snapshot-select-group select {
+.wn-snapshot-select-group button.wn-single-select-trigger {
 	flex: 0 0 auto;
 	width: 100%;
 	min-width: 0;
@@ -282,7 +282,7 @@
 	gap: 8px;
 	padding: 32px 16px;
 	color: var(--text-muted);
-	font-size: var(--font-ui-medium);
+	font-size: var(--wn-font-body);
 }
 
 /* YAML details */
@@ -445,13 +445,12 @@
 body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writing-journey-btn-snapshot.mod-cta,
 button.wn-writing-journey-btn-snapshot.mod-cta {
 	font-family: var(--font-interface);
-	font-size: calc(var(--font-ui-smaller) * 0.9);
+	font-size: var(--wn-font-badge);
 	font-weight: 600;
-	line-height: var(--line-height-normal);
+	line-height: 1.3;
 	height: auto;
 	min-height: 0;
-	/* Lift the visible glyphs slightly without changing the button height. */
-	padding: 0.5px 8px 1.5px;
+	padding: 2px 8px;
 	border-radius: var(--radius-s);
 	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
 	color: var(--text-normal);

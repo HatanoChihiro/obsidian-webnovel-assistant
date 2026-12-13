@@ -4,10 +4,35 @@
 
 /** 伏笔状态枚举（内部 key 为英文，显示文本通过 i18n 获取） */
 export enum ForeshadowingStatus {
+	Planned            = "planned",
 	Pending            = "pending",
 	PartiallyRecovered = "partially_recovered",
 	Recovered          = "recovered",
 	Deprecated         = "deprecated"
+}
+
+/** 伏笔预计回收位置类型 */
+export type ForeshadowingExpectedRecoveryKind =
+	| 'chapter'
+	| 'chapter-range'
+	| 'timeline-node'
+	| 'timeline-range';
+
+/** 伏笔预计回收位置 */
+export interface ForeshadowingExpectedRecovery {
+	kind: ForeshadowingExpectedRecoveryKind;
+	/** 预计回收章节号（单章或章节范围起点） */
+	startChapter?: number;
+	/** 预计回收章节范围终点 */
+	endChapter?: number;
+	/** 预计回收时间节点名称（单节点或时间范围起点） */
+	startNode?: string;
+	/** 预计回收时间节点锚点 ID（起点） */
+	startNodeId?: string;
+	/** 预计回收时间范围终点节点名称 */
+	endNode?: string;
+	/** 预计回收时间范围终点节点锚点 ID */
+	endNodeId?: string;
 }
 
 /** 伏笔回收/推进单条日志 */
@@ -59,13 +84,15 @@ export interface ParsedForeshadowingEntry {
 	rawBlock?: string;
 	/** 是否标为重要 */
 	important?: boolean;
+	/** 预计回收位置（可选） */
+	expectedRecovery?: ForeshadowingExpectedRecovery;
 }
 
 /** 单条伏笔数据结构（用于保存新条目） */
 export interface ForeshadowingEntry {
-	/** 来源文件名（不含 .md 后缀） */
+	/** 来源文件名（不含 .md 后缀，规划伏笔可为空） */
 	sourceFile: string;
-	/** 选中的原文内容 */
+	/** 选中的原文内容（规划伏笔可为空） */
 	content: string;
 	/** 用户补充说明 */
 	description: string;
@@ -87,6 +114,8 @@ export interface ForeshadowingEntry {
 	recoveredAt?: string;
 	/** 是否标为重要 */
 	important?: boolean;
+	/** 预计回收位置（可选） */
+	expectedRecovery?: ForeshadowingExpectedRecovery;
 }
 
 /** 伏笔功能相关设置 */

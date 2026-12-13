@@ -66,7 +66,7 @@ export interface ChapterDeletedEvent extends BaseJourneyEvent {
 	chapterTitle: string;
 }
 
-export interface ChapterSnapshotRef {
+export interface FileRecoverySnapshotRef {
 	provider: 'file-recovery';
 	deviceId: string;
 	dbName: string;
@@ -74,6 +74,22 @@ export interface ChapterSnapshotRef {
 	path: string;
 	ts: number;
 	digest: string;
+}
+
+export interface FastNoteSyncSnapshotRef {
+	provider: 'fast-note-sync';
+	vault: string;
+	path: string;
+	ts: number;
+	digest: string;
+	historyId?: number;
+}
+
+export type ChapterSnapshotRef = FileRecoverySnapshotRef | FastNoteSyncSnapshotRef;
+
+export function getSnapshotRefKey(ref: ChapterSnapshotRef | null | undefined): number | undefined {
+	if (!ref) return undefined;
+	return ref.provider === 'file-recovery' ? ref.key : ref.historyId;
 }
 
 export interface ChapterStatusChangedEvent extends BaseJourneyEvent {
@@ -316,26 +332,48 @@ export function parseWritingJourneyLog(raw: unknown): WritingJourneyParseResult 
 						return { status: 'malformed', log: null, error: `Event at index ${i} has invalid snapshot object` };
 					}
 					const snapRec = snap as Record<string, unknown>;
-					if (
-						snapRec.provider !== 'file-recovery' ||
-						typeof snapRec.deviceId !== 'string' || snapRec.deviceId.trim().length === 0 ||
-						typeof snapRec.dbName !== 'string' || snapRec.dbName.trim().length === 0 ||
-						typeof snapRec.key !== 'number' || !Number.isSafeInteger(snapRec.key) || snapRec.key <= 0 ||
-						typeof snapRec.path !== 'string' || snapRec.path.trim().length === 0 ||
-						typeof snapRec.ts !== 'number' || !Number.isFinite(snapRec.ts) || snapRec.ts <= 0 ||
-						typeof snapRec.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(snapRec.digest)
-					) {
-						return { status: 'malformed', log: null, error: `Event at index ${i} has malformed snapshot ref fields` };
+					if (snapRec.provider === 'file-recovery') {
+						if (
+							typeof snapRec.deviceId !== 'string' || snapRec.deviceId.trim().length === 0 ||
+							typeof snapRec.dbName !== 'string' || snapRec.dbName.trim().length === 0 ||
+							typeof snapRec.key !== 'number' || !Number.isSafeInteger(snapRec.key) || snapRec.key <= 0 ||
+							typeof snapRec.path !== 'string' || snapRec.path.trim().length === 0 ||
+							typeof snapRec.ts !== 'number' || !Number.isFinite(snapRec.ts) || snapRec.ts <= 0 ||
+							typeof snapRec.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(snapRec.digest)
+						) {
+							return { status: 'malformed', log: null, error: `Event at index ${i} has malformed snapshot ref fields` };
+						}
+						validatedStatusEvent.snapshot = {
+							provider: 'file-recovery',
+							deviceId: snapRec.deviceId,
+							dbName: snapRec.dbName,
+							key: snapRec.key,
+							path: snapRec.path,
+							ts: snapRec.ts,
+							digest: snapRec.digest
+						};
+					} else if (snapRec.provider === 'fast-note-sync') {
+						const hasHistoryId = snapRec.historyId !== undefined;
+						if (
+							typeof snapRec.vault !== 'string' || snapRec.vault.trim().length === 0 ||
+							typeof snapRec.path !== 'string' || snapRec.path.trim().length === 0 ||
+							typeof snapRec.ts !== 'number' || !Number.isFinite(snapRec.ts) || snapRec.ts <= 0 ||
+							typeof snapRec.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(snapRec.digest) ||
+							(hasHistoryId && (typeof snapRec.historyId !== 'number' || !Number.isSafeInteger(snapRec.historyId) || snapRec.historyId <= 0))
+						) {
+							return { status: 'malformed', log: null, error: `Event at index ${i} has malformed fast-note-sync snapshot ref fields` };
+						}
+						validatedStatusEvent.snapshot = {
+							provider: 'fast-note-sync',
+							vault: snapRec.vault,
+							path: snapRec.path,
+							ts: snapRec.ts,
+							digest: snapRec.digest,
+							...(hasHistoryId ? { historyId: snapRec.historyId as number } : {})
+						};
+					} else {
+						return { status: 'malformed', log: null, error: `Event at index ${i} has unsupported snapshot provider: ${String(snapRec.provider)}` };
 					}
-					validatedStatusEvent.snapshot = {
-						provider: 'file-recovery',
-						deviceId: snapRec.deviceId,
-						dbName: snapRec.dbName,
-						key: snapRec.key,
-						path: snapRec.path,
-						ts: snapRec.ts,
-						digest: snapRec.digest
-					};
 				}
 				if (eventObj.snapshotUnavailable !== undefined) {
 					if (typeof eventObj.snapshotUnavailable !== 'boolean') {

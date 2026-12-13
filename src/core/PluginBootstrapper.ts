@@ -43,6 +43,10 @@ import { Logger } from '../utils/Logger';
 import { LoreCardRenderer } from '../ui/components/LoreCardRenderer';
 import { LoreCardPreview } from '../ui/components/LoreCardPreview';
 import { LoreHoverPopover } from '../ui/LoreHoverPopover';
+import { SingleSelectDropdown } from '../ui/components/SingleSelectDropdown';
+import { MultiSelectDropdownPopover } from '../ui/components/MultiSelectDropdown';
+import { SearchableSelect } from '../ui/components/SearchableSelect';
+import { GraphRenderer } from '../ui/components/GraphRenderer';
 import { NativeSnapshotService } from '../services/NativeSnapshotService';
 import { ChapterSnapshotManager } from '../services/ChapterSnapshotManager';
 
@@ -370,7 +374,10 @@ export class PluginBootstrapper {
 		this.services.register('WorkerManager', new WorkerManager(this.plugin));
 		this.services.register('MarkdownPostProcessor', new MarkdownPostProcessor(this.plugin));
 		this.services.register('HomepageManager', new HomepageManager(this.plugin.app, this.plugin));
-		const nativeSnapshotService = new NativeSnapshotService(this.plugin.app);
+		const nativeSnapshotService = new NativeSnapshotService(
+			this.plugin.app,
+			() => this.plugin.settings?.snapshot
+		);
 		this.services.register('NativeSnapshotService', nativeSnapshotService);
 		this.services.register('WritingJourneyService', new WritingJourneyService(this.plugin.app, this.plugin));
 		this.services.register('ChapterSnapshotManager', new ChapterSnapshotManager(this.plugin.app, nativeSnapshotService));
@@ -532,6 +539,10 @@ export class PluginBootstrapper {
 		this.services.getOptional('TypographyManager')?.destroy();
 		LoreHoverPopover.closeAll();
 		LoreCardPreview.closeAll();
+		SingleSelectDropdown.closeAll();
+		MultiSelectDropdownPopover.closeAll();
+		SearchableSelect.closeAll();
+		GraphRenderer.cleanupColorProbes();
 		LoreCardRenderer.clearLoreBodyCache();
 
 		// 1.1 立即移除全局样式类

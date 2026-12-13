@@ -320,6 +320,27 @@ export interface EditorTypewriterSettings {
 	unfocusedOpacity: number;
 }
 
+/** 章节快照数据源类型 */
+export type SnapshotProviderType = 'file-recovery' | 'fast-note-sync';
+
+/** Fast Note Sync 云端快照配置 */
+export interface FastNoteSyncSnapshotSettings {
+	/** Fast Note Sync 服务端地址，例如 https://sync.example.com */
+	serverUrl: string;
+	/** 云端仓库名称（留空则自动使用当前 Obsidian 仓库名） */
+	vaultName: string;
+	/** 鉴权 API Token（随插件设置同步） */
+	apiToken: string;
+}
+
+/** 章节快照设置 */
+export interface SnapshotSettings {
+	/** 当前激活的快照数据源 */
+	provider: SnapshotProviderType;
+	/** Fast Note Sync 云端快照配置 */
+	fastNoteSync: FastNoteSyncSnapshotSettings;
+}
+
 /** OBS 数据输出设置 */
 export interface ObsSettings {
 	/** 是否启用 OBS HTTP 服务器叠加层 */
@@ -398,6 +419,8 @@ export interface AccurateCountSettings {
 	typography: TypographySettings;
 	/** 是否显示移动端浮动字数统计窗口 */
 	showMobileFloatingStats: boolean;
+	/** 移动端浮动统计小窗独立显示的统计项列表 */
+	mobileFloatingStatsItems?: MobileDashboardStatKey[];
 	/** 移动端浮动窗口状态 (x, y) */
 	mobileFloatingStatsState: { x: number; y: number; isDocked?: boolean; dockEdge?: 'left' | 'right' } | null;
 
@@ -432,6 +455,8 @@ export interface AccurateCountSettings {
 	immersive: ImmersiveModeSettings;
 	/** OBS 数据输出设置 */
 	obs: ObsSettings;
+	/** 章节快照源设置 */
+	snapshot: SnapshotSettings;
 	/** 是否启用创作主页 */
 	enableHomepage: boolean;
 	/** 是否在启动时自动打开创作主页 */
@@ -499,6 +524,9 @@ export interface AccurateCountSettings {
 	/** 设定看板卡片视图：当前激活的设定文件路径（空字符串 = 全部） */
 	loreBoardActiveFile?: string;
 
+	/** 设定看板筛选与排序持久状态（仅按钮类筛选与排序） */
+	loreBoardState?: LoreBoardPersistState;
+
 	/** 最近使用的设定模板路径列表（Vault 相对路径，上限 10） */
 	loreTemplateHistory: string[];
 
@@ -534,4 +562,31 @@ export interface WorkbenchBoardVisibilitySettings {
 	foreshadowing: boolean;
 	task: boolean;
 	journey?: boolean;
+}
+
+export type LoreBoardCardSortKey =
+	| 'default'
+	| 'totalMentions'
+	| 'chapterCount'
+	| 'firstAppearance'
+	| 'lastAppearance'
+	| 'absentGap';
+
+export type LoreBoardAppearanceSortKey = Exclude<LoreBoardCardSortKey, 'default'>;
+
+export type LoreBoardSortDirection = 'asc' | 'desc';
+
+export interface LoreBoardPersistState {
+	/** 设定看板顶部「仅显示重要」星标筛选 */
+	importantOnly?: boolean;
+	/** 卡片总览排序字段 */
+	cardSortKey?: LoreBoardCardSortKey;
+	/** 卡片总览排序方向 */
+	cardSortDir?: LoreBoardSortDirection;
+	/** 出场统计排序字段 */
+	appearanceSortKey?: LoreBoardAppearanceSortKey;
+	/** 出场统计排序方向 */
+	appearanceSortDir?: LoreBoardSortDirection;
+	/** 出场统计：是否包含未出场设定 */
+	includeZeroAppearance?: boolean;
 }

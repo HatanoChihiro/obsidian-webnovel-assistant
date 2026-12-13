@@ -9,7 +9,8 @@ vi.mock('../src/i18n', () => ({
 	t: (key: string) => {
 		if (key === 'relation-graph.edge-mention') return '提及';
 		return key;
-	}
+	},
+	getLocale: () => 'zh-CN'
 }));
 
 describe('RelationGraphManager', () => {
@@ -122,6 +123,106 @@ describe('RelationGraphManager', () => {
 				label: '同门',
 				type: 'explicit',
 			});
+		});
+
+		it('已过期的封闭范围与已解除关系不再显示，仅保留当前仍生效的关系', () => {
+			const validNodeIds = new Set(['张三', '李四', '王五']);
+			const lines = [
+				'- **死敌**：李四（章节：第20章）<!-- wn-tl:1 -->',
+				'- **初识**：李四（章节：第1章 ~ 第9章）',
+				'- **好友**：李四（章节：第10章 ~ 第19章）',
+				'- **师徒**：王五',
+				'- ~~**师徒**：王五（章节：第15章）~~',
+			];
+			const progressCtx = {
+				orderedChapters: [
+					{ path: '第1章.md', basename: '第1章', volumeName: '', index: 0 },
+					{ path: '第9章.md', basename: '第9章', volumeName: '', index: 1 },
+					{ path: '第10章.md', basename: '第10章', volumeName: '', index: 2 },
+					{ path: '第15章.md', basename: '第15章', volumeName: '', index: 3 },
+					{ path: '第19章.md', basename: '第19章', volumeName: '', index: 4 },
+					{ path: '第20章.md', basename: '第20章', volumeName: '', index: 5 },
+				],
+				chapterIndexByPath: new Map([
+					['第1章.md', 0],
+					['第9章.md', 1],
+					['第10章.md', 2],
+					['第15章.md', 3],
+					['第19章.md', 4],
+					['第20章.md', 5],
+				]),
+				chapterIndexByName: new Map([
+					['第1章', 0],
+					['第9章', 1],
+					['第10章', 2],
+					['第15章', 3],
+					['第19章', 4],
+					['第20章', 5],
+				]),
+				volumeBounds: new Map(),
+				timelineNodes: [],
+				timelineNodeById: new Map(),
+				timelineNodeByName: new Map(),
+			};
+
+			const edges = manager.parseExplicitRelations('张三', lines, 0, lines.length, validNodeIds, undefined, progressCtx);
+			expect(edges).toEqual([
+				{ source: '张三', target: '李四', label: '死敌', type: 'explicit' },
+			]);
+		});
+
+		it('同一目标存在并行的非演化关系时全部保留', () => {
+			const validNodeIds = new Set(['张三', '李四']);
+			const lines = [
+				'- **师兄**：李四',
+				'- **债主**：李四',
+			];
+
+			const edges = manager.parseExplicitRelations('张三', lines, 0, lines.length, validNodeIds);
+			expect(edges).toEqual([
+				{ source: '张三', target: '李四', label: '师兄', type: 'explicit' },
+				{ source: '张三', target: '李四', label: '债主', type: 'explicit' },
+			]);
+		});
+
+		it('全书/开放范围/最新章单点等覆盖最新章的关系应并行保留，过去单点与已过期封闭范围自动隐藏', () => {
+			const validNodeIds = new Set(['林清', '苏墨']);
+			const lines = [
+				'- **初遇**：苏墨（章节：第1章）',
+				'- **同行者**：苏墨（章节：第1章 ~ 第3章）',
+				'- **喜欢**：苏墨（章节：第2章 ~ 最终章）',
+				'- **逃离**：苏墨（章节：第5章）',
+			];
+			const progressCtx = {
+				orderedChapters: [
+					{ path: '第1章.md', basename: '第1章', volumeName: '', index: 0 },
+					{ path: '第2章.md', basename: '第2章', volumeName: '', index: 1 },
+					{ path: '第3章.md', basename: '第3章', volumeName: '', index: 2 },
+					{ path: '第5章.md', basename: '第5章', volumeName: '', index: 3 },
+				],
+				chapterIndexByPath: new Map([
+					['第1章.md', 0],
+					['第2章.md', 1],
+					['第3章.md', 2],
+					['第5章.md', 3],
+				]),
+				chapterIndexByName: new Map([
+					['第1章', 0],
+					['第2章', 1],
+					['第3章', 2],
+					['第5章', 3],
+				]),
+				volumeBounds: new Map(),
+				timelineNodes: [],
+				timelineNodeById: new Map(),
+				timelineNodeByName: new Map(),
+			};
+
+			const edges = manager.parseExplicitRelations('林清', lines, 0, lines.length, validNodeIds, undefined, progressCtx);
+			expect(edges).toEqual([
+				{ source: '林清', target: '苏墨', label: '喜欢', type: 'explicit' },
+				{ source: '林清', target: '苏墨', label: '逃离', type: 'explicit' },
+			]);
 		});
 	});
 
@@ -447,6 +548,44 @@ describe('RelationGraphManager', () => {
 			expect([...wideState.edgeOffsetMap.values()]).toEqual([-30, -30]);
 		});
 
+		it('同方向或双向并行关系应拆分为多条独立弧线而非合并标签', () => {
+			const sameDirData: GraphData = {
+				nodes: [],
+				edges: [
+					{ source: 'A', target: 'B', label: '师兄', type: 'explicit' },
+					{ source: 'A', target: 'B', label: '债主', type: 'explicit' }
+				]
+			};
+			const sameDirState = createRenderState(sameDirData);
+			GraphRenderer.buildEdgeOffsets(sameDirData, sameDirState, 15);
+			expect(sameDirState.edgeOffsetMap.size).toBe(2);
+			expect([...sameDirState.edgeOffsetMap.values()]).toEqual([-15, 15]);
+			expect(sameDirState.edgeDrawModeMap.get(sameDirData.edges[0])).toBeUndefined();
+			expect(sameDirState.edgeDrawModeMap.get(sameDirData.edges[1])).toBeUndefined();
+			expect(sameDirState.combinedLabelMap.get(sameDirData.edges[0])).toBe('师兄');
+			expect(sameDirState.combinedLabelMap.get(sameDirData.edges[1])).toBe('债主');
+
+			const bidiParallelData: GraphData = {
+				nodes: [],
+				edges: [
+					{ source: 'A', target: 'B', label: '同门', type: 'explicit' },
+					{ source: 'B', target: 'A', label: '同门', type: 'explicit' },
+					{ source: 'A', target: 'B', label: '好友', type: 'explicit' },
+					{ source: 'B', target: 'A', label: '好友', type: 'explicit' }
+				]
+			};
+			const bidiState = createRenderState(bidiParallelData);
+			GraphRenderer.buildEdgeOffsets(bidiParallelData, bidiState, 15);
+			expect(bidiState.edgeOffsetMap.size).toBe(2);
+			expect([...bidiState.edgeOffsetMap.values()]).toEqual([-15, 15]);
+			expect(bidiState.edgeDrawModeMap.get(bidiParallelData.edges[0])).toBe('bidirectional');
+			expect(bidiState.edgeDrawModeMap.get(bidiParallelData.edges[1])).toBe('hide');
+			expect(bidiState.edgeDrawModeMap.get(bidiParallelData.edges[2])).toBe('bidirectional');
+			expect(bidiState.edgeDrawModeMap.get(bidiParallelData.edges[3])).toBe('hide');
+			expect(bidiState.combinedLabelMap.get(bidiParallelData.edges[0])).toBe('同门');
+			expect(bidiState.combinedLabelMap.get(bidiParallelData.edges[2])).toBe('好友');
+		});
+
 		it('应使用主角专属覆盖色、聚焦覆盖色与阴影色', () => {
 			const node: GraphNode = {
 				id: '主角',
@@ -484,13 +623,13 @@ describe('RelationGraphManager', () => {
 				protagonistShadow: 'rgba(7, 8, 9, 0.9)'
 			};
 
-			GraphRenderer.drawNodes(mockCtx as unknown as CanvasRenderingContext2D, graphData, colors, [], createRenderState(graphData));
+			GraphRenderer.drawNodes(mockCtx as unknown as CanvasRenderingContext2D, colors, [], createRenderState(graphData));
 			expect(fills.some(fill => fill.fillStyle === colors.protagonistOverlay)).toBe(true);
 
 			fills.length = 0;
 			const focusedState = createRenderState(graphData);
 			focusedState.selectedNode = node;
-			GraphRenderer.drawNodes(mockCtx as unknown as CanvasRenderingContext2D, graphData, colors, [], focusedState);
+			GraphRenderer.drawNodes(mockCtx as unknown as CanvasRenderingContext2D, colors, [], focusedState);
 			expect(fills.some(fill => fill.fillStyle === colors.protagonistOverlayHover)).toBe(true);
 			expect(fills.some(fill => fill.shadowColor === colors.protagonistShadow)).toBe(true);
 		});

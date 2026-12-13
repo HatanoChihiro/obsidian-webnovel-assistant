@@ -46,7 +46,7 @@ class TaskAbandonConfirmModal extends Modal {
         private onConfirm: () => void
     ) {
         super(app);
-        this.modalEl.addClass('wn-plugin-modal');
+        this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
     }
 
     onOpen() {
@@ -85,7 +85,7 @@ class TaskCompleteConfirmModal extends Modal {
         private onConfirm: () => void
     ) {
         super(app);
-        this.modalEl.addClass('wn-plugin-modal');
+        this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
     }
 
     onOpen() {

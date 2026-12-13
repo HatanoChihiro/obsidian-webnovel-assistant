@@ -292,6 +292,7 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 		enableReadingModeCompat: false,
 	},
 	showMobileFloatingStats: false, // 默认不显示移动端浮窗
+	mobileFloatingStatsItems: [...DEFAULT_MOBILE_DASHBOARD_ITEMS],
 	mobileFloatingStatsState: null, // 默认无保存状态
 	enableStrictChapterMode: false, // 严格章节模式，默认关闭
 	strictChapterExceptions: [],
@@ -382,6 +383,16 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 		obsShowDailyGoal: true,
 		obsShowSessionWords: true,
 		obsShowSessionSpeed: false,
+	},
+
+	// 章节快照源默认设置
+	snapshot: {
+		provider: 'file-recovery',
+		fastNoteSync: {
+			serverUrl: '',
+			vaultName: '',
+			apiToken: '',
+		},
 	},
 
 	// 创作主页默认设置

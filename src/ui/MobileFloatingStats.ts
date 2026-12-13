@@ -20,7 +20,7 @@ export type MobileFloatingStatsSettings = Pick<
 	'mobileFloatingStatsState'
 > & Partial<Pick<
 	AccurateCountSettings,
-	'immersive' | 'workspaceFolders' | 'loreFolderName' | 'timeline' | 'foreshadowing' | 'novelInfo'
+	'mobileFloatingStatsItems' | 'immersive' | 'workspaceFolders' | 'loreFolderName' | 'timeline' | 'foreshadowing' | 'novelInfo'
 >>;
 
 export type MobileFloatingStatsStatisticsManager = Pick<
@@ -78,7 +78,10 @@ export class MobileFloatingStats {
 	}
 
 	private getSelectedDashboardItems(): MobileDashboardStatKey[] {
-		return sanitizeMobileDashboardItems(this.plugin.settings.immersive?.mobileDashboardItems);
+		const raw = this.plugin.settings.mobileFloatingStatsItems !== undefined
+			? this.plugin.settings.mobileFloatingStatsItems
+			: this.plugin.settings.immersive?.mobileDashboardItems;
+		return sanitizeMobileDashboardItems(raw);
 	}
 
 	private syncClockInterval(selected: readonly MobileDashboardStatKey[]): void {

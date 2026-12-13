@@ -15,15 +15,18 @@ body.is-phone .modal.wn-history-stats-modal-wide {
 
 body.is-phone .wn-history-stats-modal {
 	--wn-mobile-heatmap-padding-bottom: 2px;
-	overflow-y: auto;
-	-webkit-overflow-scrolling: touch;
-	max-height: calc(90vh - 20px);
-	padding-right: 4px;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-efficiency-row {
-	margin-bottom: 2px;
+body.is-phone .wn-history-stats-modal .wn-stats-efficiency-row {
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-efficiency-card {
+	padding: 6px;
+	border-radius: 6px;
 }
 
 
@@ -42,25 +45,31 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-efficiency-label {
+body.is-phone .wn-history-stats-modal .wn-stats-efficiency-label {
 	font-size: var(--wn-phone-font-meta);
 	margin-bottom: 2px;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-efficiency-value {
+body.is-phone .wn-history-stats-modal .wn-stats-efficiency-value {
 	font-size: var(--wn-phone-font-kpi);
 }
 
 
-.is-phone .wn-history-stats-modal .setting-item-heading {
-	margin-top: 10px;
-	margin-bottom: 6px;
+body.is-phone .wn-history-stats-modal .setting-item-heading {
+	margin-top: 6px;
+	margin-bottom: 4px;
 	padding-top: 0;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heat-date-row {
+body.is-phone .wn-history-stats-modal > .setting-item.setting-item-heading:first-child {
+	margin-top: 0;
+	margin-bottom: 6px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-heat-date-row {
 	flex-direction: column;
 	align-items: stretch;
 	gap: 4px;
@@ -68,7 +77,7 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heat-inputs-wrapper {
+body.is-phone .wn-history-stats-modal .wn-stats-heat-inputs-wrapper {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr)) max-content;
 	align-items: center;
@@ -78,20 +87,20 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heat-date-field {
+body.is-phone .wn-history-stats-modal .wn-stats-heat-date-field {
 	gap: 4px;
 	min-width: 0;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heat-date-input {
+body.is-phone .wn-history-stats-modal .wn-stats-heat-date-input {
 	flex: 1 1 auto;
 	min-width: 0;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heat-date-input,
-.is-phone .wn-history-stats-modal .wn-stats-heat-today-btn {
+body.is-phone .wn-history-stats-modal .wn-stats-heat-date-input,
+body.is-phone .wn-history-stats-modal .wn-stats-heat-today-btn {
 	font-size: 0.8em;
 	padding: 0.2em 0.5em;
 	height: 2em;
@@ -104,7 +113,7 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 
 
 @media (max-width: 460px) {
-	.is-phone .wn-history-stats-modal .wn-stats-heat-date-label {
+	body.is-phone .wn-history-stats-modal .wn-stats-heat-date-label {
 		position: absolute;
 		width: 1px;
 		height: 1px;
@@ -112,32 +121,39 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 		opacity: 0;
 	}
 
-	.is-phone .wn-history-stats-modal .wn-stats-heat-date-input {
+	body.is-phone .wn-history-stats-modal .wn-stats-heat-date-input {
 		padding-inline: 0.35em;
 	}
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heatmap-container {
+body.is-phone .wn-history-stats-modal .wn-stats-heatmap-container {
 	margin-bottom: 2px;
 	overflow-x: visible;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heatmap-day-label {
+body.is-phone .wn-history-stats-modal .wn-stats-heatmap-day-label {
 	display: none;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heatmap-months {
+body.is-phone .wn-history-stats-modal .wn-stats-heatmap-months {
 	margin-left: 0;
 	height: 1em;
 	margin-bottom: 2px;
 }
 
 
-.is-phone .wn-history-stats-modal .wn-stats-heatmap-month-label {
+body.is-phone .wn-history-stats-modal .wn-stats-heatmap-month-label {
 	font-size: var(--wn-phone-font-caption);
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-heatmap-legend-cell {
+	width: 8px;
+	height: 8px;
+	border-radius: 1px;
 }
 
 
@@ -148,93 +164,75 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 }
 
 
-body.is-phone .wn-history-stats-modal .wn-stats-filter-row {
+body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stats-detailed-heading {
 	display: flex;
-	flex-direction: row;
-	flex-wrap: wrap;
+	align-items: center;
 	justify-content: space-between;
-	gap: 4px;
-	margin-top: 2px;
-	margin-bottom: 2px;
+	gap: 6px;
+	flex-wrap: nowrap;
+	padding: 2px 0;
+	margin-bottom: 4px;
 }
 
 
-body.is-phone .wn-history-stats-modal .wn-stats-time-tabs,
-body.is-phone .wn-history-stats-modal .wn-stats-metric-tabs {
-	display: flex;
-	gap: 4px;
-	width: auto;
-	flex-wrap: wrap;
-}
-
-
-.is-phone .wn-history-stats-modal .wn-stats-tab-btn {
-	font-size: var(--wn-phone-font-control);
-	padding: 0.25em 0.5em;
-	height: auto;
-	min-height: 2em;
+body.is-phone .modal.wn-history-stats-modal-wide .wn-stats-detailed-heading .setting-item-name {
+	margin-top: 0;
+	margin-bottom: 0;
 	line-height: 1.25;
-	white-space: normal;
-	box-sizing: border-box;
-	border-radius: 4px;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-detailed-heading .setting-item-info {
+	flex: 0 0 auto;
+	margin: 0;
+	padding: 0;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-detailed-heading .setting-item-control {
+	display: none;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-filter-row {
+	display: none;
 }
 
 
 body.is-phone .wn-history-stats-modal .wn-stats-chart-scroll-wrapper {
 	overflow-x: auto;
-	padding-bottom: 4px;
+	padding-bottom: 2px;
 }
 
 
-.is-phone .wn-stats-large-chart-container {
-	height: 11.25em;
-	min-height: 11.25em;
+body.is-phone .wn-stats-large-chart-container {
+	height: 10.5em;
+	min-height: 10.5em;
 	margin-top: 2px;
-	padding: 0.25em 0.125em 0.5em;
+	padding: 0.2em 0.125em 0.35em;
 	box-sizing: border-box;
 	display: flex;
 }
 
 
-body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) {
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode {
 	min-width: max-content;
 	gap: 4px;
 }
 
 
-body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-col {
-	flex: 0 0 42px;
-	width: 42px;
-	min-width: 42px;
-	max-width: 42px;
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode .wn-stats-large-col {
+	flex: 0 0 44px;
+	width: 44px;
+	min-width: 44px;
+	max-width: 44px;
 }
 
 
-body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-bar {
+body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode .wn-stats-large-bar {
 	width: 20px;
 	min-width: 20px;
 	max-width: 20px;
-}
-
-
-body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars {
-	gap: 2px;
-	padding: 0.35em 0.125em 0.25em;
-}
-
-
-body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-col {
-	min-width: 6px;
-	max-width: none;
-	flex: 1 1 0;
-}
-
-
-body.is-phone .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-bar {
-	width: 100%;
-	min-width: 4px;
-	max-width: 24px;
-	border-radius: 2px 2px 0 0;
 }
 
 
@@ -248,15 +246,23 @@ body.is-phone .wn-history-stats-modal .wn-stats-large-value {
 }
 
 
-body.is-phone .wn-history-stats-modal .wn-stats-time-tabs .wn-stats-tab-btn,
-body.is-phone .wn-history-stats-modal .wn-stats-metric-tabs .wn-stats-tab-btn {
-	font-size: var(--wn-phone-font-control);
-	padding: 0.25em 0.5em;
-	height: auto;
-	min-height: 2em;
-	line-height: 1.25;
+body.is-phone .wn-history-stats-modal .wn-stats-filter-mobile {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+	width: auto;
+	flex: 0 1 auto;
 	min-width: 0;
-	white-space: normal;
-	box-sizing: border-box;
-	border-radius: 4px;
+}
+
+
+body.is-phone .wn-history-stats-modal button.wn-stats-filter-select {
+	width: auto;
+	max-width: 100%;
+	height: 26px;
+	min-height: 26px;
+	padding: 0 6px 0 8px;
+	font-size: var(--wn-phone-font-meta);
+	line-height: 1.2;
 }

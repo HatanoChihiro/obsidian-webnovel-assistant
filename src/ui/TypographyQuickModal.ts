@@ -22,7 +22,7 @@ export class TypographyQuickModal extends Modal {
 		private plugin: TypographyQuickPlugin
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 	}
 
 	onOpen(): void {
@@ -39,9 +39,11 @@ export class TypographyQuickModal extends Modal {
 		const typo = this.plugin.settings.typography;
 		if (!typo) return;
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// 1. 正文大小 (12 ~ 32px)，仅在用户明确启用插件字号控制后显示
 		if (typo.enableBodyFontSize) {
-			const bodyFontSizeSetting = new Setting(contentEl)
+			const bodyFontSizeSetting = new Setting(body)
 				.setName(t('setting.typography-body-font-size'))
 				.setDesc(`${typo.bodyFontSize || 16}px`)
 				.addSlider(slider => {
@@ -58,7 +60,7 @@ export class TypographyQuickModal extends Modal {
 
 		// 2. 首行缩进 (0 ~ 4em)
 		const currentIndentNum = parseFloat(typo.indentSize) || 2;
-		const indentSetting = new Setting(contentEl)
+		const indentSetting = new Setting(body)
 			.setName(t('setting.typography-indent-size'))
 			.setDesc(`${currentIndentNum}em`)
 			.addSlider(slider => {
@@ -74,7 +76,7 @@ export class TypographyQuickModal extends Modal {
 			});
 
 		// 3. 行高 (1.0 ~ 3.0)
-		const lineHeightSetting = new Setting(contentEl)
+		const lineHeightSetting = new Setting(body)
 			.setName(t('setting.typography-line-height'))
 			.setDesc(`${typo.lineHeight || 1.8}`)
 			.addSlider(slider => {
@@ -90,7 +92,7 @@ export class TypographyQuickModal extends Modal {
 
 		// 4. 段前距 (0 ~ 2.0em)
 		const currentBeforeNum = parseFloat(typo.paragraphSpacingBefore || '0em');
-		const beforeSetting = new Setting(contentEl)
+		const beforeSetting = new Setting(body)
 			.setName(t('setting.typography-para-before'))
 			.setDesc(`${currentBeforeNum}em`)
 			.addSlider(slider => {
@@ -108,7 +110,7 @@ export class TypographyQuickModal extends Modal {
 		// 5. 段后距 (0 ~ 2.0em)
 		const parsedParaNum = parseFloat(typo.paragraphSpacing);
 		const currentParaNum = Number.isFinite(parsedParaNum) ? parsedParaNum : 0.5;
-		const paraSetting = new Setting(contentEl)
+		const paraSetting = new Setting(body)
 			.setName(t('setting.typography-para-spacing'))
 			.setDesc(`${currentParaNum}em`)
 			.addSlider(slider => {
@@ -125,7 +127,7 @@ export class TypographyQuickModal extends Modal {
 
 		// 6. 字间距 (0 ~ 0.20em)
 		const currentLetterNum = parseFloat(typo.letterSpacing) || 0.05;
-		const letterSetting = new Setting(contentEl)
+		const letterSetting = new Setting(body)
 			.setName(t('setting.typography-letter-spacing'))
 			.setDesc(`${currentLetterNum}em`)
 			.addSlider(slider => {
@@ -142,7 +144,7 @@ export class TypographyQuickModal extends Modal {
 
 		// 7. 最大行宽 (350 ~ 1200px)
 		const currentWidthNum = parseInt(typo.maxLineWidth, 10) || 700;
-		const widthSetting = new Setting(contentEl)
+		const widthSetting = new Setting(body)
 			.setName(t('setting.typography-max-line-width'))
 			.setDesc(`${currentWidthNum}px`)
 			.addSlider(slider => {
@@ -157,7 +159,7 @@ export class TypographyQuickModal extends Modal {
 			});
 
 		// 8. 两端对齐 Toggle
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('setting.typography-justify-text'))
 			.addToggle(toggle => {
 				toggle
@@ -169,7 +171,7 @@ export class TypographyQuickModal extends Modal {
 			});
 
 		// 9. 阅读模式兼容 Toggle
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('setting.typography-reading-compat'))
 			.addToggle(toggle => {
 				toggle

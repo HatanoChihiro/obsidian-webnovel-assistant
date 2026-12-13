@@ -79,4 +79,93 @@ describe('modal observer', () => {
 		state.flush();
 		expect(state.query).not.toHaveBeenCalled();
 	});
+
+	it('tracks Capacitor keyboard show/hide events when visualViewport height does not shrink on Android', () => {
+		vi.stubGlobal('MutationObserver', class {
+			disconnect = vi.fn();
+			observe = vi.fn();
+		});
+		const winListeners = new Map<string, Set<(evt: Event) => void>>();
+		const vvListeners = new Map<string, Set<(evt: Event) => void>>();
+		const docListeners = new Map<string, Set<(evt: Event) => void>>();
+		const cssVars = new Map<string, string>();
+		const bodyClasses = new Set<string>();
+		const body = {
+			querySelector: vi.fn(() => ({})),
+			style: {
+				setProperty: vi.fn((k: string, v: string) => cssVars.set(k, v)),
+				removeProperty: vi.fn((k: string) => cssVars.delete(k))
+			},
+			classList: {
+				contains: vi.fn((c: string) => bodyClasses.has(c)),
+				toggle: vi.fn((c: string, force?: boolean) => {
+					const next = force !== undefined ? force : !bodyClasses.has(c);
+					if (next) bodyClasses.add(c); else bodyClasses.delete(c);
+					return next;
+				}),
+				remove: vi.fn((c: string) => bodyClasses.delete(c))
+			}
+		};
+		const vv = {
+			height: 844,
+			offsetTop: 0,
+			addEventListener: vi.fn((evt: string, fn: (e: Event) => void) => {
+				const set = vvListeners.get(evt) ?? new Set();
+				set.add(fn);
+				vvListeners.set(evt, set);
+			}),
+			removeEventListener: vi.fn((evt: string, fn: (e: Event) => void) => {
+				vvListeners.get(evt)?.delete(fn);
+			})
+		};
+		const win = {
+			innerWidth: 390,
+			innerHeight: 844,
+			visualViewport: vv,
+			requestAnimationFrame: vi.fn(() => 1),
+			cancelAnimationFrame: vi.fn(),
+			addEventListener: vi.fn((evt: string, fn: (e: Event) => void) => {
+				const set = winListeners.get(evt) ?? new Set();
+				set.add(fn);
+				winListeners.set(evt, set);
+			}),
+			removeEventListener: vi.fn((evt: string, fn: (e: Event) => void) => {
+				winListeners.get(evt)?.delete(fn);
+			})
+		};
+		const doc = {
+			body,
+			activeElement: null,
+			defaultView: win,
+			addEventListener: vi.fn((evt: string, fn: (e: Event) => void) => {
+				const set = docListeners.get(evt) ?? new Set();
+				set.add(fn);
+				docListeners.set(evt, set);
+			}),
+			removeEventListener: vi.fn((evt: string, fn: (e: Event) => void) => {
+				docListeners.get(evt)?.delete(fn);
+			})
+		} as unknown as Document;
+
+		const cleanup = observeModalState(doc);
+		expect(bodyClasses.has('wn-modal-keyboard-open')).toBe(false);
+
+		for (const fn of winListeners.get('keyboardDidShow') ?? []) {
+			fn({ keyboardHeight: 320 } as unknown as Event);
+		}
+		expect(cssVars.get('--wn-modal-kb-inset')).toBe('320px');
+		expect(cssVars.get('--wn-modal-vv-height')).toBe('524px');
+		expect(bodyClasses.has('wn-modal-keyboard-open')).toBe(true);
+
+		for (const fn of winListeners.get('keyboardWillHide') ?? []) {
+			fn({} as unknown as Event);
+		}
+		expect(cssVars.get('--wn-modal-kb-inset')).toBe('0px');
+		expect(cssVars.get('--wn-modal-vv-height')).toBe('844px');
+		expect(bodyClasses.has('wn-modal-keyboard-open')).toBe(false);
+
+		cleanup();
+		expect(win.removeEventListener).toHaveBeenCalledWith('keyboardDidShow', expect.any(Function));
+		expect(win.removeEventListener).toHaveBeenCalledWith('keyboardWillHide', expect.any(Function));
+	});
 });

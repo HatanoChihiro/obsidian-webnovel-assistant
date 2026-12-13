@@ -1,7 +1,7 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
-import { TFile, setIcon, setTooltip, type Component, type App } from 'obsidian';
+import { TFile, type Component, type App } from 'obsidian';
 import { t, getLocale } from '../../i18n';
-import { reconcileGraphData, type GraphEdge, type RelationGraphManager } from '../../services/RelationGraphManager';
+import { reconcileGraphData, type RelationGraphManager } from '../../services/RelationGraphManager';
 import { ForceLayoutEngine } from '../../services/ForceLayoutEngine';
 import type { CharacterManager, LoreEntry } from '../../services/CharacterManager';
 import { cleanLoreHeading } from '../../services/CharacterManager';
@@ -12,9 +12,29 @@ import { GraphHoverAdapter } from './GraphHoverAdapter';
 import { LoreCardRenderer, type LoreBodyReadCache } from './LoreCardRenderer';
 import { LoreCardPreview } from './LoreCardPreview';
 import { LoreEditModal, type LoreEditPlugin } from '../LoreEditModal';
+import { buildLoreProgressContext, type LoreProgressContext } from '../../services/lore/LoreEvolutionService';
+import type { TimelineManager } from '../../services/TimelineManager';
+import type { TimelineEntry } from '../../services/timeline/TimelineModel';
+import type { WebNovelAssistantPlugin } from '../../types/plugin';
 import { DraggableListHelper } from '../../utils/DraggableListHelper';
-import { openFileAndFocus, smartLocateAndHighlight, getLeafForFileNavigation } from '../../utils/leaf';
+import { smartLocateAndHighlight } from '../../utils/leaf';
 import { getDeterministicChapterDisplayOrder } from '../../utils/chapterDisplayOrder';
+import {
+    analyzeLoreAppearances,
+    sortLoreAppearanceRecords,
+    type LoreAppearanceRecord,
+    type LoreAppearanceSortDirection
+} from '../../services/lore/LoreAppearanceAnalyzer';
+import { LoreAppearanceTableRenderer } from './lore/LoreAppearanceTableRenderer';
+import {
+    LORE_APPEARANCE_SORT_OPTIONS,
+    LORE_CARD_SORT_OPTIONS,
+    normalizeLoreAppearanceSortKey,
+    normalizeLoreCardSortKey,
+    normalizeLoreSortDirection,
+    renderLoreSortControls,
+    type LoreCardSortKey
+} from './lore/LoreSortToolbar';
 
 export type LoreBoardCardsCharacterManager = Pick<
     CharacterManager,
@@ -29,11 +49,13 @@ export type LoreBoardCardsCharacterManager = Pick<
 export type LoreBoardCardsSettings = Pick<
     AccurateCountSettings,
     'loreBoardActiveFile' | 'lorePopoverCollapse' | 'loreCardPreviewEnabled' | 'loreCardHoverPreview' | 'loreCardPreviewPersistent' | 'loreCardPreviewMaxCount'
->;
+> & Partial<Pick<AccurateCountSettings, 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState'>>;
 
 export interface LoreBoardCardsPlugin {
     characterManager: LoreBoardCardsCharacterManager;
     settings: LoreBoardCardsSettings;
+    cacheManager?: Partial<WebNovelAssistantPlugin['cacheManager']>;
+    timelineManager?: Partial<Pick<TimelineManager, 'loadEntries' | 'getTimelineFile'>>;
     saveSettings?: () => Promise<void>;
 }
 
@@ -61,6 +83,7 @@ export interface LoreBoardOptions {
     plugin: LoreBoardPlugin;
     container: HTMLElement;
     files: TFile[];
+    getChapterFiles?: () => TFile[];
     currentBookPath: string;
     matchedLoreHeadings?: ReadonlySet<string>;
     reloadBoard?: () => void;
@@ -75,7 +98,7 @@ export class LoreBoardRenderer {
     static async render(options: LoreBoardOptions): Promise<LoreBoardGraphRefresh | void> {
         const { app, plugin, container, files, currentBookPath, matchedLoreHeadings, reloadBoard } = options;
         const bookPath = currentBookPath === '/' ? '' : currentBookPath;
-        const layoutMode = plugin.settings.loreBoardLayout || 'table';
+        const layoutMode = plugin.settings.loreBoardLayout || 'cards';
         const contentArea = container.createDiv('wn-lore-board-content');
 
         // --- Data Extraction ---
@@ -93,12 +116,15 @@ export class LoreBoardRenderer {
         }
 
         if (layoutMode === 'cards') {
-            await this.renderCards(contentArea, app, plugin, normalizedBookPath, allCharacters, matchedLoreHeadings, reloadBoard, options.ownerComponent);
+            await this.renderCards(contentArea, app, plugin, normalizedBookPath, allCharacters, matchedLoreHeadings, reloadBoard, options.ownerComponent, {
+                getFiles: options.getChapterFiles ?? (() => files),
+                bookPath
+            });
             return;
         }
 
-        // Table layout (Legacy/Default)
-        await this.renderTable(contentArea, app, plugin, files, normalizedBookPath, allCharacters, bookPath, matchedLoreHeadings);
+        // Table layout (Appearance & screen-time analysis)
+        await this.renderTable(contentArea, app, plugin, files, normalizedBookPath, allCharacters, bookPath, matchedLoreHeadings, options.ownerComponent);
     }
 
     public static async renderCards(
@@ -112,6 +138,13 @@ export class LoreBoardRenderer {
         ownerComponent: Component,
         options?: {
             hideTabs?: boolean;
+            getFiles?: () => TFile[];
+            bookPath?: string;
+            activeFilePath?: string;
+            onActiveFileChange?: (nextPath: string) => void;
+            sortKey?: LoreCardSortKey;
+            sortDir?: LoreAppearanceSortDirection;
+            onSortChange?: (nextKey: LoreCardSortKey, nextDir: LoreAppearanceSortDirection) => void;
         }
     ) {
         if (allCharacters.length === 0) {
@@ -123,14 +156,18 @@ export class LoreBoardRenderer {
             .getLoreEntriesInFileOrder(currentBookPath)
             .filter(entry => !matchedLoreHeadings || matchedLoreHeadings.has(entry.heading));
 
-        // 卡片视图下强制遵循文件本身的物理顺序，忽略 customSortOrder，确保拖拽修改文件后所见即所得
-        const sortedEntries = allEntries;
-
         const renderedHeadings = new Set<string>();
-        const fileGroups = new Map<string, { groupKey: string, displayName: string, entries: LoreEntry[], isBorrowed: boolean }>();
+        const fileGroups = new Map<string, { groupKey: string; displayName: string; entries: LoreEntry[]; isBorrowed: boolean }>();
+        const orderedItems: Array<{
+            entry: LoreEntry;
+            groupKey: string;
+            groupDisplayName: string;
+            isBorrowed: boolean;
+            initialOrder: number;
+        }> = [];
         const groupContext = this.createLoreGroupContext(plugin, currentBookPath);
 
-        for (const entry of sortedEntries) {
+        for (const entry of allEntries) {
             if (renderedHeadings.has(entry.heading)) continue;
             renderedHeadings.add(entry.heading);
 
@@ -140,142 +177,307 @@ export class LoreBoardRenderer {
                 fileGroups.set(groupKey, { groupKey, displayName, entries: [], isBorrowed });
             }
             fileGroups.get(groupKey)!.entries.push(entry);
+            orderedItems.push({
+                entry,
+                groupKey,
+                groupDisplayName: displayName,
+                isBorrowed,
+                initialOrder: orderedItems.length
+            });
         }
 
         // 设定文件 tab 排序：拉丁字母开头的文件优先于汉字开头，组内按当前语言字母序（中文按拼音）与数字自然升序排列
         const groups = this.sortLoreFileGroups(Array.from(fileGroups.entries()));
 
-        let activePath = plugin.settings.loreBoardActiveFile || '';
+        let activePath = options?.activeFilePath !== undefined
+            ? options.activeFilePath
+            : (plugin.settings?.loreBoardActiveFile || '');
         if (!groups.some(([path]) => path === activePath)) activePath = '';
 
         const tabEls = options?.hideTabs ? [] : this.renderFileTabs(
             container,
             groups.map(([path, group]) => [path, { displayName: group.displayName, count: group.entries.length }]),
-            allEntries.length
+            orderedItems.length
         );
+
+        const enableAppearanceSort = !options?.hideTabs && typeof options?.getFiles === 'function';
+        const hasControlledSort = options?.sortKey !== undefined || typeof options?.onSortChange === 'function';
+        const savedCardState = enableAppearanceSort && !hasControlledSort ? plugin.settings?.loreBoardState : undefined;
+        let sortKey: LoreCardSortKey = enableAppearanceSort
+            ? normalizeLoreCardSortKey(hasControlledSort ? options?.sortKey : savedCardState?.cardSortKey)
+            : 'default';
+        const defaultCardDir = LORE_CARD_SORT_OPTIONS.find(opt => opt.key === sortKey)?.defaultDir ?? 'asc';
+        let sortDir: LoreAppearanceSortDirection = enableAppearanceSort
+            ? normalizeLoreSortDirection(hasControlledSort ? options?.sortDir : savedCardState?.cardSortDir, defaultCardDir)
+            : 'asc';
+        let cachedAppearanceRecords: LoreAppearanceRecord[] | null = null;
+
+        let sortToolbarEl: HTMLElement | null = null;
+        if (enableAppearanceSort) {
+            const sortHost = container.createDiv('wn-lore-appearance wn-lore-appearance-cards-sort');
+            sortToolbarEl = sortHost.createDiv('wn-lore-appearance-toolbar');
+        }
+
         const boardLayout = container.createDiv('wn-lore-board-layout');
+        const grid = boardLayout.createDiv('wn-lore-board-cards-grid');
 
-        // --- 各设定文件分组（DOM 常驻，仅切换显隐，保留卡片编辑与折叠状态） ---
-        const panels: { path: string; panel: HTMLElement; header: HTMLElement; grid: HTMLElement; iconSpan: HTMLElement }[] = [];
+        const dragMimeType = 'application/wn-lore-cards-board';
+        const isPreviewEnabled = Boolean(plugin.settings?.loreCardPreviewEnabled);
 
-        for (const [path, group] of groups) {
-            const panel = boardLayout.createDiv('wn-lore-file-panel');
-            const header = panel.createDiv('wn-corkboard-volume-header wn-clickable');
-            const iconSpan = header.createSpan({ cls: 'wn-volume-header-icon' });
-            setIcon(iconSpan, 'chevron-down');
-            header.createSpan({
-                text: `${group.displayName} ${t('lore.file-count', { count: group.entries.length.toString() }) || `(共 ${group.entries.length} 条)`}`,
-                cls: 'wn-volume-header-title'
-            });
+        const renderedCards: Array<{
+            name: string;
+            groupKey: string;
+            isBorrowed: boolean;
+            initialOrder: number;
+            wrapper: HTMLElement;
+        }> = [];
 
-            const grid = panel.createDiv('wn-lore-board-cards-grid');
-
-            header.onclick = () => {
-                const isCollapsed = grid.hasClass('is-collapsed');
-                if (isCollapsed) {
-                    grid.removeClass('is-collapsed');
-                    header.removeClass('is-collapsed');
-                    setIcon(iconSpan, 'chevron-down');
-                } else {
-                    grid.addClass('is-collapsed');
-                    header.addClass('is-collapsed');
-                    setIcon(iconSpan, 'chevron-right');
-                }
-            };
-
-            // Unique mime type to restrict cross-file dragging
-            const mimeType = `application/wn-lore-${path.replace(/[^a-z0-9]/gi, '').toLowerCase()}`;
-
-            const isPreviewEnabled = Boolean(plugin.settings?.loreCardPreviewEnabled);
-
-            const bodyReads: LoreBodyReadCache = new Map();
-            try {
-                for (const entry of group.entries) {
-                    const cardContainer = grid.createDiv('wn-lore-card-wrapper');
-                    let preview: LoreCardPreview | null = null;
-                    if (isPreviewEnabled) {
-                        preview = LoreCardPreview.attach(cardContainer, entry, {
-                            app,
-                            settings: plugin.settings,
-                            characterManager: plugin.characterManager
-                        });
-                        ownerComponent.addChild(preview);
+        const bookFolder = currentBookPath === '/' ? '' : (currentBookPath || '');
+        let progressCtxPromise: Promise<LoreProgressContext | undefined> | null = null;
+        const getSharedProgressContext = (): Promise<LoreProgressContext | undefined> => {
+            if (progressCtxPromise) return progressCtxPromise;
+            if (!plugin.cacheManager || !plugin.settings) {
+                progressCtxPromise = Promise.resolve(undefined);
+                return progressCtxPromise;
+            }
+            progressCtxPromise = (async () => {
+                let tlEntries: TimelineEntry[] = [];
+                if (plugin.timelineManager?.loadEntries) {
+                    try {
+                        tlEntries = (await plugin.timelineManager.loadEntries(bookFolder)) ?? [];
+                    } catch {
+                        tlEntries = [];
                     }
+                }
+                return buildLoreProgressContext(app, plugin, bookFolder, tlEntries);
+            })();
+            return progressCtxPromise;
+        };
 
-                    await LoreCardRenderer.buildCardDOM(cardContainer, entry, { app, settings: plugin.settings, characterManager: plugin.characterManager }, ownerComponent, {
-                        draggable: !group.isBorrowed,
-                        dragDataMimeType: mimeType,
-                        hideEditButton: group.isBorrowed,
-                        hideImportanceButton: group.isBorrowed,
-                        onEdit: group.isBorrowed ? undefined : target => {
-                            new LoreEditModal(app, { app, characterManager: plugin.characterManager }, target, currentBookPath).open();
+        const bodyReads: LoreBodyReadCache = new Map();
+        try {
+            for (const item of orderedItems) {
+                const cardContainer = grid.createDiv('wn-lore-card-wrapper');
+                let preview: LoreCardPreview | null = null;
+                if (isPreviewEnabled) {
+                    preview = LoreCardPreview.attach(cardContainer, item.entry, {
+                        app,
+                        settings: plugin.settings,
+                        cacheManager: plugin.cacheManager,
+                        timelineManager: plugin.timelineManager,
+                        characterManager: plugin.characterManager
+                    });
+                    ownerComponent.addChild(preview);
+                }
+
+                await LoreCardRenderer.buildCardDOM(
+                    cardContainer,
+                    item.entry,
+                    {
+                        app,
+                        settings: plugin.settings,
+                        cacheManager: plugin.cacheManager,
+                        timelineManager: plugin.timelineManager,
+                        characterManager: plugin.characterManager
+                    },
+                    ownerComponent,
+                    {
+                        draggable: !item.isBorrowed,
+                        dragDataMimeType: dragMimeType,
+                        hideEditButton: item.isBorrowed,
+                        hideImportanceButton: item.isBorrowed,
+                        evolutionMode: 'latest',
+                        contextBookPath: currentBookPath,
+                        getProgressContext: getSharedProgressContext,
+                        onEdit: item.isBorrowed ? undefined : (target, initialTab, focusStageTitle) => {
+                            new LoreEditModal(
+                                app,
+                                {
+                                    app,
+                                    settings: plugin.settings,
+                                    cacheManager: plugin.cacheManager,
+                                    timelineManager: plugin.timelineManager,
+                                    characterManager: plugin.characterManager
+                                },
+                                target,
+                                currentBookPath,
+                                initialTab || focusStageTitle ? { initialTab, focusStageTitle } : undefined
+                            ).open();
                         },
                         // 卡片容器可聚焦，使键盘用户也能触发悬停大预览（与鼠标悬停同一路径）
                         focusable: isPreviewEnabled,
                         onExpand: isPreviewEnabled && preview ? () => { preview.open(); } : undefined
-                    }, bodyReads);
-                }
-            } finally {
-                bodyReads.clear();
-            }
-
-            if (!group.isBorrowed) {
-                DraggableListHelper.init({
-                    container: grid,
-                    itemSelector: '.wn-lore-card',
-                    dragDataMimeType: mimeType,
-                    getDragData: (el) => el.getAttribute('data-lore-heading') || '',
-                    onDrop: (fromName, toName, insertAfter) => {
-                        if (fromName === toName) return;
-
-                        void (async () => {
-                            const fromEntry = plugin.characterManager.getCharacterFile(currentBookPath, fromName);
-                            const toEntry = plugin.characterManager.getCharacterFile(currentBookPath, toName);
-
-                            if (fromEntry && toEntry) {
-                                if (fromEntry.file.path !== toEntry.file.path) {
-                                    showPluginNotice(t('error.cross-file-drag-not-supported'));
-                                    return;
-                                }
-                                const moved = await plugin.characterManager.moveLoreItem(fromEntry, toEntry, insertAfter);
-                                if (moved) {
-                                    // 强制重新构建缓存，避免 500ms 异步防抖导致刚重绘时读取的还是旧数据
-                                    await plugin.characterManager.rebuildCache();
-                                    if (reloadBoard) reloadBoard();
-                                }
-                            }
-                        })();
                     },
+                    bodyReads
+                );
+
+                renderedCards.push({
+                    name: item.entry.heading,
+                    groupKey: item.groupKey,
+                    isBorrowed: item.isBorrowed,
+                    initialOrder: item.initialOrder,
+                    wrapper: cardContainer
                 });
             }
-            
-            panels.push({ path, panel, header, grid, iconSpan });
+        } finally {
+            bodyReads.clear();
         }
 
+        const hasLocalCards = renderedCards.some(c => !c.isBorrowed);
+        if (hasLocalCards) {
+            DraggableListHelper.init({
+                container: grid,
+                itemSelector: '.wn-lore-card',
+                dragDataMimeType: dragMimeType,
+                getDragData: (el) => el.getAttribute('data-lore-heading') || '',
+                onDrop: (fromName, toName, insertAfter) => {
+                    if (sortKey !== 'default' || fromName === toName) return;
+
+                    void (async () => {
+                        const fromEntry = plugin.characterManager.getCharacterFile(currentBookPath, fromName);
+                        const toEntry = plugin.characterManager.getCharacterFile(currentBookPath, toName);
+
+                        if (fromEntry && toEntry) {
+                            if (fromEntry.file.path !== toEntry.file.path) {
+                                showPluginNotice(t('error.cross-file-drag-not-supported'));
+                                return;
+                            }
+                            const moved = await plugin.characterManager.moveLoreItem(fromEntry, toEntry, insertAfter);
+                            if (moved) {
+                                // 强制重新构建缓存，避免 500ms 异步防抖导致刚重绘时读取的还是旧数据
+                                await plugin.characterManager.rebuildCache();
+                                if (reloadBoard) reloadBoard();
+                            }
+                        }
+                    })();
+                },
+            });
+        }
+
+        const ensureAppearanceRecords = (): LoreAppearanceRecord[] => {
+            if (cachedAppearanceRecords) return cachedAppearanceRecords;
+            const chapterFiles = options?.getFiles ? options.getFiles() : [];
+            const orderedChapters = getDeterministicChapterDisplayOrder(chapterFiles, {
+                currentBookPath: options?.bookPath ?? (currentBookPath === '/' ? '' : currentBookPath),
+                isDescending: false,
+                enableSmartChapterSort: plugin.settings.enableSmartChapterSort ?? true,
+                customSortOrder: plugin.settings.customSortOrder
+            });
+            const analysis = analyzeLoreAppearances({
+                orderedChapters,
+                loreSources: orderedItems.map(item => ({
+                    name: item.entry.heading,
+                    entry: item.entry,
+                    groupKey: item.groupKey,
+                    groupDisplayName: item.groupDisplayName
+                })),
+                getChapterMentions: (chapter) => {
+                    const cache = app.metadataCache.getFileCache(chapter);
+                    const loreArray = cache?.frontmatter?.lore as unknown;
+                    if (!Array.isArray(loreArray)) return [];
+                    const mentions: Array<{ name: string; count: number }> = [];
+                    for (const raw of loreArray) {
+                        if (typeof raw !== 'string') continue;
+                        const parts = raw.split('×');
+                        const rawName = parts[0].trim();
+                        if (!rawName) continue;
+                        const canonicalName = plugin.characterManager.getCharacterFile(currentBookPath, rawName)?.heading ?? rawName;
+                        if (matchedLoreHeadings && !matchedLoreHeadings.has(canonicalName)) continue;
+                        const parsedCount = parts.length > 1 ? parseInt(parts[1], 10) : 1;
+                        mentions.push({
+                            name: canonicalName,
+                            count: Number.isNaN(parsedCount) || parsedCount <= 0 ? 1 : parsedCount
+                        });
+                    }
+                    return mentions;
+                },
+                maxBuckets: 0
+            });
+            cachedAppearanceRecords = analysis.records;
+            return cachedAppearanceRecords;
+        };
+
+        let activeSortDropdown: { close: () => void } | null = null;
+        const renderSortToolbar = (): void => {
+            if (!sortToolbarEl) return;
+            activeSortDropdown?.close();
+            activeSortDropdown = null;
+            sortToolbarEl.empty();
+            const leftControls = sortToolbarEl.createDiv('wn-lore-appearance-toolbar-left');
+            activeSortDropdown = renderLoreSortControls({
+                container: leftControls,
+                options: LORE_CARD_SORT_OPTIONS,
+                sortKey,
+                sortDir,
+                ownerComponent,
+                onChange: (nextKey, nextDir) => {
+                    sortKey = nextKey;
+                    sortDir = nextDir;
+                    if (options?.onSortChange) {
+                        options.onSortChange(nextKey, nextDir);
+                    } else {
+                        plugin.settings.loreBoardState = {
+                            ...plugin.settings.loreBoardState,
+                            cardSortKey: nextKey,
+                            cardSortDir: nextDir
+                        };
+                        if (typeof plugin.saveSettings === 'function') {
+                            void plugin.saveSettings();
+                        }
+                    }
+                    renderSortToolbar();
+                    applyView();
+                }
+            });
+        };
+
         const applyView = () => {
-            if (options?.hideTabs) {
-                for (const p of panels) {
-                    p.panel.hidden = false;
-                }
-                return;
+            if (!options?.hideTabs) {
+                this.syncFileTabSelection(tabEls, activePath);
             }
-            this.syncFileTabSelection(tabEls, activePath);
-            for (const p of panels) {
-                const visible = activePath === '' || p.path === activePath;
-                p.panel.hidden = !visible;
-                if (visible && activePath !== '') {
-                    // 单文件视图下强制展开该文件分组
-                    p.grid.removeClass('is-collapsed');
-                    p.header.removeClass('is-collapsed');
-                    setIcon(p.iconSpan, 'chevron-down');
+
+            let orderedWrappers = renderedCards;
+            if (sortKey !== 'default' && enableAppearanceSort) {
+                const sortedRecords = sortLoreAppearanceRecords(
+                    ensureAppearanceRecords(),
+                    sortKey,
+                    sortDir,
+                    getLocale()
+                );
+                const rankMap = new Map<string, number>();
+                sortedRecords.forEach((rec, idx) => rankMap.set(rec.name, idx));
+                orderedWrappers = [...renderedCards].sort((a, b) => {
+                    const rankA = rankMap.get(a.name) ?? Number.MAX_SAFE_INTEGER;
+                    const rankB = rankMap.get(b.name) ?? Number.MAX_SAFE_INTEGER;
+                    if (rankA !== rankB) return rankA - rankB;
+                    return a.initialOrder - b.initialOrder;
+                });
+            }
+
+            const canDrag = sortKey === 'default';
+            for (const card of orderedWrappers) {
+                const visible = Boolean(options?.hideTabs) || activePath === '' || card.groupKey === activePath;
+                card.wrapper.hidden = !visible;
+                const cardEl = card.wrapper.querySelector<HTMLElement>('.wn-lore-card');
+                if (cardEl && !card.isBorrowed) {
+                    cardEl.setAttr('draggable', canDrag ? 'true' : 'false');
                 }
+                grid.appendChild(card.wrapper);
             }
         };
 
         if (!options?.hideTabs) {
-            this.bindFileTabSwitching(tabEls, () => activePath, (nextPath) => { activePath = nextPath; }, plugin, applyView);
+            this.bindFileTabSwitching(
+                tabEls,
+                () => activePath,
+                (nextPath) => { activePath = nextPath; },
+                plugin,
+                applyView,
+                options?.onActiveFileChange
+            );
         }
 
+        renderSortToolbar();
         applyView();
     }
 
@@ -404,198 +606,79 @@ export class LoreBoardRenderer {
         currentBookPath: string,
         allCharacters: string[],
         bookPath: string,
-        matchedLoreHeadings?: ReadonlySet<string>
-    ) {
-        const loreToChapters = new Map<string, { chapter: TFile, count: number }[]>();
-
-        for (const key of allCharacters) {
-            const entry = plugin.characterManager.getCharacterFile(currentBookPath, key);
-            if (entry && entry.heading) {
-                if (matchedLoreHeadings && !matchedLoreHeadings.has(entry.heading)) continue;
-                if (!loreToChapters.has(entry.heading)) {
-                    loreToChapters.set(entry.heading, []);
-                }
-            }
-        }
-
-        const orderedFiles = getDeterministicChapterDisplayOrder(files, {
-            currentBookPath: bookPath,
-            isDescending: false,
-            enableSmartChapterSort: plugin.settings.enableSmartChapterSort ?? true,
-            customSortOrder: plugin.settings.customSortOrder
-        });
-
-        for (const file of orderedFiles) {
-            const cache = app.metadataCache.getFileCache(file);
-            const loreArray = cache?.frontmatter?.lore as unknown;
-            if (Array.isArray(loreArray)) {
-                for (const item of loreArray) {
-                    if (typeof item === 'string') {
-                        const parts = item.split('×');
-                        const name = parts[0].trim();
-                        const canonicalName = plugin.characterManager.getCharacterFile(currentBookPath, name)?.heading ?? name;
-                        if (matchedLoreHeadings && !matchedLoreHeadings.has(canonicalName)) continue;
-                        const count = parts.length > 1 ? parseInt(parts[1], 10) : 1;
-                        if (!loreToChapters.has(canonicalName)) loreToChapters.set(canonicalName, []);
-                        loreToChapters.get(canonicalName)!.push({ chapter: file, count: isNaN(count) ? 1 : count });
-                    }
-                }
-            }
-        }
-
-        if (loreToChapters.size === 0) {
-            const emptyMsg = container.createDiv('wn-corkboard-empty-msg');
-            emptyMsg.setText(t('corkboard.no-lore'));
-            return;
-        }
-
-        const explicitEdgesBySource = new Map<string, GraphEdge[]>();
-        try {
-            const effectiveFiles = plugin.characterManager.getEffectiveLoreFiles(bookPath);
-            if (effectiveFiles.length > 0) {
-                const graphManager = plugin.relationGraphManager;
-                const data = await graphManager.buildGraphData(effectiveFiles[0], { files: effectiveFiles, enableGlobal: false, autoLinkMentions: false });
-                for (const edge of data.edges) {
-                    if (edge.type !== 'explicit') continue;
-                    const list = explicitEdgesBySource.get(edge.source);
-                    if (list) list.push(edge);
-                    else explicitEdgesBySource.set(edge.source, [edge]);
-                }
-            }
-        } catch (e) { console.error(e); }
-
-        const loreTotals = new Map<string, number>();
-        for (const [loreName, chapters] of loreToChapters.entries()) {
-            loreTotals.set(loreName, chapters.reduce((acc, curr) => acc + curr.count, 0));
-        }
-        const sortedLores = Array.from(loreToChapters.entries()).sort((a, b) => {
-            return (loreTotals.get(b[0]) ?? 0) - (loreTotals.get(a[0]) ?? 0);
-        });
-
-        // --- 文件选项卡（与卡片模式同源：按词条所属设定文件分组，仅当存在 2 个及以上设定文件时渲染） ---
+        matchedLoreHeadings?: ReadonlySet<string>,
+        ownerComponent?: Component
+    ): Promise<void> {
         const groupContext = this.createLoreGroupContext(plugin, currentBookPath);
-        const loreGroupKeys = new Map<string, string>();
-        const tabGroupMap = new Map<string, { displayName: string; count: number }>();
-        for (const [loreName] of sortedLores) {
-            const entry = plugin.characterManager.getCharacterFile(currentBookPath, loreName);
-            if (!entry || !entry.file) continue;
-            const info = this.describeLoreGroup(app, plugin, entry, groupContext);
-            loreGroupKeys.set(loreName, info.groupKey);
-            const bucket = tabGroupMap.get(info.groupKey) ?? { displayName: info.displayName, count: 0 };
-            bucket.count += 1;
-            tabGroupMap.set(info.groupKey, bucket);
-        }
-        const sortedTabGroups = this.sortLoreFileGroups(Array.from(tabGroupMap.entries()));
 
-        let activePath = plugin.settings.loreBoardActiveFile || '';
-        if (activePath !== '' && !tabGroupMap.has(activePath)) activePath = '';
+        const savedState = plugin.settings.loreBoardState;
+        const initialSortKey = normalizeLoreAppearanceSortKey(savedState?.appearanceSortKey);
+        const defaultAppearanceDir =
+            LORE_APPEARANCE_SORT_OPTIONS.find(opt => opt.key === initialSortKey)?.defaultDir ?? 'desc';
+        const initialSortDir = normalizeLoreSortDirection(savedState?.appearanceSortDir, defaultAppearanceDir);
+        const initialIncludeZeroAppearance = savedState?.includeZeroAppearance ?? true;
 
-        const tabEls = this.renderFileTabs(container, sortedTabGroups, sortedLores.length);
-        const boardLayout = container.createDiv('wn-lore-board-layout wn-lore-board-layout-table');
-
-        const groupRows: { groupKey: string; el: HTMLElement }[] = [];
-
-        for (const [loreName, chapterList] of sortedLores) {
-            const groupDiv = boardLayout.createDiv('wn-lore-board-group');
-            groupRows.push({ groupKey: loreGroupKeys.get(loreName) ?? '', el: groupDiv });
-            const headerRow = groupDiv.createDiv('wn-lore-board-group-header');
-            const totalCount = chapterList.reduce((acc, curr) => acc + curr.count, 0);
-            const leftContainer = headerRow.createSpan('wn-lore-board-group-left');
-            const titleSpan = leftContainer.createSpan('wn-lore-board-group-title');
-            titleSpan.setText(loreName);
-
-            titleSpan.onclick = () => {
-                if (currentBookPath !== null) {
-                    const entry = plugin.characterManager.getCharacterFile(currentBookPath, loreName);
-                    if (entry && entry.file) {
-                        const cache = app.metadataCache.getFileCache(entry.file);
-                        let fallbackLine: number | undefined;
-                        if (cache?.headings) {
-                            const headingInfo = cache.headings.find(h => cleanLoreHeading(h.heading) === cleanLoreHeading(entry.heading));
-                            if (headingInfo) fallbackLine = headingInfo.position.start.line;
-                        }
-                        void smartLocateAndHighlight(app, entry.file, [`## ${entry.heading}`, `# ${entry.heading}`, entry.heading, loreName], {
-                            splitIfNew: true,
-                            fallbackLine
-                        });
-                    }
+        await LoreAppearanceTableRenderer.render({
+            container,
+            app,
+            files,
+            currentBookPath,
+            bookPath,
+            allCharacters,
+            matchedLoreHeadings,
+            ownerComponent,
+            activeFilePath: plugin.settings.loreBoardActiveFile || '',
+            initialSortKey,
+            initialSortDir,
+            initialIncludeZeroAppearance,
+            enableSmartChapterSort: plugin.settings.enableSmartChapterSort ?? true,
+            customSortOrder: plugin.settings.customSortOrder,
+            getCharacterFile: (targetBookPath, name) => plugin.characterManager.getCharacterFile(targetBookPath, name),
+            getLoreSnapshot: plugin.characterManager.getLoreSnapshot
+                ? (entry, targetBookPath) => plugin.characterManager.getLoreSnapshot!(entry, targetBookPath)
+                : undefined,
+            describeLoreGroup: (entry) => this.describeLoreGroup(app, plugin, entry, groupContext),
+            sortLoreFileGroups: (groups) => this.sortLoreFileGroups(groups),
+            onActiveFileChange: (nextPath) => {
+                plugin.settings.loreBoardActiveFile = nextPath;
+                if (typeof plugin.saveSettings === 'function') {
+                    void plugin.saveSettings();
                 }
-            };
-
-            const relationsSpan = leftContainer.createSpan('wn-lore-board-group-relations');
-            const sourceEdges = explicitEdgesBySource.get(loreName) ?? [];
-            if (sourceEdges.length > 0) {
-                const groupedByLabel = new Map<string, string[]>();
-                for (const edge of sourceEdges) {
-                    if (!groupedByLabel.has(edge.label)) groupedByLabel.set(edge.label, []);
-                    groupedByLabel.get(edge.label)!.push(edge.target);
-                }
-                for (const [label, targets] of groupedByLabel) {
-                    const item = relationsSpan.createDiv('wn-lore-board-relation-item');
-                    item.createSpan({ text: label, cls: 'wn-lore-board-relation-badge' });
-                    item.createSpan({ text: targets.join('、'), cls: 'wn-lore-board-relation-targets' });
-                }
-            }
-
-            const countSpan = headerRow.createSpan('wn-lore-board-group-count');
-            countSpan.setText(t('corkboard.lore-total-count', { count: totalCount.toString() }) || `共出现 ${totalCount} 次`);
-
-            const cardsContainer = groupDiv.createDiv('wn-lore-board-cards');
-            const maxChapterCount = chapterList.reduce((max, curr) => Math.max(max, curr.count), 0);
-            const minChapterCount = chapterList.reduce((min, curr) => Math.min(min, curr.count), Number.POSITIVE_INFINITY);
-            const hasPeakChapter = chapterList.length > 1 && maxChapterCount > minChapterCount;
-
-            chapterList.forEach((item, index) => {
-                const isFirstAppearance = index === 0;
-                const isPeakAppearance = hasPeakChapter && item.count === maxChapterCount;
-                const miniCard = cardsContainer.createDiv('wn-lore-board-mini-card');
-                if (isFirstAppearance) miniCard.addClass('is-first-appearance');
-                if (isPeakAppearance) miniCard.addClass('is-peak-appearance');
-                if (isFirstAppearance && isPeakAppearance) {
-                    setTooltip(miniCard, t('corkboard.lore-first-and-peak-appearance'));
-                } else if (isFirstAppearance) {
-                    setTooltip(miniCard, t('corkboard.lore-first-appearance'));
-                } else if (isPeakAppearance) {
-                    setTooltip(miniCard, t('corkboard.lore-peak-appearance'));
-                }
-
-                miniCard.onclick = () => {
-                    void (async () => {
-                        const targetLeaf = getLeafForFileNavigation(app, item.chapter);
-                        await openFileAndFocus(app, targetLeaf, item.chapter);
-                    })();
+            },
+            onEditLore: (target) => {
+                new LoreEditModal(
+                    app,
+                    {
+                        app,
+                        settings: plugin.settings,
+                        cacheManager: plugin.cacheManager,
+                        timelineManager: plugin.timelineManager,
+                        characterManager: plugin.characterManager
+                    },
+                    target,
+                    currentBookPath
+                ).open();
+            },
+            onSortChange: (nextKey, nextDir) => {
+                plugin.settings.loreBoardState = {
+                    ...plugin.settings.loreBoardState,
+                    appearanceSortKey: nextKey,
+                    appearanceSortDir: nextDir
                 };
-
-                if (isFirstAppearance) {
-                    const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-first' });
-                    marker.setAttr('aria-hidden', 'true');
-                    setIcon(marker, 'flag');
+                if (typeof plugin.saveSettings === 'function') {
+                    void plugin.saveSettings();
                 }
-                miniCard.createDiv({ text: item.chapter.basename, cls: 'wn-lore-board-mini-card-title' });
-                miniCard.createDiv({ text: `×${item.count}`, cls: 'wn-lore-board-mini-card-count' });
-                if (isPeakAppearance) {
-                    const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-peak' });
-                    marker.setAttr('aria-hidden', 'true');
-                    setIcon(marker, 'flame');
+            },
+            onIncludeZeroAppearanceChange: (includeZero) => {
+                plugin.settings.loreBoardState = {
+                    ...plugin.settings.loreBoardState,
+                    includeZeroAppearance: includeZero
+                };
+                if (typeof plugin.saveSettings === 'function') {
+                    void plugin.saveSettings();
                 }
-            });
-        }
-
-        // 文件选项卡过滤：与卡片模式一致，DOM 常驻、仅切换显隐，激活项持久化到插件设置
-        const applyView = () => {
-            if (tabEls.length === 0) {
-                for (const row of groupRows) row.el.hidden = false;
-                return;
             }
-            this.syncFileTabSelection(tabEls, activePath);
-            for (const row of groupRows) {
-                row.el.hidden = activePath !== '' && row.groupKey !== activePath;
-            }
-        };
-
-        this.bindFileTabSwitching(tabEls, () => activePath, (nextPath) => { activePath = nextPath; }, plugin, applyView);
-
-        applyView();
+        });
     }
 
     private static syncFileTabSelection(
@@ -614,15 +697,20 @@ export class LoreBoardRenderer {
         getActivePath: () => string,
         setActivePath: (nextPath: string) => void,
         plugin: Pick<LoreBoardPlugin, 'settings' | 'saveSettings'>,
-        onChanged: () => void
+        onChanged: () => void,
+        onActiveFileChange?: (nextPath: string) => void
     ): void {
         for (const tab of tabEls) {
             tab.el.onclick = () => {
                 if (tab.path === getActivePath()) return;
                 setActivePath(tab.path);
-                plugin.settings.loreBoardActiveFile = tab.path || undefined;
-                if (plugin.saveSettings) {
-                    void plugin.saveSettings();
+                if (onActiveFileChange) {
+                    onActiveFileChange(tab.path);
+                } else {
+                    plugin.settings.loreBoardActiveFile = tab.path || undefined;
+                    if (plugin.saveSettings) {
+                        void plugin.saveSettings();
+                    }
                 }
                 onChanged();
             };
@@ -772,7 +860,7 @@ export class LoreBoardRenderer {
                     if (running) physicsRunning = true;
                 }
 
-                const hasHoverPulse = Boolean(state.hoveredNode);
+                const hasHoverPulse = Boolean(state.hoveredNode || state.selectedNode);
                 const now = performance.now();
                 const shouldRenderHoverPulse = hasHoverPulse && (now - lastPulseRenderTime >= HOVER_PULSE_FRAME_INTERVAL_MS);
                 if (physicsRunning || needsRender || shouldRenderHoverPulse) {
@@ -808,6 +896,7 @@ export class LoreBoardRenderer {
             anchorParent: graphWrapper,
             state,
             characterManager: plugin.characterManager,
+            pluginContext: plugin,
             getSettings: () => ({
                 enableLorePopover: plugin.settings.enableLorePopover,
                 enableMobileLorePopover: plugin.settings.enableMobileLorePopover ?? false,

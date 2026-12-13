@@ -135,10 +135,14 @@ const genericDragClasses = new Set([
 const ownedViewDataTypes = new Set([
 	'webnovel-workbench',
 	'webnovel-corkboard',
+	'webnovel-lore-overview',
 	'wn-timeline-view',
 	'writing-status-view',
 	'foreshadowing-view',
+	'sticky-note-list-view',
 	'immersive-sticky-notes-view',
+	'immersive-chapter-list-view',
+	'immersive-chapter-status-view',
 ]);
 
 const requiredDeclarations = [
@@ -147,18 +151,6 @@ const requiredDeclarations = [
 		property: 'grid-template-columns',
 		selector: '.wn-homepage-grid-container',
 		value: 'repeat(2, minmax(0, 1fr))',
-	},
-	{
-		file: 'src/styles/views/homepage.css',
-		property: 'justify-content',
-		selector: '.wn-homepage-grid-left',
-		value: 'space-between',
-	},
-	{
-		file: 'src/styles/views/homepage.css',
-		property: 'height',
-		selector: '.wn-homepage-grid-left',
-		value: '100%',
 	},
 	{
 		file: 'src/styles/modals/task-modal.css',
@@ -171,6 +163,12 @@ const requiredDeclarations = [
 		property: 'font-size',
 		selector: '.wn-task-modal-content',
 		value: 'var(--font-ui-medium)',
+	},
+	{
+		file: 'src/styles/base/modals.css',
+		property: 'margin-top',
+		selector: 'body .modal.wn-plugin-modal .setting-item.setting-item-heading:not(:first-of-type) .setting-item-name',
+		value: '0',
 	},
 ] as const;
 
@@ -367,6 +365,18 @@ function auditSourceFiles(allCssFiles: string[]): number {
 			for (const declaration of declarations) {
 				const declarationLine = declaration.source?.start?.line ?? line;
 				const declarationValue = declaration.value.trim();
+				if (rule.selector.includes('.setting-item-name')
+					&& (declaration.prop === 'margin-top' || declaration.prop === 'margin-bottom')
+					&& !/^0(?:px|em|rem|%)?$/i.test(declarationValue)) {
+					errors.push(`${file}:${declarationLine} 禁止对 .setting-item-name 设置非零 ${declaration.prop}（会破坏标题行与右侧控件的垂直居中对齐），请改为在 .setting-item-heading 容器上设置间距。`);
+				}
+				if (rule.selector.includes('.wn-card-importance-btn')
+					&& declaration.prop === 'top'
+					&& declarationValue !== 'auto'
+					&& declarationValue !== '50%'
+					&& declarationValue !== '0') {
+					errors.push(`${file}:${declarationLine} 禁止对 .wn-card-importance-btn 设置像素偏移 'top: ${declarationValue}'，请放入 flex 居中行或使用 'top: 50%; transform: translateY(-50%)'。`);
+				}
 				if (declaration.important) {
 					errors.push(`${file}:${declarationLine} 禁止使用 !important。`);
 				}
@@ -440,8 +450,94 @@ function auditSourceFiles(allCssFiles: string[]): number {
 	return auditedRules;
 }
 
-function auditTypeScriptInlineStyles(): void {
-	const project = new Project({ tsConfigFilePath: path.join(projectRoot, 'tsconfig.json') });
+function collectDefinedWnClasses(files: string[]): Map<string, string[]> {
+	const classLocations = new Map<string, string[]>();
+	for (const file of files) {
+		const relative = relativePath(file);
+		if (relative === 'src/styles/index.css') continue;
+		const root = postcss.parse(fs.readFileSync(file, 'utf8'), { from: file });
+		root.walkRules((rule: Rule) => {
+			if (rule.parent?.type === 'atrule' && (rule.parent as AtRule).name.endsWith('keyframes')) {
+				return;
+			}
+			const line = rule.source?.start?.line ?? 0;
+			selectorParser((selectors) => {
+				selectors.walkClasses((node) => {
+					const name = node.value;
+					if (!name.startsWith('wn-')) return;
+					const loc = `${relative}:${line}`;
+					const list = classLocations.get(name) ?? [];
+					if (!list.includes(loc)) list.push(loc);
+					classLocations.set(name, list);
+				});
+			}).processSync(rule.selector);
+		});
+	}
+	return classLocations;
+}
+
+function findOrphanWnClasses(
+	classLocations: ReadonlyMap<string, string[]>,
+	project: Project
+): Array<{ name: string; locations: string[] }> {
+	const referencedClasses = new Set<string>();
+	const dynamicPrefixes = new Set<string>();
+	const tokenRe = /\bwn-[a-z0-9-]+/g;
+
+	const scanText = (text: string) => {
+		for (const match of text.matchAll(tokenRe)) {
+			referencedClasses.add(match[0]);
+		}
+	};
+
+	for (const sourceFile of project.getSourceFiles()) {
+		const relative = relativePath(sourceFile.getFilePath());
+		if (relative !== 'main.ts' && !relative.startsWith('src/')) continue;
+		const fullText = sourceFile.getFullText();
+		scanText(fullText);
+
+		for (const lit of sourceFile.getDescendantsOfKind(SyntaxKind.StringLiteral)) {
+			const val = lit.getLiteralText();
+			const concatMatch = val.match(/(?:^|\s)(wn-[a-z0-9-]*-)$/);
+			if (concatMatch) {
+				dynamicPrefixes.add(concatMatch[1]);
+			}
+		}
+
+		for (const tpl of sourceFile.getDescendantsOfKind(SyntaxKind.TemplateExpression)) {
+			const headText = tpl.getHead().getLiteralText();
+			const headMatches = headText.match(/wn-[a-z0-9-]*-$/);
+			if (headMatches) {
+				dynamicPrefixes.add(headMatches[0]);
+			}
+			for (const span of tpl.getTemplateSpans()) {
+				const litText = span.getLiteral().getLiteralText();
+				const midMatches = litText.match(/wn-[a-z0-9-]*-$/);
+				if (midMatches) {
+					dynamicPrefixes.add(midMatches[0]);
+				}
+			}
+		}
+	}
+
+	const orphans: Array<{ name: string; locations: string[] }> = [];
+	for (const [name, locations] of classLocations.entries()) {
+		if (referencedClasses.has(name)) continue;
+		let matchedDynamic = false;
+		for (const prefix of dynamicPrefixes) {
+			if (name.startsWith(prefix)) {
+				matchedDynamic = true;
+				break;
+			}
+		}
+		if (!matchedDynamic) {
+			orphans.push({ name, locations });
+		}
+	}
+	return orphans.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function auditTypeScriptInlineStyles(project: Project): void {
 	for (const sourceFile of project.getSourceFiles()) {
 		const filePath = sourceFile.getFilePath();
 		const relative = relativePath(filePath);
@@ -490,19 +586,38 @@ async function auditArtifact(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+	const args = new Set(process.argv.slice(2));
+	const strictOrphans = args.has('--strict-orphans');
+	const listOrphans = args.has('--list-orphans') || strictOrphans;
+
 	console.log('🔍 Running source CSS architecture audit...');
 	const allCssFiles = getCssFiles(stylesRoot);
 	auditImports(allCssFiles);
 	const auditedRules = auditSourceFiles(allCssFiles);
-	auditTypeScriptInlineStyles();
+	const project = new Project({ tsConfigFilePath: path.join(projectRoot, 'tsconfig.json') });
+	auditTypeScriptInlineStyles(project);
 	await auditArtifact();
+
+	const definedWnClasses = collectDefinedWnClasses(allCssFiles);
+	const orphanClasses = findOrphanWnClasses(definedWnClasses, project);
+	if (orphanClasses.length > 0 && (listOrphans || strictOrphans)) {
+		const logFn = strictOrphans ? console.error : console.warn;
+		logFn(`${strictOrphans ? '❌' : '⚠️'} [Orphan CSS Classes] ${orphanClasses.length} .wn-* classes have no reference in src/ or main.ts:`);
+		const preview = listOrphans ? orphanClasses : orphanClasses.slice(0, 30);
+		for (const item of preview) {
+			logFn(`  - .${item.name} (${item.locations[0]})`);
+		}
+		if (strictOrphans) {
+			errors.push(`发现 ${orphanClasses.length} 个未在源码中引用的 .wn-* CSS 类名。`);
+		}
+	}
 
 	if (errors.length > 0) {
 		console.error(`❌ [CSS Errors] (${errors.length}):`);
 		for (const error of errors) console.error(`   - ${error}`);
 		process.exit(1);
 	}
-	console.log(`✅ Source CSS architecture audit passed (${allCssFiles.length - 1} modules, ${auditedRules} rules).`);
+	console.log(`✅ Source CSS architecture audit passed (${allCssFiles.length - 1} modules, ${auditedRules} rules; ${orphanClasses.length} orphan .wn-* classes).`);
 }
 
 void main();

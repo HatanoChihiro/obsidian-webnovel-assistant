@@ -2004,5 +2004,58 @@ LinLei is a dragon warrior.`;
             // Must NOT have clobbered the external concurrent write
             expect(fileContent).toContain('External concurrent write during rename');
         });
+
+        it('deleteLoreEntry trashes single-file lore and removes only the target section in dictionary files', async () => {
+            const manager = new CharacterManager(mockApp, mockPlugin);
+            manager.getBookPathForFile = vi.fn().mockReturnValue('Book1');
+            manager.rebuildCache = vi.fn().mockResolvedValue(undefined);
+
+            const mockFolder = Object.assign(new TFolder(), { name: 'Lore', path: 'Book1/Lore' });
+            const singleFile = Object.assign(new TFile(), {
+                name: 'Hero.md',
+                path: 'Book1/Lore/Hero.md',
+                basename: 'Hero',
+                extension: 'md',
+                parent: mockFolder
+            });
+            const dictFile = Object.assign(new TFile(), {
+                name: 'Characters.md',
+                path: 'Book1/Lore/Characters.md',
+                basename: 'Characters',
+                extension: 'md',
+                parent: mockFolder
+            });
+
+            const trashFile = vi.fn().mockResolvedValue(undefined);
+            mockApp.fileManager = { trashFile };
+
+            // 1. Single-file lore -> trashes file
+            mockApp.vault.read.mockResolvedValueOnce('# Hero\nSingle lore body\n');
+            const deletedSingle = await manager.deleteLoreEntry(
+                { file: singleFile, heading: 'Hero' },
+                { contextBookPath: 'Book1' }
+            );
+            expect(deletedSingle).toBe(true);
+            expect(trashFile).toHaveBeenCalledWith(singleFile);
+
+            // 2. Dictionary multi-entry lore -> removes only target heading block
+            let dictContent = '# Characters\n\n## Alpha\nAlpha bio\n\n### 演变\n#### 境界\n- 初期\n\n## Beta\nBeta bio\n';
+            mockApp.vault.read.mockImplementation(async () => dictContent);
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                dictContent = cb(dictContent);
+                return dictContent;
+            });
+
+            const deletedDict = await manager.deleteLoreEntry(
+                { file: dictFile, heading: 'Alpha' },
+                { contextBookPath: 'Book1' }
+            );
+            expect(deletedDict).toBe(true);
+            expect(dictContent).not.toContain('## Alpha');
+            expect(dictContent).not.toContain('Alpha bio');
+            expect(dictContent).toContain('# Characters');
+            expect(dictContent).toContain('## Beta');
+            expect(dictContent).toContain('Beta bio');
+        });
     });
 });

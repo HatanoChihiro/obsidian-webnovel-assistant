@@ -3,6 +3,7 @@ import { Modal, Setting } from 'obsidian';
 import { formatCount, formatDuration } from '../utils/format';
 import { t } from '../i18n';
 import { bindDailyStatsTrigger } from './DailyStatsModal';
+import { SingleSelectDropdown } from './components/SingleSelectDropdown';
 
 // 热力图等级 CSS 类名
 export const HEAT_LEVELS = [
@@ -86,10 +87,18 @@ export class HistoryStatsModal extends Modal {
 	efficiencyContainer!: HTMLElement;
 	tabGroupEl!: HTMLElement;
 	metricGroupEl!: HTMLElement;
+	private mobileFilterDropdowns: SingleSelectDropdown[] = [];
+	private trendOverlayRaf: { win: Window; id: number } | null = null;
+
+	private cancelTrendOverlayRaf(): void {
+		if (!this.trendOverlayRaf) return;
+		this.trendOverlayRaf.win.cancelAnimationFrame?.(this.trendOverlayRaf.id);
+		this.trendOverlayRaf = null;
+	}
 
 	constructor(app: App, plugin: HistoryStatsModalPlugin) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 	}
 
@@ -101,16 +110,18 @@ export class HistoryStatsModal extends Modal {
 
 		new Setting(contentEl).setName(t('modal.writing-data-tracking')).setHeading();
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// === 效率总览 ===
-		this.efficiencyContainer = contentEl.createDiv({ cls: 'wn-stats-efficiency-row' });
+		this.efficiencyContainer = body.createDiv({ cls: 'wn-stats-efficiency-row' });
 		this.renderEfficiency();
 
 		// === 热力图 ===
-		const heatHeading = new Setting(contentEl).setName(t('modal.heatmap')).setHeading();
+		const heatHeading = new Setting(body).setName(t('modal.heatmap')).setHeading();
 		heatHeading.settingEl.addClass('wn-stats-subheading');
 		this.heatHeadingEl = heatHeading.settingEl;
 
-		this.heatDateRowEl = contentEl.createDiv({ cls: 'wn-stats-heat-date-row' });
+		this.heatDateRowEl = body.createDiv({ cls: 'wn-stats-heat-date-row' });
 		const inputsWrapper = this.heatDateRowEl.createDiv({ cls: 'wn-stats-heat-inputs-wrapper' });
 		const startField = inputsWrapper.createEl('label', { cls: 'wn-stats-heat-date-field' });
 		startField.createSpan({ cls: 'wn-stats-heat-date-label', text: t('modal.start-date-label') });
@@ -174,70 +185,110 @@ export class HistoryStatsModal extends Modal {
 			this.renderEfficiency();
 		};
 
-		this.heatContainer = contentEl.createDiv({ cls: 'wn-stats-heatmap-container' });
+		this.heatContainer = body.createDiv({ cls: 'wn-stats-heatmap-container' });
 		this.renderHeatmap();
 
 		// === 详细统计 ===
-		new Setting(contentEl).setName(t('modal.detailed-stats')).setHeading().settingEl.addClass('wn-stats-subheading');
+		const detailedHeading = new Setting(body).setName(t('modal.detailed-stats')).setHeading();
+		detailedHeading.settingEl.addClass('wn-stats-subheading', 'wn-stats-detailed-heading');
 
-		const filterRow = contentEl.createDiv({ cls: "wn-stats-filter-row" });
+		const filterRow = body.createDiv({ cls: "wn-stats-filter-row" });
 
-this.tabGroupEl = filterRow.createDiv({ cls: "wn-stats-time-tabs" });
-const tabs = [
-{ id: "day", name: t("modal.last-30-days") },
-{ id: "week", name: t("modal.by-week") },
-{ id: "month", name: t("modal.by-month") },
-{ id: "year", name: t("modal.by-year") }
-];
-tabs.forEach(tab => {
-const isSelected = this.currentTab === tab.id;
-const btn = this.tabGroupEl.createEl("button", {
-type: "button",
-text: tab.name,
-cls: "wn-stats-tab-btn",
-attr: { "aria-pressed": String(isSelected) }
-});
-if (isSelected) btn.addClass("is-active");
-btn.onclick = () => {
-this.currentTab = tab.id as typeof this.currentTab;
-this.tabGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach(b => {
-b.removeClass("is-active");
-b.setAttribute("aria-pressed", "false");
-});
-btn.addClass("is-active");
-btn.setAttribute("aria-pressed", "true");
-this.renderData();
-};
-});
+		this.tabGroupEl = filterRow.createDiv({ cls: "wn-stats-time-tabs" });
+		const tabs = [
+			{ id: "day", name: t("modal.last-30-days") },
+			{ id: "week", name: t("modal.by-week") },
+			{ id: "month", name: t("modal.by-month") },
+			{ id: "year", name: t("modal.by-year") }
+		];
 
-this.metricGroupEl = filterRow.createDiv({ cls: "wn-stats-metric-tabs" });
-const metricTabs = [
-{ id: "words", name: t("modal.metric-words") },
-{ id: "totalTime", name: t("modal.metric-total-time") },
-{ id: "focusTime", name: t("modal.metric-focus-time") },
-{ id: "slackTime", name: t("modal.metric-slack-time") }
-];
-metricTabs.forEach(tab => {
-const isSelected = this.currentMetric === tab.id;
-const btn = this.metricGroupEl.createEl("button", {
-type: "button",
-text: tab.name,
-cls: "wn-stats-tab-btn",
-attr: { "aria-pressed": String(isSelected) }
-});
-if (isSelected) btn.addClass("is-active");
-btn.onclick = () => {
-this.currentMetric = tab.id as typeof this.currentMetric;
-this.metricGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach(b => {
-b.removeClass("is-active");
-b.setAttribute("aria-pressed", "false");
-});
-btn.addClass("is-active");
-btn.setAttribute("aria-pressed", "true");
-this.renderData();
-};
-});
-this.scrollWrapper = contentEl.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' });
+		this.metricGroupEl = filterRow.createDiv({ cls: "wn-stats-metric-tabs" });
+		const metricTabs = [
+			{ id: "words", name: t("modal.metric-words") },
+			{ id: "totalTime", name: t("modal.metric-total-time") },
+			{ id: "focusTime", name: t("modal.metric-focus-time") },
+			{ id: "slackTime", name: t("modal.metric-slack-time") }
+		];
+
+		this.mobileFilterDropdowns.forEach(d => d.close());
+		this.mobileFilterDropdowns = [];
+		const mobileFilterGroup = detailedHeading.settingEl.createDiv({ cls: "wn-stats-filter-mobile" });
+		const timeDropdown = new SingleSelectDropdown({
+			container: mobileFilterGroup,
+			cls: "wn-stats-filter-select",
+			ariaLabel: t("modal.detailed-stats"),
+			options: tabs.map(tab => ({ value: tab.id, label: tab.name })),
+			value: this.currentTab,
+			onChange: (nextVal) => {
+				this.currentTab = nextVal as typeof this.currentTab;
+				syncTabButtons(nextVal);
+				this.renderData();
+			}
+		});
+		const metricDropdown = new SingleSelectDropdown({
+			container: mobileFilterGroup,
+			cls: "wn-stats-filter-select",
+			ariaLabel: t("modal.metric-words"),
+			options: metricTabs.map(tab => ({ value: tab.id, label: tab.name })),
+			value: this.currentMetric,
+			onChange: (nextVal) => {
+				this.currentMetric = nextVal as typeof this.currentMetric;
+				syncMetricButtons(nextVal);
+				this.renderData();
+			}
+		});
+		this.mobileFilterDropdowns.push(timeDropdown, metricDropdown);
+
+		const syncTabButtons = (activeId: string) => {
+			this.tabGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach((b) => {
+				const isMatch = b.getAttribute("data-tab-id") === activeId;
+				b.toggleClass("is-active", isMatch);
+				b.setAttribute("aria-pressed", String(isMatch));
+			});
+			timeDropdown.setValue(activeId);
+		};
+
+		const syncMetricButtons = (activeId: string) => {
+			this.metricGroupEl.querySelectorAll(".wn-stats-tab-btn").forEach((b) => {
+				const isMatch = b.getAttribute("data-metric-id") === activeId;
+				b.toggleClass("is-active", isMatch);
+				b.setAttribute("aria-pressed", String(isMatch));
+			});
+			metricDropdown.setValue(activeId);
+		};
+
+		tabs.forEach(tab => {
+			const isSelected = this.currentTab === tab.id;
+			const btn = this.tabGroupEl.createEl("button", {
+				type: "button",
+				text: tab.name,
+				cls: "wn-stats-tab-btn",
+				attr: { "aria-pressed": String(isSelected), "data-tab-id": tab.id }
+			});
+			if (isSelected) btn.addClass("is-active");
+			btn.onclick = () => {
+				this.currentTab = tab.id as typeof this.currentTab;
+				syncTabButtons(tab.id);
+				this.renderData();
+			};
+		});
+
+		metricTabs.forEach(tab => {
+			const isSelected = this.currentMetric === tab.id;
+			const btn = this.metricGroupEl.createEl("button", {
+				type: "button",
+				text: tab.name,
+				cls: "wn-stats-tab-btn",
+				attr: { "aria-pressed": String(isSelected), "data-metric-id": tab.id }
+			});
+			if (isSelected) btn.addClass("is-active");
+			btn.onclick = () => {
+				this.currentMetric = tab.id as typeof this.currentMetric;
+				syncMetricButtons(tab.id);
+				this.renderData();
+			};
+		});
+this.scrollWrapper = body.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' });
 		this.chartContainer = this.scrollWrapper.createDiv({ cls: 'wn-stats-large-chart-container' });
 		this.renderData();
 
@@ -410,16 +461,31 @@ HEAT_LEVELS.forEach(level => {
 	}
 
 	renderData() {
+		this.cancelTrendOverlayRaf();
 		this.chartContainer.empty();
 		const aggregated = this.aggregateData();
 		const keys = Object.keys(aggregated).sort();
 		const currentKey = getCurrentKey(this.currentTab);
 
 		let displayKeys = keys;
-		if (this.currentTab === 'day') displayKeys = keys.slice(-30);
+		if (this.currentTab === 'day') {
+			if (keys.length === 0) {
+				displayKeys = [];
+			} else {
+				const today = window.moment().startOf('day');
+				const calendarKeys: string[] = [];
+				for (let offset = 29; offset >= 0; offset--) {
+					const dayKey = today.clone().subtract(offset, 'days').format('YYYY-MM-DD');
+					if (!aggregated[dayKey]) {
+						aggregated[dayKey] = { words: 0, focusMs: 0, slackMs: 0 };
+					}
+					calendarKeys.push(dayKey);
+				}
+				displayKeys = calendarKeys;
+			}
+		}
 
 		if (displayKeys.length === 0) {
-			this.chartContainer.removeClass('is-compact-bars');
 			this.chartContainer.createDiv({ text: t('modal.no-data'), cls: 'wn-stats-empty-msg' });
 			return;
 		}
@@ -442,21 +508,17 @@ HEAT_LEVELS.forEach(level => {
 		currentKey: string
 	): void {
 		this.chartContainer.addClass('wn-stats-bar-mode');
-		const bodyClassList = this.contentEl.ownerDocument.body.classList;
-		const isCompactBars = this.currentTab === 'day'
-			&& ((bodyClassList.contains('is-phone') && displayKeys.length > 7)
-				|| (bodyClassList.contains('is-tablet') && displayKeys.length > 14));
-		this.chartContainer.toggleClass('is-compact-bars', isCompactBars);
 		
 		const maxAbsValue = Math.max(...displayKeys.map(k => Math.abs(getValue(aggregated[k]))), 1);
 
 		displayKeys.forEach((key) => {
 			const data = aggregated[key];
 			const col = this.chartContainer.createDiv({ cls: 'wn-stats-large-col' });
+			const track = col.createDiv({ cls: 'wn-stats-bar-track' });
 
 			const val = getValue(data);
-			const heightPercent = Math.max(2, (Math.abs(val) / maxAbsValue) * 100);
-			const bar = col.createDiv({ cls: 'wn-stats-large-bar' });
+			const heightPercent = val === 0 ? 2 : Math.max(4, (Math.abs(val) / maxAbsValue) * 100);
+			const bar = track.createDiv({ cls: 'wn-stats-large-bar' });
 			bar.setCssProps({ height: `${heightPercent}%` });
 
 
@@ -512,13 +574,19 @@ ${t('modal.metric-slack-time')}: ${formatDuration(data.slackMs)}`;
 			aggregated: Record<string, { words: number, focusMs: number, slackMs: number }>,
 			getValue: (data: { words: number, focusMs: number, slackMs: number }) => number
 		): void {
+			this.cancelTrendOverlayRaf();
 			if (displayKeys.length < 2) return;
 
 			// Use requestAnimationFrame to measure actual bar positions after layout
-			window.requestAnimationFrame(() => {
-				const container = this.chartContainer;
-				const bars = container.querySelectorAll(".wn-stats-large-bar");
-				if (bars.length < 2) return;
+			const win = this.contentEl.ownerDocument?.defaultView ?? window;
+			this.trendOverlayRaf = {
+				win,
+				id: win.requestAnimationFrame(() => {
+					this.trendOverlayRaf = null;
+					const container = this.chartContainer;
+					if (!container || container.isConnected === false) return;
+					const bars = container.querySelectorAll(".wn-stats-large-bar");
+					if (bars.length < 2) return;
 
 				const containerRect = container.getBoundingClientRect();
 				const containerH = container.offsetHeight;
@@ -616,7 +684,8 @@ points.forEach(p => { p.y = Math.min(p.y, baseline); });
 
 				const wrapper = container.createDiv({ cls: "wn-stats-trend-overlay-wrapper" });
 				wrapper.appendChild(svgEl);
-			});
+				})
+			};
 		}
 
 		private buildSmoothCurvePath(points: { x: number, y: number }[]): string {
@@ -683,6 +752,9 @@ const vTension = 0.2;
 	}
 
 	onClose() {
+		this.cancelTrendOverlayRaf();
+		this.mobileFilterDropdowns.forEach(d => d.close());
+		this.mobileFilterDropdowns = [];
 		this.contentEl.empty();
 	}
 }

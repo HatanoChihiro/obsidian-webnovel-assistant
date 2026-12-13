@@ -1,17 +1,36 @@
 import { MarkdownRenderer, type Component, setIcon, setTooltip, type App, type TFile, type CachedMetadata } from 'obsidian';
 import { t } from '../../i18n';
 import type { AccurateCountSettings } from '../../types/settings';
-import type { LoreEntry } from '../../services/CharacterManager';
+import type { LoreEntry, LoreSnapshot, CharacterManager } from '../../services/CharacterManager';
 import { cleanLoreHeading } from '../../services/CharacterManager';
+import { isBoundScope } from '../../services/lore/LoreEvolutionModel';
+import {
+	buildLoreProgressContext,
+	resolveEffectiveLoreState,
+	type LoreProgressContext
+} from '../../services/lore/LoreEvolutionService';
+import type { TimelineManager } from '../../services/TimelineManager';
+import type { TimelineEntry } from '../../services/timeline/TimelineModel';
+import type { WebNovelAssistantPlugin } from '../../types/plugin';
 import { smartLocateAndHighlight } from '../../utils/leaf';
 import { injectSoftBreakIndentPlaceholders } from '../../utils/softBreakIndent';
 import { createCardImportanceButton } from './CardImportanceButton';
+import type { LoreEditTabId } from '../LoreEditModal';
+import {
+	attachInlineEvolutionExpanders,
+	buildEffectiveMarkdownChunk,
+	renderLoreEvolutionStatusBar
+} from './lore/LoreCardEvolutionPanel';
 
 export interface LoreCardRendererPlugin {
 	app: App;
-	settings: Pick<AccurateCountSettings, 'lorePopoverCollapse'>;
+	settings: Pick<AccurateCountSettings, 'lorePopoverCollapse'> & Partial<AccurateCountSettings>;
+	cacheManager?: Partial<WebNovelAssistantPlugin['cacheManager']>;
+	timelineManager?: Partial<Pick<TimelineManager, 'loadEntries' | 'getTimelineFile'>>;
 	characterManager: {
 		toggleLoreImportance?: (entry: LoreEntry) => Promise<boolean>;
+		getLoreSnapshot?: CharacterManager['getLoreSnapshot'];
+		getBookPathForFile?: CharacterManager['getBookPathForFile'];
 	};
 }
 
@@ -36,6 +55,13 @@ export type LoreBodyReadCache = Map<TFile, { mtime: number; generation: number; 
 /** 词条正文解析结果缓存上限（条目数） */
 const LORE_BODY_CACHE_LIMIT = 200;
 
+interface AliasBadgeLayoutJob {
+	prepare: () => void;
+	measure: () => void;
+	apply: () => void;
+	clearQueued: () => void;
+}
+
 /**
  * 卡片头部动作按钮的统一规格（展开/编辑按钮共用，避免重复类名提权）
  * 独立类名承载尺寸与交互，可访问性属性由调用方补充
@@ -47,6 +73,15 @@ export const LORE_CARD_EXPAND_BTN_CLASS = `${LORE_CARD_ACTION_BTN_CLASS} wn-lore
 export class LoreCardRenderer {
 	private static readonly aliasBadgeCleanups = new WeakMap<HTMLElement, () => void>();
 	private static readonly componentCleanups = new WeakMap<Component, Set<() => void>>();
+	private static aliasLayoutSchedulers = new WeakMap<Window, {
+		rafId: number | null;
+		jobs: Set<AliasBadgeLayoutJob>;
+	}>();
+	private static aliasResizeObservers = new WeakMap<Window, {
+		observer: ResizeObserver;
+		callbacks: Map<HTMLElement, () => void>;
+	}>();
+	private static trackedAliasWindows = new Set<Window>();
 
 	/**
 	 * 词条正文解析缓存：键为 `文件路径\u0000词条标题`。
@@ -70,6 +105,20 @@ export class LoreCardRenderer {
 		LoreCardRenderer.clearGeneration++;
 		if (!file) {
 			LoreCardRenderer.loreBodyCache.clear();
+			for (const win of Array.from(LoreCardRenderer.trackedAliasWindows)) {
+				const sched = LoreCardRenderer.aliasLayoutSchedulers.get(win);
+				if (sched && sched.rafId !== null) {
+					win.cancelAnimationFrame?.(sched.rafId);
+					sched.rafId = null;
+				}
+				sched?.jobs.clear();
+				const ro = LoreCardRenderer.aliasResizeObservers.get(win);
+				ro?.observer.disconnect();
+				ro?.callbacks.clear();
+			}
+			LoreCardRenderer.aliasLayoutSchedulers = new WeakMap();
+			LoreCardRenderer.aliasResizeObservers = new WeakMap();
+			LoreCardRenderer.trackedAliasWindows.clear();
 			return;
 		}
 		const prefix = `${file.path}\u0000`;
@@ -136,6 +185,57 @@ export class LoreCardRenderer {
 		return resolved;
 	}
 
+	private static parseLoreSectionsFromLines(lines: string[]): Map<string, { start: number; end: number }> {
+		const sections = new Map<string, { start: number; end: number }>();
+		let frontmatterEndLine = -1;
+		if (lines.length > 0 && (lines[0] === '---' || lines[0] === '---\r')) {
+			for (let i = 1; i < lines.length; i++) {
+				if (lines[i] === '---' || lines[i] === '---\r') {
+					frontmatterEndLine = i;
+					break;
+				}
+			}
+		}
+
+		const headings: Array<{ level: 1 | 2; title: string; line: number }> = [];
+		let currentFence: { char: string; length: number } | null = null;
+		const startScanLine = frontmatterEndLine !== -1 ? frontmatterEndLine + 1 : 0;
+
+		for (let i = startScanLine; i < lines.length; i++) {
+			const line = lines[i].replace(/\r$/, '');
+			if (!currentFence) {
+				const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})/);
+				if (fenceMatch) {
+					currentFence = { char: fenceMatch[1][0], length: fenceMatch[1].length };
+					continue;
+				}
+			} else {
+				const fenceEnd = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+				if (fenceEnd && fenceEnd[1][0] === currentFence.char && fenceEnd[1].length >= currentFence.length) {
+					currentFence = null;
+				}
+				continue;
+			}
+
+			const hMatch = line.match(/^(#{1,2})\s+(.+?)\s*#*$/);
+			if (hMatch) {
+				const level = hMatch[1].length as 1 | 2;
+				headings.push({ level, title: hMatch[2].trim(), line: i });
+			}
+		}
+
+		let end = -1;
+		for (let i = headings.length - 1; i >= 0; i--) {
+			const h = headings[i];
+			if (h.level === 2) {
+				sections.set(cleanLoreHeading(h.title), { start: h.line + 1, end });
+			}
+			end = h.line;
+		}
+
+		return sections;
+	}
+
 	private static async readLoreFile(file: TFile, app: App, reads?: LoreBodyReadCache): Promise<LoreFileSnapshot> {
 		const mtime = LoreCardRenderer.getEntryMtime(file);
 		const generation = LoreCardRenderer.clearGeneration;
@@ -143,16 +243,9 @@ export class LoreCardRenderer {
 		if (mtime > 0 && cached?.mtime === mtime && cached.generation === generation) return cached.read;
 		const read = app.vault.cachedRead(file).then(content => {
 			const metadata = app.metadataCache.getFileCache(file);
-			const sections = new Map<string, { start: number; end: number }>();
-			const headings = metadata?.headings ?? [];
-			let end = -1;
-			for (let i = headings.length - 1; i >= 0; i--) {
-				const h = headings[i];
-				if (h.level > 2) continue;
-				if (h.level === 2) sections.set(cleanLoreHeading(h.heading), { start: h.position.end.line + 1, end });
-				end = h.position.start.line;
-			}
-			return { content, lines: content.split('\n'), metadata, sections };
+			const lines = content.split('\n');
+			const sections = LoreCardRenderer.parseLoreSectionsFromLines(lines);
+			return { content, lines, metadata, sections };
 		});
 		if (mtime > 0) reads?.set(file, { mtime, generation, read });
 		try {
@@ -256,6 +349,34 @@ export class LoreCardRenderer {
 		return activeCleanups;
 	}
 
+	private static extractNonEvolutionBodyFromSnapshot(snapshot: LoreSnapshot): ResolvedLoreBody {
+		const aliases = snapshot.aliases
+			? snapshot.aliases.split(/[,，、/|;；]/).map(s => s.trim()).filter(Boolean)
+			: [];
+		let bodyText = snapshot.rawChunk || '';
+		if (snapshot.isSingleFile) {
+			if (bodyText.startsWith('---\n') || bodyText.startsWith('---\r\n')) {
+				const endMatch = bodyText.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
+				if (endMatch) {
+					bodyText = bodyText.slice(endMatch[0].length);
+				}
+			}
+			bodyText = bodyText.replace(/^\s*#\s+[^\n]*\r?\n/, '');
+			const chunk = bodyText
+				.replace(/^(?:\*\*|__)?(?:别名|別名|Alias)(?:\*\*|__)?\s*[:：]\s*[^\n]+\r?\n?/gim, '')
+				.replace(/<!--\s*wn-important\s*-->\r?\n?/g, '')
+				.trim();
+			return { chunk, aliases };
+		}
+
+		bodyText = bodyText.replace(/^\s*##\s+[^\n]*(?:\r?\n|$)/, '');
+		const chunk = bodyText
+			.replace(/^(?:\*\*|__)?(?:别名|別名|Alias)(?:\*\*|__)?\s*[:：]\s*[^\n]+/im, '')
+			.replace(/<!--\s*wn-important\s*-->\r?\n?/g, '')
+			.trim();
+		return { chunk, aliases };
+	}
+
 	private static renderAliasBadges(header: HTMLElement, aliases: string[], component: Component): void {
 		LoreCardRenderer.aliasBadgeCleanups.get(header)?.();
 		header.querySelector('.wn-lore-card-badges')?.remove();
@@ -272,15 +393,19 @@ export class LoreCardRenderer {
 		);
 		const overflowBadge = badgesContainer.createSpan({ cls: 'wn-lore-card-overflow-badge' });
 		const ownerWindow = header.ownerDocument?.defaultView ?? null;
-		let animationFrameId: number | null = null;
-		let resizeObserver: ResizeObserver | null = null;
 		let isCleanedUp = false;
+		let isQueued = false;
 
-		const layoutBadges = () => {
-			if (isCleanedUp) return;
-			animationFrameId = null;
-			if (!badgesContainer.isConnected) return;
+		interface MeasuredBadgeLayout {
+			availableWidth: number;
+			gap: number;
+			prefixWidths: number[];
+			overflowWidthByDigits: Map<number, number>;
+		}
+		let measured: MeasuredBadgeLayout | null = null;
 
+		const prepareMeasure = () => {
+			if (isCleanedUp || !badgesContainer.isConnected) return;
 			badgesContainer.hidden = false;
 			badgesContainer.addClass('is-measuring');
 			for (const badge of aliasBadges) {
@@ -288,7 +413,13 @@ export class LoreCardRenderer {
 				badge.removeClass('is-truncated');
 			}
 			overflowBadge.hidden = false;
+		};
 
+		const measureGeometry = () => {
+			if (isCleanedUp || !badgesContainer.isConnected) {
+				measured = null;
+				return;
+			}
 			const style = ownerWindow?.getComputedStyle(badgesContainer);
 			const paddingLeft = Math.ceil(Number.parseFloat(style?.paddingLeft ?? '0'));
 			const paddingRight = Math.ceil(Number.parseFloat(style?.paddingRight ?? '0'));
@@ -299,6 +430,22 @@ export class LoreCardRenderer {
 			for (const width of badgeWidths) {
 				prefixWidths.push(prefixWidths[prefixWidths.length - 1] + width);
 			}
+			const overflowWidthByDigits = new Map<number, number>();
+			if (aliases.length >= 1) {
+				const maxDigits = String(aliases.length).length;
+				for (let digits = 1; digits <= maxDigits; digits++) {
+					const sampleCount = digits === 1 ? Math.min(aliases.length, 9) : Math.pow(10, digits - 1);
+					overflowBadge.setText(`+${sampleCount}`);
+					overflowWidthByDigits.set(digits, Math.ceil(overflowBadge.getBoundingClientRect().width));
+				}
+			}
+			measured = { availableWidth, gap, prefixWidths, overflowWidthByDigits };
+		};
+
+		const applyMeasuredLayout = () => {
+			if (isCleanedUp || !badgesContainer.isConnected || !measured) return;
+			const { availableWidth, gap, prefixWidths, overflowWidthByDigits } = measured;
+			measured = null;
 
 			const allAliasesWidth = prefixWidths[aliases.length] + gap * Math.max(0, aliases.length - 1);
 			let visibleCount = -1;
@@ -312,12 +459,13 @@ export class LoreCardRenderer {
 			} else {
 				for (let count = aliases.length - 1; count >= 0; count--) {
 					const hiddenCount = aliases.length - count;
-					overflowBadge.setText(`+${hiddenCount}`);
-					const overflowWidth = Math.ceil(overflowBadge.getBoundingClientRect().width);
+					const digits = String(hiddenCount).length;
+					const overflowWidth = overflowWidthByDigits.get(digits) ?? 0;
 					const aliasesWidth = prefixWidths[count] + gap * Math.max(0, count - 1);
 					const totalWidth = aliasesWidth + (count > 0 ? gap : 0) + overflowWidth;
 					if (totalWidth <= availableWidth) {
 						visibleCount = count;
+						overflowBadge.setText(`+${hiddenCount}`);
 						overflowBadge.title = aliases.slice(count).join('、');
 						break;
 					}
@@ -334,18 +482,75 @@ export class LoreCardRenderer {
 			badgesContainer.removeClass('is-measuring');
 		};
 
+		const job: AliasBadgeLayoutJob = {
+			prepare: prepareMeasure,
+			measure: measureGeometry,
+			apply: applyMeasuredLayout,
+			clearQueued: () => { isQueued = false; }
+		};
+
+		let winQueue: { rafId: number | null; jobs: Set<AliasBadgeLayoutJob> } | null = null;
+		const getOrCreateWinQueue = (win: Window) => {
+			let existing = LoreCardRenderer.aliasLayoutSchedulers.get(win);
+			if (!existing) {
+				existing = {
+					rafId: null,
+					jobs: new Set<AliasBadgeLayoutJob>()
+				};
+				LoreCardRenderer.aliasLayoutSchedulers.set(win, existing);
+				LoreCardRenderer.trackedAliasWindows.add(win);
+			}
+			return existing;
+		};
+
 		const scheduleLayout = () => {
-			if (isCleanedUp || animationFrameId !== null) return;
-			if (ownerWindow) {
-				animationFrameId = ownerWindow.requestAnimationFrame(layoutBadges);
-			} else {
-				layoutBadges();
+			if (isCleanedUp) return;
+			if (!ownerWindow) {
+				prepareMeasure();
+				measureGeometry();
+				applyMeasuredLayout();
+				return;
+			}
+			const scheduler = getOrCreateWinQueue(ownerWindow);
+			winQueue = scheduler;
+			if (!isQueued) {
+				isQueued = true;
+				scheduler.jobs.add(job);
+			}
+			if (scheduler.rafId === null) {
+				scheduler.rafId = ownerWindow.requestAnimationFrame(() => {
+					scheduler.rafId = null;
+					const batch = Array.from(scheduler.jobs);
+					scheduler.jobs.clear();
+					for (const item of batch) item.clearQueued();
+					for (const item of batch) item.prepare();
+					for (const item of batch) item.measure();
+					for (const item of batch) item.apply();
+				});
 			}
 		};
 
 		if (ownerWindow?.ResizeObserver) {
-			resizeObserver = new ownerWindow.ResizeObserver(scheduleLayout);
-			resizeObserver.observe(header);
+			let sharedRo = LoreCardRenderer.aliasResizeObservers.get(ownerWindow);
+			if (!sharedRo) {
+				const callbacks = new Map<HTMLElement, () => void>();
+				const observer = new ownerWindow.ResizeObserver((entries) => {
+					if (entries.length > 0) {
+						for (const entry of entries) {
+							callbacks.get(entry.target as HTMLElement)?.();
+						}
+					} else {
+						for (const cb of callbacks.values()) {
+							cb();
+						}
+					}
+				});
+				sharedRo = { observer, callbacks };
+				LoreCardRenderer.aliasResizeObservers.set(ownerWindow, sharedRo);
+				LoreCardRenderer.trackedAliasWindows.add(ownerWindow);
+			}
+			sharedRo.callbacks.set(header, scheduleLayout);
+			sharedRo.observer.observe(header);
 		}
 		scheduleLayout();
 
@@ -353,12 +558,25 @@ export class LoreCardRenderer {
 			if (isCleanedUp) return;
 			isCleanedUp = true;
 			activeCleanups.delete(cleanup);
-			if (animationFrameId !== null && ownerWindow) {
-				ownerWindow.cancelAnimationFrame(animationFrameId);
-				animationFrameId = null;
+			if (isQueued && winQueue) {
+				isQueued = false;
+				winQueue.jobs.delete(job);
+				if (winQueue.jobs.size === 0 && winQueue.rafId !== null && ownerWindow) {
+					ownerWindow.cancelAnimationFrame?.(winQueue.rafId);
+					winQueue.rafId = null;
+				}
 			}
-			resizeObserver?.disconnect();
-			resizeObserver = null;
+			if (ownerWindow) {
+				const sharedRo = LoreCardRenderer.aliasResizeObservers.get(ownerWindow);
+				if (sharedRo) {
+					sharedRo.callbacks.delete(header);
+					(sharedRo.observer as { unobserve?: (target: Element) => void }).unobserve?.(header);
+					if (sharedRo.callbacks.size === 0) {
+						sharedRo.observer.disconnect();
+						LoreCardRenderer.aliasResizeObservers.delete(ownerWindow);
+					}
+				}
+			}
 			if (LoreCardRenderer.aliasBadgeCleanups.get(header) === cleanup) {
 				LoreCardRenderer.aliasBadgeCleanups.delete(header);
 			}
@@ -385,7 +603,19 @@ export class LoreCardRenderer {
 			/** 使卡片容器可聚焦，让键盘用户也能触发悬停预览 */
 			focusable?: boolean;
 			/** 触发快捷编辑弹窗回调；提供时点击编辑按钮调用此回调而非正文行内编辑 */
-			onEdit?: (entry: LoreEntry) => void | Promise<void>;
+			onEdit?: (entry: LoreEntry, initialTab?: LoreEditTabId, focusStageTitle?: string) => void | Promise<void>;
+			/** 演变状态推算模式：卡片总览默认 'latest'，写作悬停传入 'chapter' */
+			evolutionMode?: 'latest' | 'chapter';
+			/** 当前正在编辑的章节文件（evolutionMode === 'chapter' 时使用） */
+			chapterFile?: TFile | null;
+			/** 当前作品路径（用于借用设定判定与进度推算） */
+			contextBookPath?: string;
+			/** 可选预构建的全书进度上下文，避免批量渲染卡片时重复构建 */
+			progressContext?: LoreProgressContext;
+			/** 可选懒加载进度上下文提供器（仅当卡片存在演变数据时调用） */
+			getProgressContext?: () => Promise<LoreProgressContext | undefined>;
+			/** 在卡片内完成演变写回（如「设为本章起生效」）后的刷新回调 */
+			onEvolutionUpdated?: () => void | Promise<void>;
 		} = {},
 		reads?: LoreBodyReadCache
 	): Promise<void> {
@@ -509,7 +739,17 @@ export class LoreCardRenderer {
 		// Body area
 		const body = card.createDiv({ cls: 'wn-lore-card-body' });
 		body.setAttr('tabindex', '0');
-		await LoreCardRenderer.renderBodyContent(body, header, entry, plugin, component, { collapseSubheadings: !isReadOnly }, reads);
+		await LoreCardRenderer.renderBodyContent(body, header, entry, plugin, component, {
+			collapseSubheadings: !isReadOnly,
+			readOnly: isReadOnly,
+			evolutionMode: options.evolutionMode,
+			chapterFile: options.chapterFile,
+			contextBookPath: options.contextBookPath,
+			progressContext: options.progressContext,
+			getProgressContext: options.getProgressContext,
+			onEdit: options.onEdit,
+			onEvolutionUpdated: options.onEvolutionUpdated
+		}, reads);
 	}
 
 	private static async renderBodyContent(
@@ -518,12 +758,115 @@ export class LoreCardRenderer {
 		entry: LoreEntry,
 		plugin: LoreCardRendererPlugin,
 		component: Component,
-		options: { collapseSubheadings?: boolean } = {},
+		options: {
+			collapseSubheadings?: boolean;
+			readOnly?: boolean;
+			evolutionMode?: 'latest' | 'chapter';
+			chapterFile?: TFile | null;
+			contextBookPath?: string;
+			progressContext?: LoreProgressContext;
+			getProgressContext?: () => Promise<LoreProgressContext | undefined>;
+			onEdit?: (entry: LoreEntry, initialTab?: LoreEditTabId, focusStageTitle?: string) => void | Promise<void>;
+			onEvolutionUpdated?: () => void | Promise<void>;
+		} = {},
 		reads?: LoreBodyReadCache
 	): Promise<void> {
 		const loadingEl = body.createDiv({ cls: 'wn-lore-card-loading', text: t('common.loading') });
 		try {
-			const { chunk: chunkToRender, aliases } = await LoreCardRenderer.resolveLoreBody(entry, plugin.app, reads);
+			const snapshot = plugin.characterManager.getLoreSnapshot
+				? await plugin.characterManager.getLoreSnapshot(entry, options.contextBookPath)
+				: null;
+
+			const hasEvolutionData = Boolean(
+				snapshot
+				&& !snapshot.isBorrowed
+				&& (
+					(snapshot.evolutions && snapshot.evolutions.length > 0)
+					|| (snapshot.relations && snapshot.relations.some(r => isBoundScope(r.scope) || r.removed))
+				)
+			);
+
+			if (snapshot && hasEvolutionData) {
+				loadingEl.remove();
+				const aliases = snapshot.aliases
+					? snapshot.aliases.split(/[,，、/|;；]/).map(s => s.trim()).filter(Boolean)
+					: [];
+				LoreCardRenderer.renderAliasBadges(header, aliases, component);
+
+				const bookPath = options.contextBookPath
+					?? plugin.characterManager.getBookPathForFile?.(entry.file)
+					?? '';
+
+				let progressCtx = options.progressContext;
+				if (!progressCtx && options.getProgressContext) {
+					progressCtx = await options.getProgressContext();
+				}
+				if (!progressCtx && plugin.cacheManager && plugin.settings) {
+					const folder = bookPath === '/' ? '' : bookPath;
+					let tlEntries: TimelineEntry[] = [];
+					if (plugin.timelineManager?.loadEntries) {
+						try {
+							tlEntries = (await plugin.timelineManager.loadEntries(folder)) ?? [];
+						} catch {
+							tlEntries = [];
+						}
+					}
+					progressCtx = buildLoreProgressContext(
+						plugin.app,
+						plugin,
+						folder,
+						tlEntries
+					);
+				}
+
+				const chapterFile = options.chapterFile ?? null;
+				const initialMode: 'latest' | 'chapter' = options.evolutionMode === 'chapter' && chapterFile
+					? 'chapter'
+					: 'latest';
+				let currentMode: 'latest' | 'chapter' = initialMode;
+
+				const renderDynamicView = async () => {
+					body.empty();
+					const state = resolveEffectiveLoreState({
+						baseBody: snapshot.body,
+						relations: snapshot.relations,
+						evolutions: snapshot.evolutions,
+						mode: currentMode,
+						chapterPath: chapterFile?.path,
+						ctx: progressCtx
+					});
+
+					if (initialMode === 'chapter' && chapterFile) {
+						renderLoreEvolutionStatusBar(body, {
+							mode: currentMode,
+							chapterName: chapterFile.basename,
+							hasDifferencesFromLatest: state.hasDifferencesFromLatest || currentMode === 'latest',
+							onToggleMode: () => {
+								currentMode = currentMode === 'chapter' ? 'latest' : 'chapter';
+								void renderDynamicView();
+							}
+						});
+					}
+
+					const effectiveChunk = buildEffectiveMarkdownChunk(snapshot, state);
+					if (effectiveChunk) {
+						const markdownContainer = body.createDiv({ cls: 'wn-lore-markdown' });
+						await MarkdownRenderer.render(plugin.app, effectiveChunk, markdownContainer, entry.file.path, component);
+						injectSoftBreakIndentPlaceholders(markdownContainer, false);
+						attachInlineEvolutionExpanders(markdownContainer, state);
+						LoreCardRenderer.applyCollapsibleHeadings(markdownContainer, plugin, options.collapseSubheadings);
+					} else {
+						body.createDiv({ cls: 'wn-lore-card-empty', text: t('corkboard.lore-empty-content') });
+					}
+				};
+
+				await renderDynamicView();
+				return;
+			}
+
+			const { chunk: chunkToRender, aliases } = snapshot
+				? LoreCardRenderer.extractNonEvolutionBodyFromSnapshot(snapshot)
+				: await LoreCardRenderer.resolveLoreBody(entry, plugin.app, reads);
 
 			loadingEl.remove();
 
@@ -533,57 +876,7 @@ export class LoreCardRenderer {
 				const markdownContainer = body.createDiv({ cls: 'wn-lore-markdown' });
 				await MarkdownRenderer.render(plugin.app, chunkToRender, markdownContainer, entry.file.path, component);
 				injectSoftBreakIndentPlaceholders(markdownContainer, false);
-
-				if (plugin.settings.lorePopoverCollapse && options.collapseSubheadings !== false) {
-					const headingEls = Array.from(markdownContainer.querySelectorAll<HTMLElement>('h3, h4, h5, h6'));
-					if (headingEls.length > 0) {
-						const updateVisibility = () => {
-							const children = Array.from(markdownContainer.children) as HTMLElement[];
-							let activeCollapsedLevel = 99;
-
-							for (const child of children) {
-								if (child.tagName.match(/^H[3-6]$/i)) {
-									const level = parseInt(child.tagName.substring(1), 10);
-									if (level <= activeCollapsedLevel) {
-										activeCollapsedLevel = 99;
-									}
-
-									if (activeCollapsedLevel < level) {
-										child.addClass('is-hidden');
-									} else {
-										child.removeClass('is-hidden');
-										if (child.hasClass('is-collapsed')) {
-											activeCollapsedLevel = level;
-										}
-									}
-								} else {
-									if (activeCollapsedLevel < 99) {
-										child.addClass('is-hidden');
-									} else {
-										child.removeClass('is-hidden');
-									}
-								}
-							}
-						};
-
-						for (const el of headingEls) {
-							el.addClass('is-collapsible');
-							el.addClass('is-collapsed');
-
-							el.addEventListener('click', (e) => {
-								e.stopPropagation();
-								if (el.hasClass('is-collapsed')) {
-									el.removeClass('is-collapsed');
-								} else {
-									el.addClass('is-collapsed');
-								}
-								updateVisibility();
-							});
-						}
-
-						updateVisibility();
-					}
-				}
+				LoreCardRenderer.applyCollapsibleHeadings(markdownContainer, plugin, options.collapseSubheadings);
 			} else {
 				body.createDiv({ cls: 'wn-lore-card-empty', text: t('corkboard.lore-empty-content') });
 			}
@@ -591,5 +884,61 @@ export class LoreCardRenderer {
 			loadingEl.setText(t('common.error-loading'));
 			console.error(e);
 		}
+	}
+
+	private static applyCollapsibleHeadings(
+		markdownContainer: HTMLElement,
+		plugin: LoreCardRendererPlugin,
+		collapseSubheadings?: boolean
+	): void {
+		if (!plugin.settings.lorePopoverCollapse || collapseSubheadings === false) return;
+		const headingEls = Array.from(markdownContainer.querySelectorAll<HTMLElement>('h3, h4, h5, h6'));
+		if (headingEls.length === 0) return;
+
+		const updateVisibility = () => {
+			const children = Array.from(markdownContainer.children) as HTMLElement[];
+			let activeCollapsedLevel = 99;
+
+			for (const child of children) {
+				if (child.tagName.match(/^H[3-6]$/i)) {
+					const level = parseInt(child.tagName.substring(1), 10);
+					if (level <= activeCollapsedLevel) {
+						activeCollapsedLevel = 99;
+					}
+
+					if (activeCollapsedLevel < level) {
+						child.addClass('is-hidden');
+					} else {
+						child.removeClass('is-hidden');
+						if (child.hasClass('is-collapsed')) {
+							activeCollapsedLevel = level;
+						}
+					}
+				} else {
+					if (activeCollapsedLevel < 99) {
+						child.addClass('is-hidden');
+					} else {
+						child.removeClass('is-hidden');
+					}
+				}
+			}
+		};
+
+		for (const el of headingEls) {
+			el.addClass('is-collapsible');
+			el.addClass('is-collapsed');
+
+			el.addEventListener('click', (e) => {
+				e.stopPropagation();
+				if (el.hasClass('is-collapsed')) {
+					el.removeClass('is-collapsed');
+				} else {
+					el.addClass('is-collapsed');
+				}
+				updateVisibility();
+			});
+		}
+
+		updateVisibility();
 	}
 }

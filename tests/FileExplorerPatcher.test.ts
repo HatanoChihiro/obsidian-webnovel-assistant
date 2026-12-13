@@ -1182,10 +1182,14 @@ function mockWindowTimers(scheduledTimeouts: { fn: () => void; ms?: number; id: 
 
 		const vol1El = createMockEl('nav-folder');
 		(vol1El as unknown as { getAttribute: (k: string) => string | null }).getAttribute = (k: string) => k === 'data-path' ? 'NovelA/第一卷 启程' : null;
-		vol1El.getBoundingClientRect = () => ({ top: 100, bottom: 200, left: 0, right: 100, width: 100, height: 100 });
+		// 模拟展开状态：整个 .nav-folder 高度为 300，而标题行 .nav-folder-title 高度仅 100（100..200）
+		vol1El.getBoundingClientRect = () => ({ top: 100, bottom: 400, left: 0, right: 100, width: 100, height: 300 });
 		const vol1TitleEl = createMockEl('nav-folder-title');
 		(vol1TitleEl as unknown as { getAttribute: (k: string) => string | null }).getAttribute = (k: string) => k === 'data-path' ? 'NovelA/第一卷 启程' : null;
+		vol1TitleEl.getBoundingClientRect = () => ({ top: 100, bottom: 200, left: 0, right: 100, width: 100, height: 100 });
+		const vol1ChildrenEl = createMockEl('nav-folder-children');
 		vol1El.appendChild(vol1TitleEl);
+		vol1El.appendChild(vol1ChildrenEl);
 		parentChildrenEl.appendChild(vol1El);
 
 		const extraEl = createMockEl('nav-file');
@@ -1244,18 +1248,22 @@ function mockWindowTimers(scheduledTimeouts: { fn: () => void; ms?: number; id: 
 			getElementsByClassName: vi.fn(() => [])
 		});
 
-		// 1. Center zone drag (clientY = 150 -> y = 50, within 25% - 75% height)
+		// 1. Center zone drag (clientY = 150 -> y = 50 on title height 100, within 38% - 62%)
 		const preventDefaultCenterSpy = vi.fn();
+		const stopPropagationCenterSpy = vi.fn();
 		const dragCenterEvent = {
 			clientX: 50,
 			clientY: 150,
-			preventDefault: preventDefaultCenterSpy
+			target: vol1TitleEl,
+			preventDefault: preventDefaultCenterSpy,
+			stopPropagation: stopPropagationCenterSpy
 		} as unknown as DragEvent;
 
-		(patcher as unknown as { _onDrag: (e: DragEvent) => void })._onDrag(dragCenterEvent);
+		(patcher as unknown as { _onDragOver: (e: DragEvent) => void })._onDragOver(dragCenterEvent);
 
-		// Must call preventDefault to allow native drop
+		// Must call preventDefault to allow native drop and NOT block bubbling to Obsidian
 		expect(preventDefaultCenterSpy).toHaveBeenCalled();
+		expect(stopPropagationCenterSpy).not.toHaveBeenCalled();
 		// Must add native drop highlight to vol1El
 		expect(vol1El.classList.contains('webnovel-native-drop')).toBe(true);
 		// Must NOT show custom drag-over indicators
@@ -1264,36 +1272,64 @@ function mockWindowTimers(scheduledTimeouts: { fn: () => void; ms?: number; id: 
 		// Custom drop target must be null so custom drop handler is NOT invoked
 		expect((patcher as unknown as { _currentDropTarget: HTMLElement | null })._currentDropTarget).toBeNull();
 
-		// 2. Top zone drag (clientY = 110 -> y = 10, < 25% height)
+		// 模拟 Obsidian 原生在中心区挂上了 .is-being-dragged-over
+		vol1El.classList.add('is-being-dragged-over');
+
+		// 2. Top zone drag (clientY = 135 -> y = 35, < 38% title height)
 		const preventDefaultTopSpy = vi.fn();
+		const stopPropagationTopSpy = vi.fn();
 		const dragTopEvent = {
 			clientX: 50,
-			clientY: 110,
-			preventDefault: preventDefaultTopSpy
+			clientY: 135,
+			target: vol1TitleEl,
+			preventDefault: preventDefaultTopSpy,
+			stopPropagation: stopPropagationTopSpy
 		} as unknown as DragEvent;
 
-		(patcher as unknown as { _onDrag: (e: DragEvent) => void })._onDrag(dragTopEvent);
+		(patcher as unknown as { _onDragOver: (e: DragEvent) => void })._onDragOver(dragTopEvent);
 
 		expect(preventDefaultTopSpy).toHaveBeenCalled();
-		// Native drop highlight removed, custom top indicator shown
+		expect(stopPropagationTopSpy).toHaveBeenCalled();
+		// Native drop highlight and Obsidian hover class removed, custom top indicator shown
 		expect(vol1El.classList.contains('webnovel-native-drop')).toBe(false);
+		expect(vol1El.classList.contains('is-being-dragged-over')).toBe(false);
 		expect(vol1El.classList.contains('webnovel-drag-over-top')).toBe(true);
 		expect((patcher as unknown as { _currentDropTarget: HTMLElement | null })._currentDropTarget).toBe(vol1El);
 
-		// 3. Bottom zone drag (clientY = 190 -> y = 90, > 75% height)
+		// 3. Bottom zone drag (clientY = 165 -> y = 65, > 62% title height, even though folder total height is 300)
 		const preventDefaultBottomSpy = vi.fn();
+		const stopPropagationBottomSpy = vi.fn();
 		const dragBottomEvent = {
 			clientX: 50,
-			clientY: 190,
-			preventDefault: preventDefaultBottomSpy
+			clientY: 165,
+			target: vol1TitleEl,
+			preventDefault: preventDefaultBottomSpy,
+			stopPropagation: stopPropagationBottomSpy
 		} as unknown as DragEvent;
 
-		(patcher as unknown as { _onDrag: (e: DragEvent) => void })._onDrag(dragBottomEvent);
+		(patcher as unknown as { _onDragOver: (e: DragEvent) => void })._onDragOver(dragBottomEvent);
 
 		expect(preventDefaultBottomSpy).toHaveBeenCalled();
+		expect(stopPropagationBottomSpy).toHaveBeenCalled();
 		// Native drop highlight removed, custom bottom indicator shown
 		expect(vol1El.classList.contains('webnovel-native-drop')).toBe(false);
 		expect(vol1El.classList.contains('webnovel-drag-over-bottom')).toBe(true);
 		expect((patcher as unknown as { _currentDropTarget: HTMLElement | null })._currentDropTarget).toBe(vol1El);
+
+		// 4. Cursor inside expanded folder's .nav-folder-children should clear custom indicator and yield to native drop
+		const stopPropagationChildrenSpy = vi.fn();
+		const dragChildrenEvent = {
+			clientX: 50,
+			clientY: 260,
+			target: vol1ChildrenEl,
+			preventDefault: vi.fn(),
+			stopPropagation: stopPropagationChildrenSpy
+		} as unknown as DragEvent;
+
+		(patcher as unknown as { _onDragOver: (e: DragEvent) => void })._onDragOver(dragChildrenEvent);
+
+		expect(stopPropagationChildrenSpy).not.toHaveBeenCalled();
+		expect(vol1El.classList.contains('webnovel-drag-over-bottom')).toBe(false);
+		expect((patcher as unknown as { _currentDropTarget: HTMLElement | null })._currentDropTarget).toBeNull();
 	});
 });

@@ -1,11 +1,12 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import type { App } from 'obsidian';
-import { Modal, Setting, setIcon, type TextComponent } from 'obsidian';
+import { Modal, Setting, setIcon } from 'obsidian';
 import { t } from '../i18n';
 import type { AccurateCountSettings } from '../types/settings';
 import type { HomepageManager } from '../services/HomepageManager';
 import { TextSplitter, type ParsedChapter, type TextSplitterPlugin } from '../services/TextSplitter';
 import { ChapterSorter } from '../services/ChapterSorter';
+import { SearchableSelect } from './components/SearchableSelect';
 
 export interface ImportNovelModalPlugin extends TextSplitterPlugin {
 	settings: {
@@ -32,7 +33,7 @@ export class ImportNovelModal extends Modal {
 
 	constructor(app: App, plugin: ImportNovelModalPlugin) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 	}
 
@@ -42,8 +43,10 @@ export class ImportNovelModal extends Modal {
 		
 		new Setting(contentEl).setHeading().setName(t('import-novel.title'));
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// 1. 文件选择
-		const fileSetting = new Setting(contentEl)
+		const fileSetting = new Setting(body)
 			.setName(t('import-novel.select-file'));
 		fileSetting.settingEl.addClass('wn-import-file-setting');
 		
@@ -66,7 +69,7 @@ export class ImportNovelModal extends Modal {
 		});
 
 		// 2. 编码选择
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('import-novel.encoding'))
 			.addDropdown(dropdown => {
 				this.encodingDropdown = dropdown.selectEl;
@@ -80,17 +83,21 @@ export class ImportNovelModal extends Modal {
 			});
 
 		// 3. 所属系列 (可选)
-		const seriesSetting = new Setting(contentEl)
+		const seriesSetting = new Setting(body)
 			.setName(t('import-novel.series'))
 			.setDesc(t('import-novel.series-desc'));
 
-		// 同步提供文本输入兜底，确保在异步加载前或失败时导入功能始终立即可用
-		seriesSetting.addText(text => {
-			text.setPlaceholder(t('modal.series-placeholder'));
-			text.setValue(this.series);
-			text.onChange(val => {
-				this.series = val;
-			});
+		const seriesSelect = new SearchableSelect({
+			container: seriesSetting.controlEl,
+			ariaLabel: t('import-novel.series'),
+			emptyOptionLabel: t('modal.series-none'),
+			placeholder: t('modal.series-placeholder'),
+			allowCustomValue: true,
+			options: [],
+			value: this.series,
+			onChange: (val) => {
+				this.series = val.trim();
+			}
 		});
 
 		void (async () => {
@@ -105,66 +112,7 @@ export class ImportNovelModal extends Modal {
 				}
 
 				if (existingSeries.length > 0) {
-					const currentTyped = this.series.trim();
-					const hasTyped = currentTyped.length > 0;
-					const isExisting = existingSeries.includes(currentTyped);
-					let isCreatingNew = !isExisting && hasTyped;
-
-					seriesSetting.controlEl.empty();
-					seriesSetting.components = [];
-
-					let textComp: TextComponent | null = null;
-
-					seriesSetting.addDropdown(dropdown => {
-						dropdown.addOption('__NONE__', t('modal.series-none'));
-						for (const s of existingSeries) {
-							dropdown.addOption(s, s);
-						}
-						dropdown.addOption('__NEW__', t('modal.new-series'));
-
-						if (isCreatingNew) {
-							dropdown.setValue('__NEW__');
-						} else if (hasTyped) {
-							dropdown.setValue(currentTyped);
-						} else {
-							dropdown.setValue('__NONE__');
-						}
-
-						dropdown.onChange(val => {
-							if (val === '__NONE__') {
-								isCreatingNew = false;
-								this.series = '';
-								textComp?.inputEl.hide();
-							} else if (val === '__NEW__') {
-								isCreatingNew = true;
-								this.series = textComp?.getValue().trim() || '';
-								if (textComp) {
-									textComp.inputEl.show();
-									textComp.inputEl.focus();
-								}
-							} else {
-								isCreatingNew = false;
-								this.series = val;
-								textComp?.inputEl.hide();
-							}
-						});
-					});
-
-					seriesSetting.addText(text => {
-						textComp = text;
-						text.setPlaceholder(t('modal.series-placeholder'));
-						if (isCreatingNew) {
-							text.setValue(currentTyped);
-							text.inputEl.show();
-						} else {
-							text.inputEl.hide();
-						}
-						text.onChange(val => {
-							if (isCreatingNew) {
-								this.series = val;
-							}
-						});
-					});
+					seriesSelect.setOptions(existingSeries.map(s => ({ value: s, label: s })));
 				}
 			} catch (err) {
 				console.error('[ImportNovelModal] 加载已有系列失败:', err);
@@ -172,13 +120,13 @@ export class ImportNovelModal extends Modal {
 		})();
 
 		// 4. 预览区域
-		new Setting(contentEl).setHeading().setName(t('import-novel.preview'));
-		contentEl.createEl('p', { text: t('import-novel.preview-desc'), cls: 'setting-item-description wn-import-preview-desc' });
+		new Setting(body).setHeading().setName(t('import-novel.preview'));
+		body.createEl('p', { text: t('import-novel.preview-desc'), cls: 'setting-item-description wn-import-preview-desc' });
 		
-		this.previewContainer = contentEl.createDiv({ cls: 'wn-import-preview' });
+		this.previewContainer = body.createDiv({ cls: 'wn-import-preview' });
 
 		// 4. 按钮容器
-		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container wn-import-btn-container' });
+		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container wn-import-btn-container wn-modal-pinned-footer' });
 
 		const cancelBtn = btnContainer.createEl('button', { text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();

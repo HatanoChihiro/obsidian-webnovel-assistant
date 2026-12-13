@@ -6,6 +6,29 @@ import { getDefaultFileName, getDefaultFileNameCandidates, getLoreLabel } from '
 import { findBookRoot, getCandidateNames, isCandidateSubpath } from '../utils/path';
 import { t } from '../i18n';
 import { trimBlankLines } from './LoreTemplateService';
+import {
+	LORE_EVOLUTION_HEADING_REGEX,
+	LORE_RELATION_HEADING_REGEX,
+	areScopesEqual,
+	cloneEvolutionStage,
+	cloneExitInfo,
+	cloneRelationItem,
+	formatEvolutionSection,
+	formatExitLine,
+	formatRelationLine,
+	parseEvolutionSection,
+	parseExitLine,
+	parseRelationLine,
+	type LoreEvolutionStage,
+	type LoreExitInfo,
+	type LoreRelationItem
+} from './lore/LoreEvolutionModel';
+
+export type {
+	LoreEvolutionStage,
+	LoreExitInfo,
+	LoreRelationItem
+};
 
 export interface LoreEntry {
 	file: TFile;
@@ -24,13 +47,6 @@ export interface LoreCategoryOption {
 	relPath: string;
 }
 
-export interface LoreRelationItem {
-	label: string;
-	target: string;
-	rawTarget?: string;
-	rawLine?: string;
-}
-
 export interface LoreSnapshot {
 	name: string;
 	category: string;
@@ -40,6 +56,10 @@ export interface LoreSnapshot {
 	body: string;
 	relations: LoreRelationItem[];
 	rawRelationItems?: LoreRelationItem[];
+	evolutions: LoreEvolutionStage[];
+	evolutionHeading?: string;
+	evolutionProse?: string;
+	exit?: LoreExitInfo;
 	important?: boolean;
 	isBorrowed: boolean;
 	isSingleFile: boolean;
@@ -52,6 +72,25 @@ export interface LoreSnapshot {
 	relationHeading?: string;
 }
 
+interface IndexedLoreChunk {
+	headingLineIndex: number;
+	chunkEndLine: number;
+	isDuplicate: boolean;
+}
+
+interface IndexedLoreFile {
+	file: TFile;
+	mtime: number;
+	size: number;
+	content: string;
+	lines: string[];
+	frontmatterEndLine: number;
+	h1LineIndex: number;
+	h2Chunks: Map<string, IndexedLoreChunk>;
+}
+
+const LORE_FILE_INDEX_CACHE_LIMIT = 200;
+
 export interface UpdateLoreInput {
 	oldHeading: string;
 	newHeading: string;
@@ -59,6 +98,8 @@ export interface UpdateLoreInput {
 	aliases: string;
 	body: string;
 	relations: LoreRelationItem[];
+	evolutions?: LoreEvolutionStage[];
+	exit?: LoreExitInfo;
 	contextBookPath?: string;
 	expectedSnapshot?: LoreSnapshot;
 }
@@ -119,6 +160,8 @@ export class CharacterManager {
 	private bookToSeriesMap: Map<string, string> = new Map();
 	private fileOrderCache: Map<string, LoreEntry[]> = new Map();
 	private unmigratedSeriesLoreCandidates: Set<string> = new Set();
+	private loreFileIndexCache: Map<string, IndexedLoreFile> = new Map();
+	private loreFileIndexInFlight: Map<string, Promise<IndexedLoreFile>> = new Map();
 	
 	public cacheVersion: number = 0;
 	private _initialized: boolean = false;
@@ -133,6 +176,20 @@ export class CharacterManager {
 	public ensureInitialized(): Promise<void> {
 		if (this._initialized) return Promise.resolve();
 		return this.initialize();
+	}
+
+	public destroy(): void {
+		this.characterCache.clear();
+		this.lowercaseKeyMap.clear();
+		this.fileContributions.clear();
+		this.fileToBookMap.clear();
+		this.bookToSeriesMap.clear();
+		this.fileOrderCache.clear();
+		this.unmigratedSeriesLoreCandidates.clear();
+		this.loreFileIndexCache.clear();
+		this.loreFileIndexInFlight.clear();
+		this._initPromise = null;
+		this._initialized = false;
 	}
 
 	public initialize(): Promise<void> {
@@ -177,6 +234,7 @@ export class CharacterManager {
 	public async rebuildCache(): Promise<void> {
 		if (this.plugin.isUnloading) return;
 		this.bookToSeriesMap.clear();
+		this.loreFileIndexCache.clear();
 
 		const knownBooks = new Set<string>();
 		if (this.plugin.settings.workspaceFolders) {
@@ -545,6 +603,7 @@ export class CharacterManager {
 	 * 增量更新单个设定文件的缓存条目
 	 */
 	public async updateFileCache(file: TFile): Promise<boolean> {
+		this.loreFileIndexCache.delete(file.path);
 		if (file.extension !== 'md') return false;
 
 		const parentPath = file.parent?.path || '';
@@ -609,6 +668,7 @@ export class CharacterManager {
 	 * 从缓存中移除指定路径设定文件的全部贡献条目
 	 */
 	public removeFileFromCache(filePath: string): boolean {
+		this.loreFileIndexCache.delete(filePath);
 		const bookPath = this.fileToBookMap.get(filePath);
 		if (!bookPath) {
 			// 兜底：如果 fileToBookMap 未命中，遍历所有作品查找
@@ -648,6 +708,8 @@ export class CharacterManager {
 	 */
 	public async handleFileRename(file: TAbstractFile, oldPath: string): Promise<boolean> {
 		if (file instanceof TFile) {
+			this.loreFileIndexCache.delete(oldPath);
+			this.loreFileIndexCache.delete(file.path);
 			let oldRemoved = false;
 
 			// 1. 清理旧路径的贡献
@@ -1976,9 +2038,11 @@ export class CharacterManager {
 		loreAliases: string,
 		loreType: string,
 		loreDescription: string,
-		loreRelations: Array<{ label: string; target: string }>,
+		loreRelations: LoreRelationItem[],
 		targetFilePath?: string,
-		templateContent?: string
+		templateContent?: string,
+		loreEvolutions?: LoreEvolutionStage[],
+		loreExit?: LoreExitInfo
 	): Promise<boolean> {
 		let filePath: string;
 		let targetFile: TFile | null = null;
@@ -2041,6 +2105,10 @@ export class CharacterManager {
 		if (loreType.trim()) {
 			contentToAppend += `**${getLoreLabel('type')}**：${loreType.trim()}\n`;
 		}
+		const exitLine = formatExitLine(loreExit);
+		if (exitLine) {
+			contentToAppend += `${exitLine}\n`;
+		}
 		if (loreDescription.trim()) {
 			contentToAppend += `${loreDescription.trim()}\n`;
 		}
@@ -2090,7 +2158,14 @@ export class CharacterManager {
 					}
 				});
 				const targetStr = formattedTargets.join('、');
-				contentToAppend += `**${rel.label.trim()}**：${targetStr}\n`;
+				contentToAppend += `${formatRelationLine(rel, targetStr)}\n`;
+			}
+		}
+
+		if (loreEvolutions && loreEvolutions.length > 0) {
+			const evolutionBlock = formatEvolutionSection(loreEvolutions);
+			if (evolutionBlock) {
+				contentToAppend += `\n${evolutionBlock}\n`;
 			}
 		}
 
@@ -2114,23 +2189,8 @@ export class CharacterManager {
 		return Boolean(normEntryBook && normContext !== normEntryBook);
 	}
 
-	private locateLoreChunk(content: string, heading: string, file: TFile): {
-		isSingleFile: boolean;
-		headingLineIndex: number;
-		chunkStartLine: number;
-		chunkEndLine: number;
-		frontmatterEndLine: number;
-		h1LineIndex: number;
-		lines: string[];
-		isDuplicate: boolean;
-	} {
+	private buildIndexedLoreFile(file: TFile, content: string): IndexedLoreFile {
 		const lines = content.split('\n');
-		let currentFence: { char: string; length: number } | null = null;
-		let h2LineIndex = -1;
-		let nextHeadingIndex = -1;
-		let isDuplicate = false;
-		const targetHeading = cleanLoreHeading(heading);
-
 		let frontmatterEndLine = -1;
 		if (lines.length > 0 && (lines[0] === '---' || lines[0] === '---\r')) {
 			for (let i = 1; i < lines.length; i++) {
@@ -2141,7 +2201,9 @@ export class CharacterManager {
 			}
 		}
 
+		let currentFence: { char: string; length: number } | null = null;
 		let h1LineIndex = -1;
+		const headings: Array<{ level: 1 | 2; heading: string; line: number }> = [];
 		const startScanLine = frontmatterEndLine !== -1 ? frontmatterEndLine + 1 : 0;
 
 		for (let i = startScanLine; i < lines.length; i++) {
@@ -2161,58 +2223,144 @@ export class CharacterManager {
 				continue;
 			}
 
-			if (h1LineIndex === -1 && /^#\s+[^\n]*/.test(line)) {
-				h1LineIndex = i;
+			if (/^#\s+[^\n]*/.test(line)) {
+				if (h1LineIndex === -1) h1LineIndex = i;
+				headings.push({ level: 1, heading: line, line: i });
+				continue;
 			}
 
 			const h2Match = line.match(/^##\s+(.+)$/);
 			if (h2Match) {
-				const cleaned = cleanLoreHeading(h2Match[1]);
-				if (cleaned === targetHeading) {
-					if (h2LineIndex === -1) {
-						h2LineIndex = i;
-						continue;
-					} else {
-						isDuplicate = true;
-					}
-				}
-			}
-
-			if (h2LineIndex !== -1 && nextHeadingIndex === -1 && /^#{1,2}\s+/.test(line)) {
-				nextHeadingIndex = i;
+				headings.push({ level: 2, heading: cleanLoreHeading(h2Match[1]), line: i });
 			}
 		}
 
-		if (h2LineIndex !== -1) {
-			const chunkEnd = nextHeadingIndex !== -1 ? nextHeadingIndex : lines.length;
+		const h2Chunks = new Map<string, IndexedLoreChunk>();
+		for (let i = 0; i < headings.length; i++) {
+			const h = headings[i];
+			if (h.level !== 2) continue;
+			const nextHeading = headings[i + 1];
+			const chunkEndLine = nextHeading ? nextHeading.line : lines.length;
+			const existing = h2Chunks.get(h.heading);
+			if (!existing) {
+				h2Chunks.set(h.heading, { headingLineIndex: h.line, chunkEndLine, isDuplicate: false });
+			} else {
+				existing.isDuplicate = true;
+			}
+		}
+
+		return {
+			file,
+			mtime: file.stat?.mtime ?? 0,
+			size: file.stat?.size ?? 0,
+			content,
+			lines,
+			frontmatterEndLine,
+			h1LineIndex,
+			h2Chunks
+		};
+	}
+
+	private locateLoreChunkFromIndex(indexed: IndexedLoreFile, heading: string, file: TFile): {
+		isSingleFile: boolean;
+		headingLineIndex: number;
+		chunkStartLine: number;
+		chunkEndLine: number;
+		frontmatterEndLine: number;
+		h1LineIndex: number;
+		lines: string[];
+		isDuplicate: boolean;
+	} {
+		const targetHeading = cleanLoreHeading(heading);
+		const h2Entry = indexed.h2Chunks.get(targetHeading);
+		if (h2Entry) {
 			return {
 				isSingleFile: false,
-				headingLineIndex: h2LineIndex,
-				chunkStartLine: h2LineIndex + 1,
-				chunkEndLine: chunkEnd,
-				frontmatterEndLine,
-				h1LineIndex,
-				lines,
-				isDuplicate
+				headingLineIndex: h2Entry.headingLineIndex,
+				chunkStartLine: h2Entry.headingLineIndex + 1,
+				chunkEndLine: h2Entry.chunkEndLine,
+				frontmatterEndLine: indexed.frontmatterEndLine,
+				h1LineIndex: indexed.h1LineIndex,
+				lines: indexed.lines,
+				isDuplicate: h2Entry.isDuplicate
 			};
 		}
 
 		const isSingle = cleanLoreHeading(file.basename) === targetHeading;
+		const startScanLine = indexed.frontmatterEndLine !== -1 ? indexed.frontmatterEndLine + 1 : 0;
 		let singleStart = startScanLine;
-		if (h1LineIndex !== -1 && h1LineIndex >= singleStart) {
-			singleStart = h1LineIndex + 1;
+		if (indexed.h1LineIndex !== -1 && indexed.h1LineIndex >= singleStart) {
+			singleStart = indexed.h1LineIndex + 1;
 		}
 
 		return {
 			isSingleFile: isSingle,
-			headingLineIndex: isSingle ? h1LineIndex : -1,
+			headingLineIndex: isSingle ? indexed.h1LineIndex : -1,
 			chunkStartLine: isSingle ? singleStart : -1,
-			chunkEndLine: isSingle ? lines.length : -1,
-			frontmatterEndLine,
-			h1LineIndex,
-			lines,
+			chunkEndLine: isSingle ? indexed.lines.length : -1,
+			frontmatterEndLine: indexed.frontmatterEndLine,
+			h1LineIndex: indexed.h1LineIndex,
+			lines: indexed.lines,
 			isDuplicate: false
 		};
+	}
+
+	private async getIndexedLoreFile(file: TFile): Promise<IndexedLoreFile> {
+		const mtime = file.stat?.mtime ?? 0;
+		const size = file.stat?.size ?? 0;
+		const canPersist = mtime > 0 || size > 0;
+		if (canPersist) {
+			const cached = this.loreFileIndexCache.get(file.path);
+			if (cached && cached.file === file && cached.mtime === mtime && cached.size === size) {
+				this.loreFileIndexCache.delete(file.path);
+				this.loreFileIndexCache.set(file.path, cached);
+				return cached;
+			}
+		}
+
+		const inFlight = this.loreFileIndexInFlight.get(file.path);
+		if (inFlight) {
+			return inFlight;
+		}
+
+		const promise = (async () => {
+			const content = await this.app.vault.cachedRead(file);
+			const indexed = this.buildIndexedLoreFile(file, content);
+			const latestMtime = file.stat?.mtime ?? 0;
+			const latestSize = file.stat?.size ?? 0;
+			if (canPersist && latestMtime === mtime && latestSize === size) {
+				this.loreFileIndexCache.delete(file.path);
+				this.loreFileIndexCache.set(file.path, indexed);
+				while (this.loreFileIndexCache.size > LORE_FILE_INDEX_CACHE_LIMIT) {
+					const oldest = this.loreFileIndexCache.keys().next();
+					if (oldest.done) break;
+					this.loreFileIndexCache.delete(oldest.value);
+				}
+			}
+			return indexed;
+		})();
+
+		this.loreFileIndexInFlight.set(file.path, promise);
+		try {
+			return await promise;
+		} finally {
+			if (this.loreFileIndexInFlight.get(file.path) === promise) {
+				this.loreFileIndexInFlight.delete(file.path);
+			}
+		}
+	}
+
+	private locateLoreChunk(content: string, heading: string, file: TFile): {
+		isSingleFile: boolean;
+		headingLineIndex: number;
+		chunkStartLine: number;
+		chunkEndLine: number;
+		frontmatterEndLine: number;
+		h1LineIndex: number;
+		lines: string[];
+		isDuplicate: boolean;
+	} {
+		return this.locateLoreChunkFromIndex(this.buildIndexedLoreFile(file, content), heading, file);
 	}
 
 	private extractRelationTargetName(rawTarget: string): string {
@@ -2237,27 +2385,48 @@ export class CharacterManager {
 		body: string;
 		relations: LoreRelationItem[];
 		rawRelationItems: LoreRelationItem[];
+		evolutions: LoreEvolutionStage[];
+		evolutionHeading: string;
+		evolutionProse: string;
 		retainedTail: string;
 		relationProse: string;
 		relationHeading: string;
+		exit?: LoreExitInfo;
 		important: boolean;
 	} {
 		if (start === -1 || end === -1 || start >= end) {
-			return { aliases: '', type: '', body: '', relations: [], rawRelationItems: [], retainedTail: '', relationProse: '', relationHeading: '', important: false };
+			return {
+				aliases: '',
+				type: '',
+				body: '',
+				relations: [],
+				rawRelationItems: [],
+				evolutions: [],
+				evolutionHeading: '',
+				evolutionProse: '',
+				retainedTail: '',
+				relationProse: '',
+				relationHeading: '',
+				important: false
+			};
 		}
 		const chunkLines = lines.slice(start, end);
 		let currentFence: { char: string; length: number } | null = null;
 		let important = false;
 		let aliases = '';
 		let type = '';
+		let exitInfo: LoreExitInfo | undefined;
 		let relationHeading = '';
+		let evolutionHeading = '';
 
-		let inRelationSection = false;
-		let passedRelationSection = false;
+		type ChunkSectionMode = 'body' | 'relation' | 'evolution' | 'tail';
+		let mode: ChunkSectionMode = 'body';
+		let evolutionSectionHeadingLevel = 3;
 
 		const relations: LoreRelationItem[] = [];
 		const rawRelationItems: LoreRelationItem[] = [];
 		const relationProseLines: string[] = [];
+		const evolutionLines: string[] = [];
 		const bodyLines: string[] = [];
 		const tailLines: string[] = [];
 
@@ -2285,21 +2454,38 @@ export class CharacterManager {
 					continue;
 				}
 
-				const relHeadingMatch = line.match(/^###\s+(?:关系|關係|関係性?|Relations?)\s*$/i);
-				if (relHeadingMatch) {
-					inRelationSection = true;
-					relationHeading = line.trim().replace(/^###\s+/, '');
+				if (LORE_RELATION_HEADING_REGEX.test(line)) {
+					mode = 'relation';
+					relationHeading = line.trim().replace(/^#{2,3}\s+/, '');
 					continue;
 				}
 
-				if (inRelationSection && /^#{1,3}\s+/.test(line)) {
-					inRelationSection = false;
-					passedRelationSection = true;
+				if (LORE_EVOLUTION_HEADING_REGEX.test(line)) {
+					mode = 'evolution';
+					const levelMatch = line.match(/^(#{2,3})\s+/);
+					evolutionSectionHeadingLevel = levelMatch ? levelMatch[1].length : 3;
+					evolutionHeading = line.trim().replace(/^#{2,3}\s+/, '');
+					continue;
+				}
+
+				if (mode === 'relation' && /^#{1,3}\s+/.test(line)) {
+					mode = 'tail';
 					tailLines.push(line);
 					continue;
 				}
 
-				if (!inRelationSection && !passedRelationSection) {
+				if (mode === 'evolution') {
+					const headingMatch = line.match(/^(#{1,6})\s+/);
+					if (headingMatch && headingMatch[1].length <= evolutionSectionHeadingLevel) {
+						mode = 'tail';
+						tailLines.push(line);
+						continue;
+					}
+					evolutionLines.push(line);
+					continue;
+				}
+
+				if (mode === 'body') {
 					const aliasMatch = line.match(/^(?:\*\*|__)?(?:别名|別名|Alias)(?:\*\*|__)?\s*[:：]\s*(.*)$/i);
 					if (aliasMatch && !aliases) {
 						aliases = aliasMatch[1].trim();
@@ -2312,22 +2498,31 @@ export class CharacterManager {
 						continue;
 					}
 
+					const parsedExit = !exitInfo ? parseExitLine(line) : null;
+					if (parsedExit) {
+						exitInfo = parsedExit;
+						continue;
+					}
+
 					bodyLines.push(line);
 					continue;
 				}
 
-				if (inRelationSection) {
-					const relMatch = line.match(/^(?:[-*]\s+)?(?:\*\*|__)?([^\n*:]+?)(?:\*\*|__)?\s*[:：]\s*(.*)$/);
-					if (relMatch) {
-						const label = relMatch[1].trim();
-						const rawTargetStr = relMatch[2].trim();
-						const rawTargets = rawTargetStr.split(/[,，、]/).map(t => t.trim()).filter(Boolean);
-						for (const rawT of rawTargets) {
-							const cleanTarget = this.extractRelationTargetName(rawT);
-							if (cleanTarget) {
-								relations.push({ label, target: cleanTarget });
-								rawRelationItems.push({ label, target: cleanTarget, rawTarget: rawT, rawLine: line });
-							}
+				if (mode === 'relation') {
+					const parsedItems = parseRelationLine(line, (rawT) => this.extractRelationTargetName(rawT));
+					if (parsedItems && parsedItems.length > 0) {
+						for (const item of parsedItems) {
+							relations.push(cloneRelationItem({
+								label: item.label,
+								target: item.target,
+								...(item.scope ? { scope: item.scope } : {}),
+								...(item.removed ? { removed: true } : {}),
+								...(item.removedAt ? { removedAt: item.removedAt } : {}),
+								...(item.showOnTimeline !== undefined ? { showOnTimeline: item.showOnTimeline } : {}),
+								...(item.showRemovedOnTimeline !== undefined ? { showRemovedOnTimeline: item.showRemovedOnTimeline } : {}),
+								...(item.important ? { important: true } : {})
+							}));
+							rawRelationItems.push(item);
 						}
 					} else {
 						relationProseLines.push(line);
@@ -2335,14 +2530,16 @@ export class CharacterManager {
 					continue;
 				}
 
-				if (passedRelationSection) {
+				if (mode === 'tail') {
 					tailLines.push(line);
 					continue;
 				}
 			} else {
-				if (inRelationSection) {
+				if (mode === 'relation') {
 					relationProseLines.push(line);
-				} else if (passedRelationSection) {
+				} else if (mode === 'evolution') {
+					evolutionLines.push(line);
+				} else if (mode === 'tail') {
 					tailLines.push(line);
 				} else {
 					bodyLines.push(line);
@@ -2350,15 +2547,21 @@ export class CharacterManager {
 			}
 		}
 
+		const parsedEvolution = parseEvolutionSection(evolutionLines, evolutionHeading);
+
 		return {
 			aliases,
 			type,
 			body: bodyLines.join('\n').trim(),
 			relations,
 			rawRelationItems,
+			evolutions: parsedEvolution.stages,
+			evolutionHeading: evolutionHeading || '',
+			evolutionProse: parsedEvolution.prose,
 			retainedTail: tailLines.join('\n').trim(),
 			relationProse: relationProseLines.join('\n').trim(),
 			relationHeading,
+			exit: exitInfo,
 			important
 		};
 	}
@@ -2371,14 +2574,15 @@ export class CharacterManager {
 			return null;
 		}
 
-		let content = '';
+		let indexed: IndexedLoreFile;
 		try {
-			content = await this.app.vault.cachedRead(entry.file);
+			indexed = await this.getIndexedLoreFile(entry.file);
 		} catch {
 			return null;
 		}
+		const content = indexed.content;
 
-		const chunk = this.locateLoreChunk(content, entry.heading, entry.file);
+		const chunk = this.locateLoreChunkFromIndex(indexed, entry.heading, entry.file);
 		if (chunk.isDuplicate || (chunk.headingLineIndex === -1 && !chunk.isSingleFile)) {
 			return null;
 		}
@@ -2456,6 +2660,10 @@ export class CharacterManager {
 			body: [parsed.body, parsed.retainedTail].filter(Boolean).join('\n\n'),
 			relations: parsed.relations,
 			rawRelationItems: parsed.rawRelationItems,
+			evolutions: parsed.evolutions,
+			evolutionHeading: parsed.evolutionHeading,
+			evolutionProse: parsed.evolutionProse,
+			exit: parsed.exit,
 			important: entry.important ?? parsed.important,
 			isBorrowed,
 			isSingleFile: chunk.isSingleFile,
@@ -2594,22 +2802,39 @@ export class CharacterManager {
 		const body = input.expectedSnapshot?.retainedTail && !bodyChangedWithTail ? chunkFields.body : input.body;
 		const relationProse = input.expectedSnapshot?.relationProse ?? chunkFields.relationProse;
 		const relationHeading = input.expectedSnapshot?.relationHeading || chunkFields.relationHeading || getLoreLabel('relation');
+		const evolutions = input.evolutions !== undefined
+			? input.evolutions
+			: (input.expectedSnapshot?.evolutions ?? chunkFields.evolutions);
+		const evolutionHeading = input.expectedSnapshot?.evolutionHeading || chunkFields.evolutionHeading || getLoreLabel('evolution');
+		const evolutionProse = input.expectedSnapshot?.evolutionProse ?? chunkFields.evolutionProse;
+		const exitInfo = input.exit !== undefined
+			? cloneExitInfo(input.exit)
+			: cloneExitInfo(input.expectedSnapshot?.exit ?? chunkFields.exit);
 
-		// 8. Format new chunk content
-		const parts: string[] = [];
+		// 8. Format new chunk content (keep header metadata & body compact without extra blank lines)
+		const baseLines: string[] = [];
 		if (isImportant) {
-			parts.push('<!-- wn-important -->');
+			baseLines.push('<!-- wn-important -->');
 		}
 		if (!chunk.isSingleFile || chunk.frontmatterEndLine === -1) {
 			if (finalAliases) {
-				parts.push(`**${getLoreLabel('alias')}**：${finalAliases}`);
+				baseLines.push(`**${getLoreLabel('alias')}**：${finalAliases}`);
 			}
 		}
 		if (input.type.trim()) {
-			parts.push(`**${getLoreLabel('type')}**：${input.type.trim()}`);
+			baseLines.push(`**${getLoreLabel('type')}**：${input.type.trim()}`);
+		}
+		const formattedExit = formatExitLine(exitInfo);
+		if (formattedExit) {
+			baseLines.push(formattedExit);
 		}
 		if (body.trim()) {
-			parts.push(body.trim());
+			baseLines.push(body.trim());
+		}
+
+		const parts: string[] = [];
+		if (baseLines.length > 0) {
+			parts.push(baseLines.join('\n'));
 		}
 
 		const validRelations = input.relations.filter(r => r.label.trim() && r.target.trim());
@@ -2621,14 +2846,22 @@ export class CharacterManager {
 			const snapshotRelations = input.expectedSnapshot?.rawRelationItems ?? input.expectedSnapshot?.relations ?? chunkFields.rawRelationItems ?? chunkFields.relations;
 			for (const rel of validRelations) {
 				const existingRel = snapshotRelations.find(
-					r => r.label.trim() === rel.label.trim() && cleanLoreHeading(r.target) === cleanLoreHeading(rel.target) && (r.rawLine || r.rawTarget)
+					r => r.label.trim() === rel.label.trim()
+						&& cleanLoreHeading(r.target) === cleanLoreHeading(rel.target)
+						&& Boolean(r.removed) === Boolean(rel.removed)
+						&& Boolean(r.important) === Boolean(rel.important)
+						&& r.showOnTimeline === rel.showOnTimeline
+						&& r.showRemovedOnTimeline === rel.showRemovedOnTimeline
+						&& areScopesEqual(r.scope, rel.scope)
+						&& areScopesEqual(r.removedAt, rel.removedAt)
+						&& (r.rawLine || r.rawTarget)
 				);
 				if (existingRel?.rawLine && snapshotRelations.filter(r => r.rawLine === existingRel.rawLine).length === 1) {
 					relationBlock += `\n${existingRel.rawLine}`;
 					continue;
 				}
 				if (existingRel?.rawTarget) {
-					relationBlock += `\n**${rel.label.trim()}**：${existingRel.rawTarget}`;
+					relationBlock += `\n${formatRelationLine(rel, existingRel.rawTarget)}`;
 					continue;
 				}
 
@@ -2659,9 +2892,14 @@ export class CharacterManager {
 						return `[[#${t}]]`;
 					}
 				});
-				relationBlock += `\n**${rel.label.trim()}**：${formattedTargets.join('、')}`;
+				relationBlock += `\n${formatRelationLine(rel, formattedTargets.join('、'))}`;
 			}
 			parts.push(relationBlock);
+		}
+
+		const evolutionBlock = formatEvolutionSection(evolutions, evolutionHeading, evolutionProse);
+		if (evolutionBlock) {
+			parts.push(evolutionBlock);
 		}
 
 		if (retainedTail) {
@@ -2810,9 +3048,97 @@ export class CharacterManager {
 			: await this.updateScopedLoreRelationLinks(bookPath, entry.file, oldName, newName);
 
 		// 12. Finalize
+		this.loreFileIndexCache.delete(entry.file.path);
 		entry.heading = newName;
 		await this.rebuildCache();
 		showPluginNotice(t(linksUpdated ? 'modal.lore-saved' : 'notice.lore-links-update-failed'));
+		return true;
+	}
+
+	/**
+	 * 删除设定条目：
+	 * - 单文件设定：调用 Obsidian fileManager.trashFile 安全移至回收站；
+	 * - 字典模式多词条文件：精准移除对应标题区块并保留同文件其余条目。
+	 */
+	public async deleteLoreEntry(
+		entry: LoreEntry,
+		options?: { contextBookPath?: string; expectedSnapshot?: LoreSnapshot }
+	): Promise<boolean> {
+		if (!entry || !entry.file) return false;
+
+		if (this.isBorrowedLoreEntry(entry, options?.contextBookPath)) {
+			showPluginNotice(t('notice.lore-borrowed-readonly'));
+			return false;
+		}
+
+		const capturedPath = options?.expectedSnapshot?.filePath ?? entry.file.path;
+		if (options?.expectedSnapshot && options.expectedSnapshot.file !== entry.file) {
+			showPluginNotice(t('notice.lore-delete-failed'));
+			return false;
+		}
+		const diskFile = this.app.vault.getAbstractFileByPath(capturedPath);
+		if (diskFile !== undefined && (diskFile !== entry.file || entry.file.path !== capturedPath)) {
+			showPluginNotice(t('notice.lore-delete-failed'));
+			return false;
+		}
+
+		let latestContent = '';
+		try {
+			latestContent = await this.app.vault.read(entry.file);
+		} catch {
+			showPluginNotice(t('notice.lore-delete-failed'));
+			return false;
+		}
+
+		const targetName = cleanLoreHeading(options?.expectedSnapshot?.heading || entry.heading);
+		const chunk = this.locateLoreChunk(latestContent, targetName, entry.file);
+		if (chunk.isDuplicate || (chunk.headingLineIndex === -1 && !chunk.isSingleFile)) {
+			showPluginNotice(t('notice.lore-delete-failed'));
+			return false;
+		}
+
+		try {
+			if (chunk.isSingleFile) {
+				await this.app.fileManager.trashFile(entry.file);
+			} else {
+				let removed = false;
+				await this.app.vault.process(entry.file, (data) => {
+					const currentChunk = this.locateLoreChunk(data, targetName, entry.file);
+					if (currentChunk.isDuplicate || currentChunk.headingLineIndex === -1) {
+						return data;
+					}
+					const before = currentChunk.lines.slice(0, currentChunk.headingLineIndex);
+					const after = currentChunk.lines.slice(currentChunk.chunkEndLine);
+					while (before.length > 0 && before[before.length - 1].trim() === '') {
+						before.pop();
+					}
+					while (after.length > 0 && after[0].trim() === '') {
+						after.shift();
+					}
+					removed = true;
+					if (before.length === 0 && after.length === 0) {
+						return '';
+					}
+					if (before.length === 0) {
+						return after.join('\n') + '\n';
+					}
+					if (after.length === 0) {
+						return before.join('\n') + '\n';
+					}
+					return `${before.join('\n')}\n\n${after.join('\n')}\n`;
+				});
+				if (!removed) {
+					showPluginNotice(t('notice.lore-delete-failed'));
+					return false;
+				}
+			}
+		} catch {
+			showPluginNotice(t('notice.lore-delete-failed'));
+			return false;
+		}
+
+		await this.rebuildCache();
+		showPluginNotice(t('notice.lore-deleted', { name: targetName || entry.file.basename }));
 		return true;
 	}
 
@@ -2927,5 +3253,57 @@ export class CharacterManager {
 		}
 
 		return !hadErrors;
+	}
+
+	/**
+	 * 切换时间轴上投影的设定演变卡片的重要状态，并写回设定文件对应条目
+	 */
+	public async toggleLoreEvolutionCardImportance(
+		entry: LoreEntry,
+		targetTab: 'base' | 'relations' | 'evolution',
+		sourceIndices: readonly number[],
+		nextImportant: boolean,
+		contextBookPath?: string
+	): Promise<boolean> {
+		if (!entry) return false;
+		if (targetTab !== 'base' && sourceIndices.length === 0) return false;
+		const snapshot = await this.getLoreSnapshot(entry, contextBookPath);
+		if (!snapshot || snapshot.isBorrowed) return false;
+
+		const indexSet = new Set(sourceIndices);
+		const nextRelations = snapshot.relations.map((rel, idx) => {
+			const cloned = cloneRelationItem(rel);
+			if (targetTab === 'relations' && indexSet.has(idx)) {
+				if (nextImportant) cloned.important = true;
+				else delete cloned.important;
+			}
+			return cloned;
+		});
+		const nextEvolutions = snapshot.evolutions.map((stage, idx) => {
+			const cloned = cloneEvolutionStage(stage);
+			if (targetTab === 'evolution' && indexSet.has(idx)) {
+				if (nextImportant) cloned.important = true;
+				else delete cloned.important;
+			}
+			return cloned;
+		});
+		const nextExit = cloneExitInfo(snapshot.exit);
+		if (targetTab === 'base' && nextExit) {
+			if (nextImportant) nextExit.important = true;
+			else delete nextExit.important;
+		}
+
+		return this.updateLoreEntry(entry, {
+			oldHeading: snapshot.heading,
+			newHeading: snapshot.name,
+			type: snapshot.type,
+			aliases: snapshot.aliases,
+			body: snapshot.body,
+			relations: nextRelations,
+			evolutions: nextEvolutions,
+			...(nextExit ? { exit: nextExit } : {}),
+			contextBookPath,
+			expectedSnapshot: snapshot
+		});
 	}
 }

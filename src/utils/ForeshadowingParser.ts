@@ -1,5 +1,10 @@
 import { t } from '../i18n';
-import type { ForeshadowingEntry, ParsedForeshadowingEntry, ForeshadowingRecoveryLog } from '../types/foreshadowing';
+import type {
+	ForeshadowingEntry,
+	ParsedForeshadowingEntry,
+	ForeshadowingRecoveryLog,
+	ForeshadowingExpectedRecovery
+} from '../types/foreshadowing';
 import { ForeshadowingStatus } from '../types/foreshadowing';
 import { escapeRegex } from './validation';
 import { FORESHADOWING_STATUS_MAP, getForeshadowingLabel, getForeshadowingStatusText } from '../i18n/data-keys';
@@ -11,10 +16,168 @@ export interface ParsedForeshadowingEntrySpan {
 }
 
 export class ForeshadowingParser {
+	/**
+	 * 格式化预计回收位置的用户可读文本（同时用于 Markdown 写入与 UI 徽章）
+	 */
+	static formatExpectedRecoveryText(expected?: ForeshadowingExpectedRecovery): string {
+		if (!expected) return '';
+		switch (expected.kind) {
+			case 'chapter':
+				return expected.startChapter !== undefined
+					? t('foreshadowing.expected-chapter-fmt', { chapter: expected.startChapter })
+					: '';
+			case 'chapter-range':
+				return expected.startChapter !== undefined && expected.endChapter !== undefined
+					? t('foreshadowing.expected-chapter-range-fmt', {
+						start: expected.startChapter,
+						end: expected.endChapter
+					})
+					: '';
+			case 'timeline-node':
+				return expected.startNode?.trim() || '';
+			case 'timeline-range': {
+				const start = expected.startNode?.trim() || '';
+				const end = expected.endNode?.trim() || '';
+				if (start && end) return `${start} ~ ${end}`;
+				return start || end;
+			}
+			default:
+				return '';
+		}
+	}
+
+	/**
+	 * 序列化预计回收行（人类可读文本 + 结构化 HTML 注释锚点）
+	 */
+	private static formatExpectedRecoveryLine(expected?: ForeshadowingExpectedRecovery): string | null {
+		if (!expected) return null;
+		const displayText = this.formatExpectedRecoveryText(expected);
+		if (!displayText) return null;
+
+		let marker = '';
+		if (expected.kind === 'chapter' && expected.startChapter !== undefined) {
+			marker = `chapter:${expected.startChapter}`;
+		} else if (expected.kind === 'chapter-range' && expected.startChapter !== undefined && expected.endChapter !== undefined) {
+			marker = `chapter-range:${expected.startChapter}-${expected.endChapter}`;
+		} else if (expected.kind === 'timeline-node') {
+			marker = expected.startNodeId
+				? `timeline-node:${expected.startNodeId}`
+				: 'timeline-node:';
+		} else if (expected.kind === 'timeline-range') {
+			marker = `timeline-range:${expected.startNodeId || ''}..${expected.endNodeId || ''}`;
+		}
+
+		const suffix = marker ? ` <!-- wn-expected-recovery: ${marker} -->` : '';
+		return `**${getForeshadowingLabel('expectedRecovery')}**：${displayText}${suffix}`;
+	}
+
+	/**
+	 * 解析预计回收行
+	 */
+	static parseExpectedRecoveryValue(rawValue: string): ForeshadowingExpectedRecovery | undefined {
+		const trimmed = rawValue.trim();
+		if (!trimmed) return undefined;
+
+		const markerMatch = trimmed.match(/<!--\s*wn-expected-recovery:\s*([^\s>]+)\s*-->/);
+		const cleanText = trimmed.replace(/<!--\s*wn-expected-recovery:[\s\S]*?-->/g, '').trim();
+
+		if (markerMatch) {
+			const spec = markerMatch[1].trim();
+			const colonIdx = spec.indexOf(':');
+			const kind = colonIdx >= 0 ? spec.slice(0, colonIdx) : spec;
+			const payload = colonIdx >= 0 ? spec.slice(colonIdx + 1) : '';
+
+			if (kind === 'chapter') {
+				const num = Number(payload);
+				if (Number.isFinite(num) && num > 0) {
+					return { kind: 'chapter', startChapter: num };
+				}
+			} else if (kind === 'chapter-range') {
+				const rangeMatch = payload.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+				if (rangeMatch) {
+					const start = Number(rangeMatch[1]);
+					const end = Number(rangeMatch[2]);
+					if (Number.isFinite(start) && Number.isFinite(end) && start > 0 && end > 0) {
+						return {
+							kind: 'chapter-range',
+							startChapter: Math.min(start, end),
+							endChapter: Math.max(start, end)
+						};
+					}
+				}
+			} else if (kind === 'timeline-node') {
+				const startNodeId = payload.trim() || undefined;
+				if (cleanText || startNodeId) {
+					return {
+						kind: 'timeline-node',
+						startNode: cleanText || undefined,
+						startNodeId
+					};
+				}
+			} else if (kind === 'timeline-range') {
+				const [startIdRaw = '', endIdRaw = ''] = payload.split('..');
+				const rangeParts = cleanText.split(/\s*[~～—–]\s*/);
+				const startNode = rangeParts[0]?.trim() || undefined;
+				const endNode = rangeParts.slice(1).join(' ~ ').trim() || undefined;
+				const startNodeId = startIdRaw.trim() || undefined;
+				const endNodeId = endIdRaw.trim() || undefined;
+				if (startNode || endNode || startNodeId || endNodeId) {
+					return {
+						kind: 'timeline-range',
+						startNode,
+						startNodeId,
+						endNode,
+						endNodeId
+					};
+				}
+			}
+		}
+
+		// 手动编辑无注释时的智能回退解析
+		const chRangeMatch = cleanText.match(/^(?:第\s*|Ch\.?\s*)?(\d+(?:\.\d+)?)\s*(?:[~～\-–—]|到|至)\s*(?:第\s*|Ch\.?\s*)?(\d+(?:\.\d+)?)\s*(?:章|話|话)?$/i);
+		if (chRangeMatch) {
+			const start = Number(chRangeMatch[1]);
+			const end = Number(chRangeMatch[2]);
+			if (Number.isFinite(start) && Number.isFinite(end) && start > 0 && end > 0) {
+				return {
+					kind: 'chapter-range',
+					startChapter: Math.min(start, end),
+					endChapter: Math.max(start, end)
+				};
+			}
+		}
+
+		const chSingleMatch = cleanText.match(/^(?:第\s*|Ch\.?\s*)?(\d+(?:\.\d+)?)\s*(?:章|話|话)?$/i);
+		if (chSingleMatch) {
+			const num = Number(chSingleMatch[1]);
+			if (Number.isFinite(num) && num > 0) {
+				return { kind: 'chapter', startChapter: num };
+			}
+		}
+
+		const tlRangeParts = cleanText.split(/\s*[~～]\s*/);
+		if (tlRangeParts.length === 2 && tlRangeParts[0].trim() && tlRangeParts[1].trim()) {
+			return {
+				kind: 'timeline-range',
+				startNode: tlRangeParts[0].trim(),
+				endNode: tlRangeParts[1].trim()
+			};
+		}
+
+		if (cleanText) {
+			return {
+				kind: 'timeline-node',
+				startNode: cleanText
+			};
+		}
+
+		return undefined;
+	}
+
 	private static formatEntryWithQuotes(
 		entry: Pick<
 			ForeshadowingEntry,
-			'description' | 'important' | 'tags' | 'status' | 'recoveryLogs' | 'recoveryFiles' | 'recoveredAts' | 'recoveryFile' | 'recoveredAt'
+			'description' | 'important' | 'tags' | 'status' | 'createdAt' | 'expectedRecovery' | 'recoveryLogs' | 'recoveryFiles' | 'recoveredAts' | 'recoveryFile' | 'recoveredAt'
 		>,
 		quoteBlocks: Array<{ sourceFile: string; timeSuffix: string; text: string }>
 	): string {
@@ -25,10 +188,15 @@ export class ForeshadowingParser {
 		if (entry.important) {
 			lines.push('<!-- wn-important -->');
 		}
+
+		const validQuoteBlocks = quoteBlocks.filter(b => b.sourceFile.trim() || b.text.trim());
+		if (validQuoteBlocks.length === 0 && entry.createdAt) {
+			lines.push(`<!-- wn-created: ${entry.createdAt} -->`);
+		}
 		lines.push('');
 
-		// 引用块（处理多行内容）
-		for (const block of quoteBlocks) {
+		// 引用块（处理多行内容；规划伏笔无正文引用时不输出空引用块）
+		for (const block of validQuoteBlocks) {
 			lines.push(`> [[${block.sourceFile}]]${block.timeSuffix}`);
 			for (const line of block.text.split('\n')) {
 				lines.push(`> ${line}`);
@@ -44,6 +212,13 @@ export class ForeshadowingParser {
 
 		// 状态
 		lines.push(`**${getForeshadowingLabel('status')}**：${getForeshadowingStatusText(entry.status)}`);
+
+		// 预计回收（可选）
+		const expectedLine = this.formatExpectedRecoveryLine(entry.expectedRecovery);
+		if (expectedLine) {
+			lines.push('');
+			lines.push(expectedLine);
+		}
 
 		// 回收信息（已回收或阶段回收中时显示）
 		if (entry.status === ForeshadowingStatus.Recovered || entry.status === ForeshadowingStatus.PartiallyRecovered) {
@@ -91,13 +266,14 @@ export class ForeshadowingParser {
 	 * 将伏笔条目格式化为 Markdown 字符串
 	 */
 	static formatEntry(entry: ForeshadowingEntry): string {
-		return this.formatEntryWithQuotes(entry, [
-			{
+		const quoteBlocks = (entry.sourceFile.trim() || entry.content.trim())
+			? [{
 				sourceFile: entry.sourceFile,
-				timeSuffix: ` - ${entry.createdAt}`,
+				timeSuffix: entry.createdAt ? ` - ${entry.createdAt}` : '',
 				text: entry.content
-			}
-		]);
+			}]
+			: [];
+		return this.formatEntryWithQuotes(entry, quoteBlocks);
 	}
 
 	/**
@@ -225,9 +401,10 @@ export class ForeshadowingParser {
 			segments.push({ start: lastIndex, end: content.length });
 		}
 
-		const descRegex = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${escapeRegex(t('foreshadowing.description'))})\\*\\*：(.+)`);
-		const tagsRegex = new RegExp(`\\*\\*(?:标签|標籤|タグ|Tags|${escapeRegex(t('foreshadowing.tags'))})\\*\\*：(.+)`);
-		const statusRegex = new RegExp(`\\*\\*(?:状态|狀態|ステータス|Status|${escapeRegex(t('foreshadowing.status'))})\\*\\*：(.+)`);
+		const descRegex = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${escapeRegex(t('foreshadowing.description'))})\\*\\*[：:](.+)`);
+		const tagsRegex = new RegExp(`\\*\\*(?:标签|標籤|タグ|Tags|${escapeRegex(t('foreshadowing.tags'))})\\*\\*[：:](.+)`);
+		const statusRegex = new RegExp(`\\*\\*(?:状态|狀態|ステータス|Status|${escapeRegex(t('foreshadowing.status'))})\\*\\*[：:](.+)`);
+		const expectedRecoveryRegex = /\*\*(?:预计回收|預計回收|回収予定|Planned Recovery)\*\*[：:](.+)/;
 		const recoveredLabel = escapeRegex(t('foreshadowing.recovered-at'));
 		const recoveryListRegex = new RegExp(`\\*\\*(?:回收于|回收於|回收记录|回收記錄|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*：\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\*\\*|\\r?\\n---|\\r?\\n## |$)`);
 		const singleRecoveryRegex = new RegExp(`\\*\\*(?:回收于|回收於|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*：\\[\\[(.+?)\\]\\](?:\\s*-\\s*(.+))?`);
@@ -341,10 +518,25 @@ export class ForeshadowingParser {
 			let status = ForeshadowingStatus.Pending;
 			if (rawStatusText) {
 				const mapped = FORESHADOWING_STATUS_MAP[rawStatusText];
-				if (mapped === 'recovered') status = ForeshadowingStatus.Recovered;
+				if (mapped === 'planned') status = ForeshadowingStatus.Planned;
+				else if (mapped === 'recovered') status = ForeshadowingStatus.Recovered;
 				else if (mapped === 'partially_recovered') status = ForeshadowingStatus.PartiallyRecovered;
 				else if (mapped === 'deprecated') status = ForeshadowingStatus.Deprecated;
 			}
+
+			// 解析规划创建时间（无正文引用时从注释读取）
+			if (!createdAt) {
+				const createdCommentMatch = trimmed.match(/<!--\s*wn-created:\s*([^-][^>]*?)\s*-->/);
+				if (createdCommentMatch) {
+					createdAt = createdCommentMatch[1].trim();
+				}
+			}
+
+			// 解析预计回收位置
+			const expectedMatch = trimmed.match(expectedRecoveryRegex);
+			const expectedRecovery = expectedMatch
+				? ForeshadowingParser.parseExpectedRecoveryValue(expectedMatch[1])
+				: undefined;
 
 			// 解析回收信息（支持阶段日志、多章节、单章节及关联原文 quote）
 			const recoveryListMatch = trimmed.match(recoveryListRegex);
@@ -449,7 +641,22 @@ export class ForeshadowingParser {
 
 			if (description) {
 				spans.push({
-					entry: { sourceFile, createdAt, contents, description, tags, status, recoveryLogs, recoveryFiles, recoveredAts, recoveryFile, recoveredAt, rawBlock: trimmed, important },
+					entry: {
+						sourceFile,
+						createdAt,
+						contents,
+						description,
+						tags,
+						status,
+						recoveryLogs,
+						recoveryFiles,
+						recoveredAts,
+						recoveryFile,
+						recoveredAt,
+						rawBlock: trimmed,
+						important,
+						expectedRecovery
+					},
 					startPos: blockStart,
 					endPos: blockEnd
 				});

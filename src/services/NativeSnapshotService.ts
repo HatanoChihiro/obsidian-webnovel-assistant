@@ -1,5 +1,12 @@
 import type { App } from 'obsidian';
-import type { ChapterSnapshotRef, WritingJourneyEvent } from '../types/writingJourney';
+import type { ChapterSnapshotRef, FastNoteSyncSnapshotRef, WritingJourneyEvent } from '../types/writingJourney';
+import type { FastNoteSyncSnapshotSettings, SnapshotProviderType, SnapshotSettings } from '../types/settings';
+import {
+	FastNoteSyncSnapshotClient,
+	resolveFastNoteSyncConfig,
+	type FastNoteSyncConnectionResult,
+	type FastNoteSyncResolvedConfig
+} from './FastNoteSyncSnapshotClient';
 import { Logger } from '../utils/Logger';
 
 export type NativeSnapshotRef = ChapterSnapshotRef;
@@ -99,10 +106,21 @@ export function getChapterSnapshotScopes(events: readonly WritingJourneyEvent[],
 }
 
 export type NativeSnapshotAvailability =
-	| { status: 'available'; dbName: string; deviceId: string }
-	| { status: 'disabled' }
-	| { status: 'not-ready'; reason?: string }
-	| { status: 'unsupported'; reason: string };
+	| { status: 'available'; dbName: string; deviceId: string; provider?: SnapshotProviderType }
+	| { status: 'disabled'; provider?: SnapshotProviderType }
+	| { status: 'not-ready'; reason?: string; provider?: SnapshotProviderType }
+	| { status: 'not-configured'; reason?: string; provider?: SnapshotProviderType }
+	| { status: 'unsupported'; reason: string; provider?: SnapshotProviderType };
+
+export function matchesSnapshotRefScope(
+	ref: ChapterSnapshotRef,
+	scope: { readonly deviceId: string; readonly dbName: string }
+): boolean {
+	if (ref.provider === 'file-recovery') {
+		return ref.deviceId === scope.deviceId && ref.dbName === scope.dbName;
+	}
+	return scope.deviceId === 'fast-note-sync' && scope.dbName.endsWith(`:${ref.vault}`);
+}
 
 const DEVICE_ID_STORAGE_KEY = 'webnovel-assistant:device-id';
 
@@ -153,17 +171,58 @@ type NativeCursorResult =
 
 export class NativeSnapshotService {
 	private app: App;
+	private getSnapshotSettings?: () => SnapshotSettings | undefined;
+	private cloudClient: FastNoteSyncSnapshotClient;
 	private deviceIdCache: string | null = null;
 	private isDestroyed = false;
 	private pendingWrites = new Set<Promise<unknown>>();
 
-	constructor(app: App) {
+	constructor(
+		app: App,
+		getSnapshotSettings?: () => SnapshotSettings | undefined,
+		cloudClient?: FastNoteSyncSnapshotClient
+	) {
 		this.app = app;
+		this.getSnapshotSettings = getSnapshotSettings;
+		this.cloudClient = cloudClient ?? new FastNoteSyncSnapshotClient();
+	}
+
+	public getActiveProvider(): SnapshotProviderType {
+		const settings = this.getSnapshotSettings?.();
+		return settings?.provider === 'fast-note-sync' ? 'fast-note-sync' : 'file-recovery';
+	}
+
+	private getDefaultVaultName(): string {
+		const vault = (this.app as unknown as { vault?: { getName?: () => string } }).vault;
+		if (vault && typeof vault.getName === 'function') {
+			return vault.getName() ?? '';
+		}
+		return '';
+	}
+
+	public getResolvedCloudConfig(override?: FastNoteSyncSnapshotSettings): FastNoteSyncResolvedConfig | null {
+		const raw = override ?? this.getSnapshotSettings?.()?.fastNoteSync;
+		return resolveFastNoteSyncConfig(raw, this.getDefaultVaultName());
+	}
+
+	public clearCloudCache(): void {
+		this.cloudClient.clearCache();
+	}
+
+	public async testCloudConnection(override?: FastNoteSyncSnapshotSettings): Promise<FastNoteSyncConnectionResult> {
+		const config = this.getResolvedCloudConfig(override);
+		if (!config) {
+			return { ok: false, error: 'Missing server URL, vault name, or API token' };
+		}
+		const activePath = (this.app as unknown as { workspace?: { getActiveFile?: () => { path?: string } | null } })
+			.workspace?.getActiveFile?.()?.path;
+		return this.cloudClient.testConnection(config, activePath || '__connection_test__.md');
 	}
 
 	public async destroy(): Promise<void> {
 		this.isDestroyed = true;
 		this.deviceIdCache = null;
+		this.cloudClient.clearCache();
 		if (this.pendingWrites.size > 0) {
 			await Promise.allSettled(Array.from(this.pendingWrites));
 			this.pendingWrites.clear();
@@ -244,9 +303,33 @@ export class NativeSnapshotService {
 	}
 
 	/**
-	 * 检查原生「文件恢复」快照能力状态
+	 * 检查当前激活快照源的能力状态
 	 */
 	public checkStatus(): NativeSnapshotAvailability {
+		if (this.getActiveProvider() === 'fast-note-sync') {
+			const config = this.getResolvedCloudConfig();
+			if (!config) {
+				return {
+					status: 'not-configured',
+					provider: 'fast-note-sync',
+					reason: 'Fast Note Sync server URL, vault name, or API token is not configured'
+				};
+			}
+			return {
+				status: 'available',
+				provider: 'fast-note-sync',
+				dbName: `fast-note-sync:${config.serverUrl}:${config.vaultName}`,
+				deviceId: 'fast-note-sync'
+			};
+		}
+
+		return this.checkLocalFileRecoveryStatus();
+	}
+
+	/**
+	 * 检查本地原生「文件恢复」快照能力状态
+	 */
+	public checkLocalFileRecoveryStatus(): NativeSnapshotAvailability {
 		const appAny = this.app as unknown as {
 			internalPlugins?: {
 				getEnabledPluginById?(id: string): unknown;
@@ -254,41 +337,214 @@ export class NativeSnapshotService {
 		};
 
 		if (!appAny.internalPlugins || typeof appAny.internalPlugins.getEnabledPluginById !== 'function') {
-			return { status: 'unsupported', reason: 'Internal plugins API not available' };
+			return { status: 'unsupported', provider: 'file-recovery', reason: 'Internal plugins API not available' };
 		}
 
 		const plugin = this.getFileRecoveryPlugin();
 		if (!plugin) {
-			return { status: 'disabled' };
+			return { status: 'disabled', provider: 'file-recovery' };
 		}
 
 		if (!plugin.db || typeof plugin.db.add !== 'function' || typeof plugin.db.get !== 'function') {
-			return { status: 'not-ready', reason: 'File recovery database is not initialized' };
+			return { status: 'not-ready', provider: 'file-recovery', reason: 'File recovery database is not initialized' };
 		}
 
 		if (typeof plugin.forceAdd !== 'function') {
-			return { status: 'unsupported', reason: 'File recovery forceAdd method is not available' };
+			return { status: 'unsupported', provider: 'file-recovery', reason: 'File recovery forceAdd method is not available' };
 		}
 
 		const deviceId = this.getOrCreateDeviceId();
 		if (!deviceId) {
-			return { status: 'unsupported', reason: 'Device local storage is unavailable or failing' };
+			return { status: 'unsupported', provider: 'file-recovery', reason: 'Device local storage is unavailable or failing' };
 		}
 		const dbName = plugin.db.name || `${(this.app as unknown as { appId?: string }).appId ?? 'vault'}-backup`;
 
-		return { status: 'available', dbName, deviceId };
+		return { status: 'available', provider: 'file-recovery', dbName, deviceId };
 	}
 
 	/**
-	 * 执行单次原生快照保存，并精确捕获其 Primary Key
-	 * 使用 PER-CALL Proxy receiver 拦截 db.add 调用，确保多处并发写入时精准对应
+	 * 归一化换行符后比对云端正文摘要（消除 Windows CRLF 与云端 LF 差异导致的误判）
+	 */
+	private async matchesCloudContentDigest(content: string, expectedDigest: string): Promise<boolean> {
+		const directDigest = await computeContentDigest(content);
+		if (directDigest === expectedDigest) return true;
+		const normalized = content.replace(/\r\n/g, '\n');
+		if (normalized !== content) {
+			const normalizedDigest = await computeContentDigest(normalized);
+			if (normalizedDigest === expectedDigest) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * 在云端历史中查找精确匹配内容摘要的 historyId（用于打点即时绑定与后台回填）
+	 */
+	public async findExactCloudHistoryId(path: string, digest: string, targetTs: number): Promise<number | null> {
+		if (this.isDestroyed) return null;
+		const config = this.getResolvedCloudConfig();
+		if (!config) return null;
+
+		try {
+			const list = await this.cloudClient.listHistories(config, path, 30);
+			if (list.length === 0) return null;
+
+			// 优先检查与打点时间最接近的若干条云端历史
+			const candidates = [...list]
+				.sort((a, b) => Math.abs(a.ts - targetTs) - Math.abs(b.ts - targetTs))
+				.slice(0, 10);
+
+			for (const candidate of candidates) {
+				if (this.isDestroyed) return null;
+				try {
+					const content = await this.cloudClient.getHistoryContent(config, candidate.key);
+					if (await this.matchesCloudContentDigest(content, digest)) {
+						return candidate.key;
+					}
+				} catch {
+					// 忽略单条拉取失败，继续检查下一个候选
+				}
+			}
+		} catch (err) {
+			Logger.warn(`[NativeSnapshotService] Failed to probe cloud history for ${path}:`, err);
+		}
+		return null;
+	}
+
+	/**
+	 * 按路径、时间戳与可选摘要在云端历史中查找匹配版本（优先摘要精确匹配，未命中则回退时间最接近版本）
+	 * 可同时用于云端打点与旧本地 file-recovery 打点切换到云端后的兼容关联
+	 */
+	public async resolveCloudSnapshotByTimeAndDigest(
+		path: string,
+		targetTs: number,
+		expectedDigest?: string,
+		preloadedList?: readonly NativeSnapshotMeta[]
+	): Promise<{ meta: NativeSnapshotMeta; text: string; exactMatch: boolean } | null> {
+		if (this.isDestroyed) return null;
+		const config = this.getResolvedCloudConfig();
+		if (!config) return null;
+
+		const list = preloadedList && preloadedList.length > 0
+			? [...preloadedList]
+			: await this.cloudClient.listHistories(config, path, 200);
+
+		if (list.length === 0) {
+			return null;
+		}
+
+		const sortedByProximity = [...list].sort((a, b) => Math.abs(a.ts - targetTs) - Math.abs(b.ts - targetTs));
+		const probeCandidates = sortedByProximity.slice(0, 10);
+		let closestFallback: { meta: NativeSnapshotMeta; text: string } | null = null;
+
+		for (const candidate of probeCandidates) {
+			if (this.isDestroyed) return null;
+			try {
+				const text = await this.cloudClient.getHistoryContent(config, candidate.key);
+				if (!closestFallback) {
+					closestFallback = { meta: candidate, text };
+				}
+				if (expectedDigest && await this.matchesCloudContentDigest(text, expectedDigest)) {
+					return { meta: candidate, text, exactMatch: true };
+				}
+			} catch {
+				// 继续尝试下一候选
+			}
+		}
+
+		if (closestFallback) {
+			return { ...closestFallback, exactMatch: false };
+		}
+		return null;
+	}
+
+	/**
+	 * 解析云端快照引用：优先精确匹配 historyId / digest，未精确命中时按时间最接近回退
+	 */
+	public async resolveCloudSnapshotRef(
+		ref: FastNoteSyncSnapshotRef,
+		preloadedList?: readonly NativeSnapshotMeta[]
+	): Promise<{ meta: NativeSnapshotMeta; text: string; exactMatch: boolean } | null> {
+		if (this.isDestroyed) return null;
+		const config = this.getResolvedCloudConfig();
+		if (!config || config.vaultName !== ref.vault) {
+			return null;
+		}
+
+		if (ref.historyId !== undefined) {
+			try {
+				const text = await this.cloudClient.getHistoryContent(config, ref.historyId);
+				const meta = preloadedList?.find(item => item.key === ref.historyId) ?? {
+					key: ref.historyId,
+					path: ref.path,
+					ts: ref.ts,
+					size: text.length
+				};
+				if (await this.matchesCloudContentDigest(text, ref.digest)) {
+					return { meta, text, exactMatch: true };
+				}
+			} catch {
+				// historyId 失效或不可读时继续通过列表匹配
+			}
+		}
+
+		const list = preloadedList && preloadedList.length > 0
+			? [...preloadedList]
+			: await this.cloudClient.listHistories(config, ref.path, 200);
+
+		return this.resolveCloudSnapshotByTimeAndDigest(ref.path, ref.ts, ref.digest, list);
+	}
+
+	/**
+	 * 恢复前尝试保存本地保险快照（本地源模式下严格执行，云端源模式下若本地文件恢复可用则顺手备份）
+	 */
+	public async saveLocalBackupIfAvailable(path: string, frozenContent: string): Promise<boolean> {
+		const localStatus = this.checkLocalFileRecoveryStatus();
+		if (localStatus.status !== 'available') {
+			return false;
+		}
+		await this.saveLocalFileRecoverySnapshot(path, frozenContent);
+		return true;
+	}
+
+	/**
+	 * 执行单次快照保存：本地源写入文件恢复并捕获主键；云端源计算摘要并尝试即时关联云端历史 ID
 	 */
 	public async saveSnapshot(path: string, frozenContent: string): Promise<NativeSnapshotRef> {
 		if (this.isDestroyed) {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
 
-		const status = this.checkStatus();
+		if (this.getActiveProvider() === 'fast-note-sync') {
+			const config = this.getResolvedCloudConfig();
+			if (!config) {
+				throw new Error('Fast Note Sync snapshot provider is not configured');
+			}
+			const normalizedContent = frozenContent.replace(/\r\n/g, '\n');
+			const digest = await computeContentDigest(normalizedContent);
+			if (!/^[0-9a-f]{64}$/i.test(digest)) {
+				throw new Error(`Verification failed: Digest schema invalid (${digest})`);
+			}
+			const ts = Date.now();
+			const matchedHistoryId = await this.findExactCloudHistoryId(path, digest, ts);
+			return {
+				provider: 'fast-note-sync',
+				vault: config.vaultName,
+				path,
+				ts,
+				digest,
+				...(matchedHistoryId !== null ? { historyId: matchedHistoryId } : {})
+			};
+		}
+
+		return this.saveLocalFileRecoverySnapshot(path, frozenContent);
+	}
+
+	private async saveLocalFileRecoverySnapshot(path: string, frozenContent: string): Promise<NativeSnapshotRef> {
+		if (this.isDestroyed) {
+			throw new Error('NativeSnapshotService is destroyed or shutting down');
+		}
+
+		const status = this.checkLocalFileRecoveryStatus();
 		if (status.status !== 'available') {
 			throw new Error(`Native file recovery snapshot is unavailable: ${status.status}`);
 		}
@@ -422,15 +678,36 @@ export class NativeSnapshotService {
 	}
 
 	/**
-	 * 读取指定快照引用对应的完整正文内容，并执行严谨的设备标识、库名、路径、主键及摘要校验
+	 * 读取指定快照引用对应的完整正文内容，并执行严谨的归属、路径、主键及摘要校验
 	 */
 	public async readSnapshot(ref: NativeSnapshotRef): Promise<string> {
 		if (this.isDestroyed) {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
 
+		if (ref.provider === 'fast-note-sync') {
+			if (typeof ref.ts !== 'number' || !Number.isFinite(ref.ts) || ref.ts <= 0) {
+				throw new Error(`Invalid cloud snapshot reference timestamp: ${ref.ts}`);
+			}
+			if (!/^[0-9a-f]{64}$/i.test(ref.digest)) {
+				throw new Error(`Invalid cloud snapshot reference digest format: ${ref.digest}`);
+			}
+			const config = this.getResolvedCloudConfig();
+			if (!config) {
+				throw new Error('Fast Note Sync snapshot provider is not configured');
+			}
+			if (config.vaultName !== ref.vault) {
+				throw new Error(`Foreign cloud vault snapshot mismatch (ref vault: ${ref.vault}, current: ${config.vaultName})`);
+			}
+			const resolved = await this.resolveCloudSnapshotRef(ref);
+			if (!resolved) {
+				throw new Error(`Cloud snapshot record not found for ${ref.path}`);
+			}
+			return resolved.text;
+		}
+
 		if (ref.provider !== 'file-recovery') {
-			throw new Error(`Unsupported snapshot provider: ${String(ref.provider)}`);
+			throw new Error(`Unsupported snapshot provider: ${String((ref as { provider?: unknown }).provider)}`);
 		}
 		if (!Number.isSafeInteger(ref.key) || ref.key <= 0) {
 			throw new Error(`Invalid snapshot reference key: ${ref.key}`);
@@ -490,12 +767,21 @@ export class NativeSnapshotService {
 	}
 
 	/**
-	 * 直接通过主键和预期路径读取快照正文（用于面板下拉框任意历史版本选择）
+	 * 直接通过主键/历史 ID 和预期路径读取快照正文（用于面板下拉框任意历史版本选择）
 	 */
 	public async readSnapshotByKey(key: number, expectedPath: string, expectedTs?: number): Promise<string> {
 		if (this.isDestroyed) {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
+
+		if (this.getActiveProvider() === 'fast-note-sync') {
+			const config = this.getResolvedCloudConfig();
+			if (!config) {
+				throw new Error('Fast Note Sync snapshot provider is not configured');
+			}
+			return this.cloudClient.getHistoryContent(config, key);
+		}
+
 		const db = this.getNativeDb();
 		if (!db || typeof db.get !== 'function') {
 			throw new Error('Native file recovery database is not available');
@@ -527,12 +813,21 @@ export class NativeSnapshotService {
 	}
 
 	/**
-	 * 按章节路径索引列出该章节在原生数据库中的留存快照元数据（有界列表，默认最新 200 条）
+	 * 按章节路径列出留存快照元数据（有界列表，默认最新 200 条）
 	 */
 	public async listSnapshotsForPath(path: string, limit = 200): Promise<NativeSnapshotMeta[]> {
 		if (this.isDestroyed) {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
+
+		if (this.getActiveProvider() === 'fast-note-sync') {
+			const config = this.getResolvedCloudConfig();
+			if (!config) {
+				return [];
+			}
+			return this.cloudClient.listHistories(config, path, limit);
+		}
+
 		const db = this.getNativeDb();
 		if (!db) {
 			return [];

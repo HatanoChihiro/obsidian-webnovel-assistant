@@ -1572,7 +1572,7 @@ describe('WritingJourneyService changeChapterStatus Regressions', () => {
 		expect(result.changed).toBe(true);
 		expect(editorSaveMock).toHaveBeenCalled();
 		expect(saveSnapshotMock).toHaveBeenCalledWith('NovelA/Chapter1.md', '---\nstatus: draft\n---\nFrozen chapter content');
-		expect(result.snapshotRef?.key).toBe(99);
+		expect(result.snapshotRef?.provider === 'file-recovery' ? result.snapshotRef.key : undefined).toBe(99);
 	});
 
 	it('should NOT roll back status change when native snapshot fails and still record event', async () => {
@@ -1759,7 +1759,7 @@ describe('WritingJourneyService changeChapterStatus Regressions', () => {
 		const service = new WritingJourneyService(app as unknown as import('obsidian').App, plugin as unknown as import('../src/types/plugin').WebNovelAssistantPlugin);
 		vi.spyOn(service, 'appendEvent').mockResolvedValue();
 		const result = await service.changeChapterStatus({ file: file as unknown as TFile, toStatus: 'draft', bookPath: 'NovelA' });
-		expect(result.snapshotRef?.key).toBe(1);
+		expect(result.snapshotRef?.provider === 'file-recovery' ? result.snapshotRef.key : undefined).toBe(1);
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 

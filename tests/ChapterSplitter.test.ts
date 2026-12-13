@@ -7,8 +7,10 @@ import {
 	analyzeSplitContent,
 	combineTemplateAndSuffix,
 	validateChapterBasename,
+	buildCascadeRenamePlan,
 	splitChapterAtCursor
 } from '../src/services/ChapterSplitter';
+import { ChapterSorter } from '../src/services/ChapterSorter';
 import { TemplateChoiceModal } from '../src/ui/TemplateChoiceModal';
 import { ChapterSplitCollisionModal } from '../src/ui/ChapterSplitCollisionModal';
 import type { ChapterTemplateSettings } from '../src/utils/template';
@@ -1175,6 +1177,150 @@ describe('ChapterSplitter - Core Logic & Regressions', () => {
 
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			expect(resolvedValue).toBeNull();
+		});
+	});
+
+	describe('Cascade insert & consecutive renumbering', () => {
+		it('ChapterSorter.replaceChapterNumber preserves title, padding, and Chinese numeral style', () => {
+			ChapterSorter.setCustomRules([]);
+			expect(ChapterSorter.replaceChapterNumber('第4章 胜负', 5)).toBe('第5章 胜负');
+			expect(ChapterSorter.replaceChapterNumber('第009章 结局', 10)).toBe('第010章 结局');
+			expect(ChapterSorter.replaceChapterNumber('第九章 序幕', 10)).toBe('第十章 序幕');
+			expect(ChapterSorter.replaceChapterNumber('第玖章 序幕', 10)).toBe('第壹拾章 序幕');
+			expect(ChapterSorter.replaceChapterNumber('第4.1章 番外', 5)).toBeNull();
+		});
+
+		it('buildCascadeRenamePlan cascades consecutive chapters and stops at the first gap', () => {
+			ChapterSorter.setCustomRules([]);
+			const folder = createMockFolder('FictionalBook');
+			const ch3 = createMockFile('FictionalBook/第3章 激战.md');
+			const ch4 = createMockFile('FictionalBook/第4章 胜负.md');
+			const ch5 = createMockFile('FictionalBook/第5章 归来.md');
+			const ch7 = createMockFile('FictionalBook/第7章 远行.md');
+			ch3.parent = folder;
+			ch4.parent = folder;
+			ch5.parent = folder;
+			ch7.parent = folder;
+			folder.children = [ch3, ch4, ch5, ch7];
+
+			const filesByPath = new Map<string, TFile>([
+				[ch3.path, ch3],
+				[ch4.path, ch4],
+				[ch5.path, ch5],
+				[ch7.path, ch7]
+			]);
+			const app = {
+				vault: {
+					getAbstractFileByPath: vi.fn((p: string) => filesByPath.get(p) ?? null)
+				}
+			} as unknown as App;
+
+			const plan = buildCascadeRenamePlan(ch3, '第4章', folder, app);
+			expect(plan).not.toBeNull();
+			expect(plan!.canCascade).toBe(true);
+			expect(plan!.operations.map((op) => `${op.oldBasename} -> ${op.newBasename}`)).toEqual([
+				'第4章 胜负 -> 第5章 胜负',
+				'第5章 归来 -> 第6章 归来'
+			]);
+		});
+
+		it('splitChapterAtCursor inserts next chapter and shifts consecutive chapters in two phases', async () => {
+			ChapterSorter.setCustomRules([]);
+			const folder = createMockFolder('FictionalBook');
+			const ch3 = createMockFile('FictionalBook/第3章 激战.md');
+			const ch4 = createMockFile('FictionalBook/第4章 胜负.md');
+			const ch5 = createMockFile('FictionalBook/第5章 归来.md');
+			ch3.parent = folder;
+			ch4.parent = folder;
+			ch5.parent = folder;
+			folder.children = [ch3, ch4, ch5];
+
+			const filesByPath = new Map<string, TFile>([
+				[ch3.path, ch3],
+				[ch4.path, ch4],
+				[ch5.path, ch5]
+			]);
+
+			const renameCalls: Array<{ from: string; to: string }> = [];
+			const app = {
+				vault: {
+					getAbstractFileByPath: vi.fn((p: string) => filesByPath.get(p) ?? null),
+					create: vi.fn(async (p: string) => {
+						const created = createMockFile(p);
+						created.parent = folder;
+						filesByPath.set(p, created);
+						folder.children.push(created);
+						return created;
+					})
+				},
+				fileManager: {
+					renameFile: vi.fn(async (file: TFile, newPath: string) => {
+						const oldPath = file.path;
+						renameCalls.push({ from: oldPath, to: newPath });
+						filesByPath.delete(oldPath);
+						file.path = newPath;
+						const parts = newPath.split('/');
+						file.name = parts[parts.length - 1];
+						file.basename = file.name.replace(/\.md$/i, '');
+						filesByPath.set(newPath, file);
+					})
+				}
+			} as unknown as App;
+
+			let content = '上半段正文\n下半段正文';
+			const editor: MockEditor = {
+				getValue: vi.fn(() => content),
+				setValue: vi.fn((val: string) => { content = val; }),
+				somethingSelected: vi.fn(() => false),
+				listSelections: vi.fn(() => [{ anchor: { line: 1, ch: 0 }, head: { line: 1, ch: 0 } }]),
+				getCursor: vi.fn(() => ({ line: 1, ch: 0 })),
+				lastLine: vi.fn(() => 1),
+				getLine: vi.fn((l: number) => content.split('\n')[l] ?? ''),
+				replaceRange: vi.fn((replacement: string, from?: { line: number; ch: number }) => {
+					if (from && from.line === 1 && from.ch === 0) {
+						content = '上半段正文\n' + replacement;
+					}
+				})
+			};
+
+			const targetEditor: MockTargetEditor = {
+				focus: vi.fn(),
+				setCursor: vi.fn()
+			};
+			const leaf: MockLeaf = {
+				openFile: vi.fn(async (file: TFile) => {
+					leaf.view.file = file;
+				}),
+				view: { editor: targetEditor, file: null }
+			};
+			const view: MockView = {
+				file: ch3,
+				editor,
+				leaf,
+				save: vi.fn().mockResolvedValue(undefined)
+			};
+
+			const onRequestName = vi.fn().mockResolvedValue({ action: 'cascade' as const });
+
+			const ok = await splitChapterAtCursor({
+				app,
+				view: view as unknown as MarkdownView,
+				editor: editor as unknown as Editor,
+				settings: defaultSplitSettings,
+				onRequestName
+			});
+
+			expect(ok).toBe(true);
+			expect(onRequestName).toHaveBeenCalledWith(
+				'第4章',
+				folder,
+				'collision',
+				expect.objectContaining({ canCascade: true })
+			);
+			expect(ch4.path).toBe('FictionalBook/第5章 胜负.md');
+			expect(ch5.path).toBe('FictionalBook/第6章 归来.md');
+			expect(filesByPath.has('FictionalBook/第4章.md')).toBe(true);
+			expect(renameCalls).toHaveLength(4); // 2 temp + 2 final
 		});
 	});
 });

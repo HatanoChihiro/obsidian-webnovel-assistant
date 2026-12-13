@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { TFile, setIcon } from 'obsidian';
-import type { WritingJourneyEvent } from '../../types/writingJourney';
+import { getSnapshotRefKey, type WritingJourneyEvent } from '../../types/writingJourney';
 import type { WritingJourneyService } from '../../services/WritingJourneyService';
 import type { ChapterSnapshotManager } from '../../services/ChapterSnapshotManager';
 import { buildChapterHistoryIndex, type ChapterHistoryLocation } from '../../services/NativeSnapshotService';
@@ -390,7 +390,7 @@ export class WritingJourneyBoardRenderer {
 						chapterPath: event.snapshot?.path ?? event.path,
 						chapterTitle: event.chapterTitle,
 						snapshotRef: event.snapshot,
-						snapshotKey: event.snapshot?.key,
+						snapshotKey: getSnapshotRefKey(event.snapshot),
 						journeyEvent: event,
 						ownerDocument: container.ownerDocument,
 						allJourneyEvents: rawEvents ?? []

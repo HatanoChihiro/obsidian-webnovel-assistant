@@ -505,4 +505,26 @@ Trained under the Northern Frost.
 			});
 		});
 	});
+
+	describe('emphasized colon field punctuation handling', () => {
+		it('parses bold colon fields containing punctuation while still rejecting unemphasized narrative sentences', () => {
+			const body = [
+				'### 特征',
+				'**谨慎，重情义**：遇事三思而后行。',
+				'**果断**：执行力强。',
+				'他叹了口气，低声说：今天风很大。'
+			].join('\n');
+
+			const parsed = parseLoreBodyForEditing(body);
+			expect(parsed.fields.map(f => ({ type: f.type, label: f.label }))).toEqual([
+				{ type: 'colon_field', label: '谨慎，重情义' },
+				{ type: 'colon_field', label: '果断' }
+			]);
+			expect(parsed.fields[0].defaultValue).toBe('遇事三思而后行。');
+			expect(parsed.fields[1].defaultValue).toBe('执行力强。\n他叹了口气，低声说：今天风很大。');
+
+			const updated = parsed.render({ [parsed.fields[0].id]: '行事沉稳。' });
+			expect(updated).toContain('**谨慎，重情义**：行事沉稳。');
+		});
+	});
 });

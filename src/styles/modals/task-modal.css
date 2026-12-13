@@ -46,11 +46,13 @@
 	margin-bottom: 12px;
 }
 
-.wn-task-modal-type-option {
+.wn-task-modal-type-group button.wn-task-modal-type-option {
 	flex: 1 1 auto;
 	padding: 6px 12px;
+	height: auto;
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
+	box-shadow: none;
 	color: var(--text-muted);
 	border-radius: 16px;
 	font-family: var(--font-interface);
@@ -61,19 +63,20 @@
 	transition: border-color 0.18s cubic-bezier(0.4, 0, 0.2, 1), background 0.18s cubic-bezier(0.4, 0, 0.2, 1), color 0.18s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.wn-task-modal-type-option:hover {
+.wn-task-modal-type-group button.wn-task-modal-type-option:hover {
 	border-color: var(--interactive-accent);
 	color: var(--text-normal);
 	background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary));
+	box-shadow: none;
 }
 
-.wn-task-modal-type-option:focus-visible {
+.wn-task-modal-type-group button.wn-task-modal-type-option:focus-visible {
 	outline: 2px solid var(--wn-control-focus);
 	outline-offset: 1px;
 }
 
-.wn-task-modal-type-option.is-active,
-.wn-task-modal-type-option[aria-pressed="true"] {
+.wn-task-modal-type-group button.wn-task-modal-type-option.is-active,
+.wn-task-modal-type-group button.wn-task-modal-type-option[aria-pressed="true"] {
 	border-color: var(--interactive-accent);
 	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
 	color: var(--text-normal);

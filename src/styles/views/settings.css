@@ -68,17 +68,20 @@
 	font-size: 0.9em;
 }
 
-.wn-slot-del {
+button.wn-slot-del {
 	background: none;
 	box-shadow: none;
 	border: none;
 	color: var(--text-error);
 	cursor: pointer;
 	padding: 0 5px;
+	height: auto;
 }
 
-.wn-slot-del:hover {
+button.wn-slot-del:hover {
 	color: var(--text-error-hover);
+	background: none;
+	box-shadow: none;
 }
 
 .wn-slot-empty {
@@ -263,7 +266,7 @@
 	padding: 2px;
 }
 
-.wn-settings-search-item {
+.wn-settings-search-list button.wn-settings-search-item {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -275,6 +278,7 @@
 	text-align: left;
 	white-space: normal;
 	background-color: var(--background-secondary);
+	box-shadow: none;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 6px;
 	cursor: pointer;
@@ -282,10 +286,11 @@
 	transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.wn-settings-search-item:hover,
-.wn-settings-search-item:focus-visible {
+.wn-settings-search-list button.wn-settings-search-item:hover,
+.wn-settings-search-list button.wn-settings-search-item:focus-visible {
 	background-color: var(--background-modifier-hover);
 	border-color: var(--interactive-accent);
+	box-shadow: none;
 }
 
 .wn-settings-search-item-header {

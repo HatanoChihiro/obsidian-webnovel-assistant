@@ -89,13 +89,14 @@ body .modal-content.wn-mobile-merge-modal-content {
 }
 
 
-.wn-mobile-merge-btn-bulk {
+.wn-mobile-merge-bulk-actions button.wn-mobile-merge-btn-bulk {
 	font-size: 0.75em;
 	padding: 3px 8px;
 	min-height: 36px;
 	height: auto;
 	line-height: 1.3;
 	background: var(--background-modifier-form-field);
+	box-shadow: none;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	color: var(--text-muted);
@@ -104,9 +105,10 @@ body .modal-content.wn-mobile-merge-modal-content {
 }
 
 
-.wn-mobile-merge-btn-bulk:hover {
+.wn-mobile-merge-bulk-actions button.wn-mobile-merge-btn-bulk:hover {
 	color: var(--text-normal);
 	background: var(--background-modifier-hover);
+	box-shadow: none;
 }
 
 

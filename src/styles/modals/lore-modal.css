@@ -21,7 +21,6 @@
 
 
 .wn-add-lore-modal .wn-lore-relation-label-input,
-.wn-add-lore-modal .wn-lore-relation-target-select,
 .wn-add-lore-modal .wn-lore-relation-target-input {
 	height: 30px;
 	box-sizing: border-box;
@@ -29,8 +28,12 @@
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	padding: 0 8px;
-	font-size: 0.85em;
+	font-size: var(--font-ui-small);
 	color: var(--text-normal);
+}
+
+.wn-add-lore-modal .wn-lore-relation-target-input.wn-searchable-select-input {
+	padding-right: 26px;
 }
 
 
@@ -56,7 +59,6 @@
 
 
 .wn-add-lore-modal .wn-lore-relation-label-input:focus,
-.wn-add-lore-modal .wn-lore-relation-target-select:focus,
 .wn-add-lore-modal .wn-lore-relation-target-input:focus {
 	border-color: var(--interactive-accent);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 20%, transparent);
@@ -64,16 +66,6 @@
 }
 
 
-.wn-add-lore-modal .wn-lore-relation-colon {
-	color: var(--text-muted);
-	font-weight: bold;
-	user-select: none;
-	display: flex;
-	align-items: center;
-}
-
-
-.wn-add-lore-modal .wn-lore-relation-toggle-btn,
 .wn-add-lore-modal .wn-lore-relation-remove-btn {
 	height: 30px;
 	min-height: 30px;
@@ -94,25 +86,13 @@
 }
 
 
-.wn-add-lore-modal .wn-lore-relation-toggle-btn:hover,
 .wn-add-lore-modal .wn-lore-relation-remove-btn:hover {
 	background: var(--background-modifier-hover);
-}
-
-
-.wn-add-lore-modal .wn-lore-relation-toggle-btn:hover {
-	color: var(--interactive-accent);
-	border-color: var(--interactive-accent);
-}
-
-
-.wn-add-lore-modal .wn-lore-relation-remove-btn:hover {
 	color: var(--wn-status-failed);
 	border-color: var(--wn-status-failed);
 }
 
 
-.wn-add-lore-modal .wn-lore-relation-toggle-btn svg,
 .wn-add-lore-modal .wn-lore-relation-remove-btn svg {
 	width: 14px;
 	height: 14px;
@@ -176,4 +156,630 @@
 .wn-add-lore-modal .wn-lore-template-history-item.is-unavailable .setting-item-name,
 .wn-add-lore-modal .wn-lore-template-history-item.is-unavailable .setting-item-description {
 	color: var(--text-faint);
+}
+
+/* ========== Edit Lore Modal: 3-Tab Layout & Scope / Evolution Controls ========== */
+.modal.wn-lore-edit-modal-shell {
+	display: flex;
+	flex-direction: column;
+	max-height: 85vh;
+	overflow: hidden;
+}
+
+.modal.wn-lore-edit-modal-shell > .modal-content.wn-edit-lore-modal {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.wn-edit-lore-modal > .setting-item.setting-item-heading,
+.wn-edit-lore-modal > .wn-lore-edit-tabs,
+.wn-edit-lore-modal > .wn-lore-edit-footer {
+	flex: 0 0 auto;
+}
+
+.wn-edit-lore-modal .wn-lore-edit-tabs {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin: 4px 0 12px;
+	padding-bottom: 8px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.wn-edit-lore-modal .wn-lore-edit-tab-btn {
+	flex: 1;
+	padding: 6px 10px;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-muted);
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	cursor: pointer;
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.wn-edit-lore-modal .wn-lore-edit-tab-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.wn-edit-lore-modal .wn-lore-edit-tab-btn.is-active {
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--interactive-accent) 35%, transparent);
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+
+.wn-edit-lore-modal .wn-lore-edit-panels {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding-right: 2px;
+}
+
+.wn-add-lore-modal .wn-lore-panel-sticky-header {
+	position: sticky;
+	top: 0;
+	z-index: 4;
+	background: var(--background-primary);
+	padding-bottom: 8px;
+	margin-bottom: 8px;
+	border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 60%, transparent);
+}
+
+.wn-add-lore-modal .wn-lore-panel-sticky-header .setting-item {
+	border-top: none;
+	padding-top: 4px;
+	padding-bottom: 8px;
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 8px;
+	height: 30px;
+	box-sizing: border-box;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+	background: var(--background-secondary);
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-row:focus-within {
+	border-color: var(--interactive-accent);
+	background: var(--background-primary);
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-icon {
+	display: inline-flex;
+	align-items: center;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	padding: 0;
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-input:focus {
+	box-shadow: none;
+	outline: none;
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-clear {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	min-width: 20px;
+	min-height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.wn-add-lore-modal .wn-lore-panel-search-clear:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+.wn-edit-lore-modal .wn-lore-empty-hint {
+	padding: 14px 12px;
+	border-radius: 6px;
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	text-align: center;
+}
+
+.wn-add-lore-modal .wn-lore-relation-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 6px;
+}
+
+.wn-add-lore-modal .wn-lore-relation-card .wn-lore-relation-row {
+	padding: 0;
+	border: none;
+	background: transparent;
+}
+
+.wn-add-lore-modal .wn-lore-relation-card.is-removed .wn-lore-relation-label-input,
+.wn-add-lore-modal .wn-lore-relation-card.is-removed .wn-lore-relation-target-input {
+	text-decoration: line-through;
+	color: var(--text-muted);
+}
+
+.wn-add-lore-modal .wn-lore-relation-strike-btn {
+	height: 30px;
+	min-height: 30px;
+	width: 30px;
+	min-width: 30px;
+	box-sizing: border-box;
+	padding: 0;
+	margin: 0;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 4px;
+	color: var(--text-muted);
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.wn-add-lore-modal .wn-lore-relation-strike-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.wn-add-lore-modal .wn-lore-relation-strike-btn.is-active {
+	background: color-mix(in srgb, var(--wn-status-failed) 15%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--wn-status-failed) 45%, transparent);
+	color: var(--wn-status-failed);
+}
+
+.wn-add-lore-modal .wn-lore-relation-strike-btn svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* Scope Picker */
+.wn-add-lore-modal .wn-lore-scope-picker {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	font-size: var(--font-ui-smaller);
+}
+
+.wn-add-lore-modal .wn-lore-scope-label {
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.wn-add-lore-modal button.wn-lore-scope-kind-select,
+.wn-add-lore-modal button.wn-lore-scope-value-select {
+	height: 26px;
+	min-height: 26px;
+	box-sizing: border-box;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 4px;
+	padding: 0 6px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-normal);
+	max-width: 180px;
+}
+
+.wn-add-lore-modal button.wn-lore-scope-kind-select {
+	flex: 0 0 auto;
+}
+
+.wn-add-lore-modal button.wn-lore-scope-value-select {
+	flex: 0 1 auto;
+	min-width: 80px;
+}
+
+.wn-add-lore-modal .wn-lore-scope-value-select.wn-searchable-select {
+	flex: 1 1 0;
+	min-width: 80px;
+	max-width: 200px;
+}
+
+.wn-add-lore-modal .wn-lore-scope-values {
+	flex: 1 1 160px;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	flex-wrap: nowrap;
+	gap: 4px;
+}
+
+.wn-add-lore-modal .wn-lore-scope-values.is-hidden {
+	display: none;
+}
+
+.wn-add-lore-modal .wn-lore-scope-tilde {
+	color: var(--text-muted);
+	user-select: none;
+}
+
+/* Evolution Stages Tab */
+.wn-edit-lore-modal .wn-lore-evolution-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+
+.wn-edit-lore-modal .wn-lore-evolution-stage-card {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+}
+
+.wn-edit-lore-modal .wn-lore-evolution-stage-card.is-focused {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-panel-sticky-header .setting-item-control button {
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 55%, var(--background-modifier-border));
+	box-shadow: none;
+	font-weight: 500;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-panel-sticky-header .setting-item-control button:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	border-color: var(--interactive-accent);
+	box-shadow: none;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-scope-row {
+	flex: 1;
+	min-width: 0;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn {
+	height: 30px;
+	width: 30px;
+	min-height: 30px;
+	min-width: 30px;
+	padding: 0;
+	border-radius: 4px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	box-shadow: none;
+	color: var(--text-muted);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn:hover:not(:disabled) {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn.is-danger:hover {
+	color: var(--wn-status-failed);
+	border-color: var(--wn-status-failed);
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn svg {
+	width: 14px;
+	height: 14px;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-attr-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-attr-val {
+	height: 30px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border-radius: 4px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	flex: 1;
+	min-width: 90px;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-attr-row.is-removed .wn-lore-evolution-attr-val {
+	background: var(--background-secondary);
+	color: var(--text-faint);
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) button.wn-lore-evolution-add-attr-btn {
+	align-self: flex-start;
+	padding: 3px 10px;
+	height: auto;
+	border-radius: 4px;
+	border: 1px dashed var(--background-modifier-border);
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+:is(.wn-add-lore-modal, .wn-edit-lore-modal) button.wn-lore-evolution-add-attr-btn:hover {
+	border-color: var(--interactive-accent);
+	color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 6%, transparent);
+	box-shadow: none;
+}
+
+.wn-edit-lore-modal .wn-lore-edit-footer {
+	margin-top: 8px;
+	padding-top: 10px;
+	border-top: 1px solid var(--background-modifier-border);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.wn-edit-lore-modal .wn-lore-edit-footer-left,
+.wn-edit-lore-modal .wn-lore-edit-footer-right {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.wn-edit-lore-modal .wn-lore-edit-footer-right {
+	margin-left: auto;
+}
+
+/* Grouped Relation & Attribute Evolution Cards */
+.wn-add-lore-modal .wn-lore-group-card {
+	gap: 8px;
+}
+
+.wn-add-lore-modal .wn-lore-group-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.wn-add-lore-modal .wn-lore-group-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-medium);
+	white-space: nowrap;
+}
+
+.wn-add-lore-modal .wn-lore-evolution-attr-group-select {
+	flex: 1;
+	min-width: 100px;
+}
+
+.wn-add-lore-modal .wn-lore-evolution-attr-group-key {
+	flex: 1;
+	height: 30px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border-radius: 4px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-weight: var(--font-medium);
+	font-size: var(--font-ui-small);
+}
+
+.wn-add-lore-modal .wn-lore-evolution-attr-group-key.wn-searchable-select-input {
+	padding-right: 26px;
+}
+
+.wn-add-lore-modal .wn-lore-group-steps {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.wn-add-lore-modal .wn-lore-group-step {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px 8px;
+	border-radius: 5px;
+	background: var(--background-primary);
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
+}
+
+.wn-add-lore-modal .wn-lore-group-step.is-removed .wn-lore-relation-label-input,
+.wn-add-lore-modal .wn-lore-group-step.is-removed .wn-lore-evolution-attr-val {
+	text-decoration: line-through;
+	color: var(--text-muted);
+}
+
+.wn-add-lore-modal .wn-lore-timeline-toggle-row {
+	display: flex;
+	align-items: center;
+	padding-top: 2px;
+}
+
+.wn-add-lore-modal .wn-lore-timeline-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	cursor: pointer;
+	user-select: none;
+}
+
+.wn-add-lore-modal .wn-lore-timeline-toggle input[type='checkbox'] {
+	margin: 0;
+	cursor: pointer;
+}
+
+.wn-add-lore-modal .wn-lore-exit-section {
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid var(--background-modifier-border);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.wn-add-lore-modal .wn-lore-exit-toggle {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+}
+
+.wn-add-lore-modal .wn-lore-exit-details {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+}
+
+/* Mobile Phone: keep name, category, type, and alias fields inline on one row */
+body.is-phone .wn-add-lore-modal .setting-item.wn-lore-inline-setting {
+	flex-direction: row;
+	align-items: center;
+	gap: 10px;
+}
+
+body.is-phone .wn-add-lore-modal .setting-item.wn-lore-inline-setting .setting-item-info {
+	flex: 0 0 36%;
+	width: auto;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+}
+
+body.is-phone .wn-add-lore-modal .setting-item.wn-lore-inline-setting .setting-item-description {
+	font-size: var(--font-ui-smaller);
+	line-height: 1.3;
+}
+
+body.is-phone .wn-add-lore-modal .setting-item.wn-lore-inline-setting .setting-item-control {
+	flex: 1 1 0;
+	width: auto;
+	min-width: 0;
+	margin-top: 0;
+	justify-content: flex-end;
+}
+
+body.is-phone .wn-add-lore-modal .setting-item.wn-lore-inline-setting .setting-item-control input[type="text"],
+body.is-phone .wn-add-lore-modal .setting-item.wn-lore-inline-setting .setting-item-control .wn-searchable-select {
+	width: 100%;
+	min-width: 0;
+}
+
+body.is-phone .wn-add-lore-modal .wn-lore-panel-sticky-header .setting-item {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+body.is-phone .wn-add-lore-modal .wn-lore-panel-sticky-header .setting-item-info {
+	flex: 1 1 0;
+	width: auto;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+}
+
+body.is-phone .wn-add-lore-modal .wn-lore-panel-sticky-header .setting-item-description {
+	font-size: var(--font-ui-smaller);
+	line-height: 1.3;
+}
+
+body.is-phone .wn-add-lore-modal .wn-lore-panel-sticky-header .setting-item-control {
+	flex: 0 0 max-content;
+	width: auto;
+	min-width: 0;
+	max-width: max-content;
+	margin: 0;
+	padding: 0;
+}
+
+body.is-phone .wn-add-lore-modal .wn-lore-panel-sticky-header .setting-item-control button {
+	flex: 0 0 auto;
+	width: auto;
+	min-width: 0;
+	max-width: max-content;
+	height: 28px;
+	min-height: 28px;
+	padding: 0 10px;
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+}
+
+/* Mobile & Tablet: lock modal shell header/tabs/footer and scroll only inner panels */
+body:is(.is-phone, .is-tablet) .modal.wn-lore-edit-modal-shell {
+	display: flex;
+	flex-direction: column;
+	max-height: min(86vh, calc(var(--wn-modal-vv-height, 86vh) - 24px));
+	overflow: hidden;
+}
+
+body:is(.is-phone, .is-tablet) .modal.wn-lore-edit-modal-shell > .modal-content.wn-edit-lore-modal {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
 }

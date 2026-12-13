@@ -27,6 +27,37 @@ body .webnovel-immersive-note-textarea,
 	display: none;
 }
 
+.wn-workbench-body-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding-bottom: 24px;
+}
+
+.wn-workbench-body-scroll.is-graph-mode {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding-bottom: 20px;
+}
+
+.wn-workbench-body-scroll.is-graph-mode > div {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+body.is-phone .wn-workbench-body-scroll:not(.is-graph-mode) {
+	overflow: visible;
+	padding-bottom: 0;
+}
+
+body.is-phone .wn-workbench-body-scroll.is-graph-mode {
+	padding-bottom: 0;
+}
+
 
 /* ========== Workbench Keyword Filter Bar ========== */
 .wn-workbench-filter-bar {
@@ -47,7 +78,7 @@ body .webnovel-immersive-note-textarea,
 	min-width: 4.5em;
 	white-space: nowrap;
 	color: var(--text-muted);
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	font-variant-numeric: tabular-nums;
 	text-align: left;
 }
@@ -104,7 +135,7 @@ body input.wn-workbench-filter-input {
 	background-color: transparent;
 	color: var(--text-normal);
 	font-family: inherit;
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	-webkit-appearance: none;
 	appearance: none;
 }
@@ -212,7 +243,7 @@ input[type="search"].wn-workbench-filter-input::-webkit-search-results-decoratio
 }
 
 .wn-workbench-series-subtitle {
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
 	font-weight: 500;
 	color: var(--text-muted);
 }
@@ -270,7 +301,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	background-color: var(--tag-background, var(--background-modifier-form-field));
 	color: var(--tag-color, var(--text-normal));
 	font-family: var(--font-interface);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	line-height: 1.4;
 	box-sizing: border-box;
 }
@@ -317,7 +348,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	width: 100%;
 	margin-top: 6px;
 	font-family: var(--font-interface);
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 }
 
@@ -344,7 +375,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	border-radius: 4px;
 	color: var(--text-muted);
 	font-family: var(--font-interface);
-	font-size: 0.9em;
+	font-size: var(--wn-font-body);
 	line-height: 1.3;
 	cursor: pointer;
 	max-width: 180px;
@@ -370,7 +401,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	border-radius: 4px;
 	color: var(--text-faint);
 	font-family: var(--font-interface);
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	line-height: 1.3;
 	cursor: pointer;
 	white-space: nowrap;

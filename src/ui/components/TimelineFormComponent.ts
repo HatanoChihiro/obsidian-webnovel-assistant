@@ -22,6 +22,7 @@ import { getFileVolumePath } from '../../utils/chapterDisplayOrder';
 import { t } from '../../i18n';
 import { getLocalizedDefaults } from '../../i18n/data-keys';
 import type { CharacterManager } from '../../services/CharacterManager';
+import { SearchableSelect, type SearchableSelectOption } from './SearchableSelect';
 
 export type TimelineFormSettings = ChapterSorterSettings & Pick<AccurateCountSettings, 'timeline'>;
 
@@ -43,6 +44,7 @@ export interface TimelineFormOptions {
 	onSubmit: (entry: TimelineEntry) => void | Promise<void>;
 	submitText?: string;
 	title?: string;
+	layout?: 'inline' | 'modal';
 }
 
 export interface TimelineNodeOption {
@@ -86,15 +88,25 @@ export class TimelineFormComponent {
 	constructor(private options: TimelineFormOptions) {}
 
 	render(): HTMLElement {
-		const { container, app, context, folderPath, initialEntry, typeOptions, existingNodes, endNodeOptions, onCancel, onSubmit, submitText, title } = this.options;
-		const form = container.createDiv({ cls: 'wn-timeline-edit-form wn-timeline-add-form' });
+		const { container, app, context, folderPath, initialEntry, typeOptions, existingNodes, endNodeOptions, onCancel, onSubmit, submitText, title, layout = 'inline' } = this.options;
+		const isModalLayout = layout === 'modal';
 
-		if (title) {
+		if (isModalLayout && title) {
+			new Setting(container).setName(title).setHeading();
+		}
+
+		const form = container.createDiv({
+			cls: isModalLayout
+				? 'wn-modal-scroll-body wn-timeline-modal-body wn-timeline-add-form'
+				: 'wn-timeline-edit-form wn-timeline-add-form'
+		});
+
+		if (!isModalLayout && title) {
 			new Setting(form).setName(title).setHeading();
 		}
 
 		// 已有节点（可选选择器）
-		let nodeSelect: HTMLSelectElement | null = null;
+		let nodeSelect: SearchableSelect | null = null;
 		let applySelectedNode: ((node: TimelineNodeOption | undefined, updateTime: boolean) => void) | undefined;
 		const uniqueNodes: TimelineNodeOption[] = [];
 		const endNodePickerOptions: Array<{ ref: string; label: string }> = [];
@@ -136,15 +148,22 @@ export class TimelineFormComponent {
 			});
 			if (uniqueNodes.length > 0) {
 				form.createEl('label', { text: t('modal.existing-node-optional'), cls: 'wn-timeline-form-label' });
-				nodeSelect = form.createEl('select', { cls: 'wn-timeline-form-input wn-timeline-node-select' });
-				nodeSelect.createEl('option', { value: '', text: t('modal.select-existing-node') });
-				for (const [index, node] of uniqueNodes.entries()) {
-					const loreLabel = node.lores?.length ? node.lores.join(', ') : t('trajectory.unassociated');
-					const label = `[${node.type || t('modal.no-type')}] [${loreLabel}] ${node.time}`;
-					const value = String(index + 1);
-					const option = nodeSelect.createEl('option', { value, text: label });
-					option.setAttr('data-node-type', node.type || '');
-				}
+				nodeSelect = new SearchableSelect({
+					container: form,
+					cls: 'wn-timeline-node-select',
+					inputCls: 'wn-timeline-form-input',
+					ariaLabel: t('modal.existing-node-optional'),
+					placeholder: t('modal.search-existing-node'),
+					emptyOptionLabel: t('modal.select-existing-node'),
+					options: uniqueNodes.map((node, index) => ({
+						value: String(index + 1),
+						label: node.time
+					})),
+					onChange: (value) => {
+						const selected = value ? uniqueNodes[Number(value) - 1] : undefined;
+						applySelectedNode?.(selected, true);
+					}
+				});
 			}
 		}
 
@@ -172,7 +191,7 @@ export class TimelineFormComponent {
 				timeInput.removeClass('is-disabled');
 			}
 			if (isPending && nodeSelect) {
-				nodeSelect.value = '';
+				nodeSelect.setValue('', { silent: true });
 			} else if (!isPending && focusOnEnable) {
 				timeInput.focus();
 			}
@@ -185,10 +204,10 @@ export class TimelineFormComponent {
 				const val = timeInput.value.trim();
 				const matches = uniqueNodes.filter(node => node.time === val);
 				if (matches.length === 1) {
-					nodeSelect.value = String(uniqueNodes.indexOf(matches[0]) + 1);
+					nodeSelect.setValue(String(uniqueNodes.indexOf(matches[0]) + 1), { silent: true });
 					applySelectedNode?.(matches[0], false);
 				} else {
-					nodeSelect.value = '';
+					nodeSelect.setValue('', { silent: true });
 				}
 			});
 		}
@@ -229,12 +248,6 @@ export class TimelineFormComponent {
 			...typeOptions,
 			...(initialEntry ? getTimelineEntryTypes(initialEntry) : [])
 		])];
-		if (nodeSelect) {
-			nodeSelect.addEventListener('change', () => {
-				const selected = uniqueNodes[Number(nodeSelect?.value) - 1];
-				applySelectedNode?.(selected, true);
-			});
-		}
 
 		// 事件列表标题
 		form.createEl('label', { text: t('modal.event-list') || t('modal.event-description'), cls: 'wn-timeline-form-label' });
@@ -253,22 +266,17 @@ export class TimelineFormComponent {
 			// 事件类型
 			eventBlock.createEl('label', { text: t('modal.type-optional'), cls: 'wn-timeline-form-label' });
 			const eventTypeRow = eventBlock.createDiv({ cls: 'webnovel-tl-chapter-row-sm wn-timeline-event-type-row' });
-			const eventTypeSelect = eventTypeRow.createEl('select', { cls: 'wn-timeline-form-input wn-timeline-event-type-select' });
-			eventTypeSelect.createEl('option', { value: '', text: t('modal.no-type') });
 			const itemTypeVal = item.type?.trim() || '';
 			const blockTypeOptions = [...new Set([...allTypes, ...(itemTypeVal ? [itemTypeVal] : [])])];
-			blockTypeOptions.forEach(type => eventTypeSelect.createEl('option', { value: type, text: type }));
-			eventTypeSelect.createEl('option', { value: '__custom__', text: t('modal.custom-type') });
-			eventTypeSelect.value = itemTypeVal;
-			const eventCustomTypeInput = eventTypeRow.createEl('input', {
-				type: 'text',
-				cls: 'wn-timeline-form-input wn-timeline-event-custom-type-input'
-			});
-			eventCustomTypeInput.placeholder = t('modal.custom-type-placeholder');
-			eventCustomTypeInput.hidden = true;
-			eventTypeSelect.addEventListener('change', () => {
-				eventCustomTypeInput.hidden = eventTypeSelect.value !== '__custom__';
-				if (!eventCustomTypeInput.hidden) eventCustomTypeInput.focus();
+			new SearchableSelect({
+				container: eventTypeRow,
+				inputCls: 'wn-timeline-form-input wn-timeline-event-type-select',
+				ariaLabel: t('modal.type-optional'),
+				emptyOptionLabel: t('modal.no-type'),
+				placeholder: t('modal.custom-type-placeholder'),
+				allowCustomValue: true,
+				options: blockTypeOptions.map(type => ({ value: type, label: type })),
+				value: itemTypeVal
 			});
 
 			// 事件描述
@@ -282,20 +290,26 @@ export class TimelineFormComponent {
 			const currentEndNode = item.endNode?.trim() || '';
 			if (endNodePickerOptions.length > 0 || currentEndNode) {
 				eventBlock.createEl('label', { text: t('timeline.end-node-optional'), cls: 'wn-timeline-form-label' });
-				const endNodeSelect = eventBlock.createEl('select', {
-					cls: 'wn-timeline-form-input wn-timeline-end-node-select'
-				});
-				endNodeSelect.createEl('option', { value: '', text: t('timeline.no-end-node') });
+				const endOpts: SearchableSelectOption[] = [];
 				if (currentEndNode && !endNodePickerOptions.some(opt => opt.ref === currentEndNode)) {
-					endNodeSelect.createEl('option', {
+					endOpts.push({
 						value: currentEndNode,
-						text: `${currentEndNode} (${t('timeline.missing-end-node')})`
+						label: `${currentEndNode} (${t('timeline.missing-end-node')})`
 					});
 				}
 				for (const opt of endNodePickerOptions) {
-					endNodeSelect.createEl('option', { value: opt.ref, text: opt.label });
+					endOpts.push({ value: opt.ref, label: opt.label });
 				}
-				endNodeSelect.value = currentEndNode;
+				new SearchableSelect({
+					container: eventBlock,
+					cls: 'wn-timeline-end-node-select',
+					inputCls: 'wn-timeline-form-input',
+					ariaLabel: t('timeline.end-node-optional'),
+					placeholder: t('modal.search-end-node'),
+					emptyOptionLabel: t('timeline.no-end-node'),
+					options: endOpts,
+					value: currentEndNode
+				});
 			}
 			
 			// 关联章节
@@ -373,22 +387,27 @@ export class TimelineFormComponent {
 			const createItemLoreRow = (initialValue: string = '') => {
 				const row = itemLoreListContainer.createDiv();
 				row.addClass('webnovel-tl-chapter-row-sm');
-				const select = row.createEl('select', { cls: 'wn-timeline-form-input wn-timeline-lore-select' });
-				select.createEl('option', { value: '', text: t('modal.select-lore') });
-
+				const loreOpts: SearchableSelectOption[] = [];
 				if (initialValue && !canonicalLoreNames.includes(initialValue)) {
-					const unresolvedOpt = select.createEl('option', {
+					loreOpts.push({
 						value: initialValue,
-						text: `${initialValue} (${t('timeline.unresolved-lore')})`
+						label: `${initialValue} (${t('timeline.unresolved-lore')})`
 					});
-					unresolvedOpt.selected = true;
 				}
-
 				canonicalLoreNames.forEach(loreName => {
-					const opt = select.createEl('option', { value: loreName, text: loreName });
-					if (loreName === initialValue) opt.selected = true;
+					loreOpts.push({ value: loreName, label: loreName });
 				});
-				if (initialValue) select.value = initialValue;
+				const select = new SearchableSelect({
+					container: row,
+					cls: 'wn-timeline-lore-select',
+					inputCls: 'wn-timeline-form-input',
+					ariaLabel: t('modal.related-lore-optional'),
+					placeholder: t('timeline.search-lore-placeholder'),
+					emptyOptionLabel: t('modal.select-lore'),
+					noMatchText: t('timeline.no-matching-lore'),
+					options: loreOpts,
+					value: initialValue
+				});
 
 				const removeBtn = row.createEl('button', { type: 'button', text: '−' });
 				removeBtn.addClass('webnovel-tl-remove-btn-sm');
@@ -440,14 +459,11 @@ export class TimelineFormComponent {
 		addEventBtn.addClass('webnovel-tl-add-event-btn');
 		addEventBtn.onclick = () => {
 			const lastBlock = eventsContainer.querySelector<HTMLElement>('.webnovel-modal-event-block:last-of-type');
-			const lastSelect = lastBlock?.querySelector<HTMLSelectElement>('.wn-timeline-event-type-select');
-			const lastCustom = lastBlock?.querySelector<HTMLInputElement>('.wn-timeline-event-custom-type-input');
-			const inheritedType = lastSelect
-				? (lastSelect.value === '__custom__' ? (lastCustom?.value.trim() || '') : lastSelect.value.trim())
-				: '';
+			const lastSelect = lastBlock?.querySelector<HTMLInputElement>('.wn-timeline-event-type-select');
+			const inheritedType = lastSelect?.value.trim() || '';
 			const inheritedLores: string[] = [];
-			lastBlock?.querySelectorAll<HTMLSelectElement>('.wn-timeline-lore-select').forEach(sel => {
-				const val = sel.value.trim();
+			lastBlock?.querySelectorAll<HTMLElement>('.wn-timeline-lore-select').forEach(sel => {
+				const val = sel.getAttribute('data-value')?.trim() || '';
 				if (val && !inheritedLores.includes(val)) inheritedLores.push(val);
 			});
 			const { eventBlock } = createEventBlock({
@@ -472,15 +488,30 @@ export class TimelineFormComponent {
 
 		// 按钮
 		let isSaving = false;
-		const btnRow = form.createDiv({ cls: 'wn-base-button-container wn-timeline-form-btns' });
-		const cancelBtn = btnRow.createEl('button', { type: 'button', text: t('common.cancel'), cls: 'wn-timeline-action-btn' });
+		const btnParent = isModalLayout ? container : form;
+		const btnRow = btnParent.createDiv({
+			cls: isModalLayout
+				? 'wn-base-button-container wn-timeline-form-btns wn-modal-pinned-footer'
+				: 'wn-base-button-container wn-timeline-form-btns'
+		});
+		const cancelBtn = btnRow.createEl('button', {
+			type: 'button',
+			text: t('common.cancel'),
+			cls: 'wn-timeline-action-btn'
+		});
 		cancelBtn.onclick = () => {
 			if (isSaving) return;
-			form.remove();
+			if (!isModalLayout) {
+				form.remove();
+			}
 			onCancel();
 		};
 
-		const saveBtn = btnRow.createEl('button', { type: 'button', text: submitText || t('common.add'), cls: 'wn-timeline-action-btn mod-cta' });
+		const saveBtn = btnRow.createEl('button', {
+			type: 'button',
+			text: submitText || t('common.add'),
+			cls: 'wn-timeline-action-btn mod-cta'
+		});
 		saveBtn.onclick = () => {
 			if (isSaving) return;
 			const isTimePending = Boolean(timePendingCheckbox.checked);
@@ -511,21 +542,18 @@ export class TimelineFormComponent {
 				const chapter = serializeTimelineChapterList([...new Set(chapters)]);
 				const originalItem = blockItemMap.get(htmlBlock);
 				const important = originalItem?.important;
-				const itemTypeSelect = htmlBlock.querySelector<HTMLSelectElement>('.wn-timeline-event-type-select');
-				const itemCustomTypeInput = htmlBlock.querySelector<HTMLInputElement>('.wn-timeline-event-custom-type-input');
-				const itemType = itemTypeSelect
-					? (itemTypeSelect.value === '__custom__' ? (itemCustomTypeInput?.value.trim() || '') : itemTypeSelect.value.trim())
-					: '';
+				const itemTypeSelect = htmlBlock.querySelector<HTMLInputElement>('.wn-timeline-event-type-select');
+				const itemType = itemTypeSelect?.value.trim() || '';
 				const itemLores: string[] = [];
-				htmlBlock.querySelectorAll<HTMLSelectElement>('.wn-timeline-lore-select').forEach((select) => {
-					const value = select.value.trim();
+				htmlBlock.querySelectorAll<HTMLElement>('.wn-timeline-lore-select').forEach((select) => {
+					const value = select.getAttribute('data-value')?.trim() || '';
 					if (value) {
 						const canonical = context.characterManager?.getCharacterFile?.(folderPath, value)?.heading ?? value;
 						if (!itemLores.includes(canonical)) itemLores.push(canonical);
 					}
 				});
-				const endNodeSelect = htmlBlock.querySelector<HTMLSelectElement>('.wn-timeline-end-node-select');
-				const endNode = endNodeSelect ? (endNodeSelect.value.trim() || undefined) : (originalItem?.endNode?.trim() || undefined);
+				const endNodeSelect = htmlBlock.querySelector<HTMLElement>('.wn-timeline-end-node-select');
+				const endNode = endNodeSelect ? (endNodeSelect.getAttribute('data-value')?.trim() || undefined) : (originalItem?.endNode?.trim() || undefined);
 
 				if (description || chapter || origin || itemType || itemLores.length > 0 || endNode) {
 					items.push({

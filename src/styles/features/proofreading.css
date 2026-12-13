@@ -157,8 +157,9 @@ body:is(.is-phone, .is-tablet) .wn-proofreading-popover .wn-proofreading-badge {
 }
 
 .wn-proofreading-action-btn,
-body .wn-proofreading-popover .wn-proofreading-action-btn {
+body .wn-proofreading-popover button.wn-proofreading-action-btn {
 	background: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
+	box-shadow: none;
 	color: var(--text-normal);
 	border: 1px solid var(--interactive-accent);
 	border-radius: 4px;
@@ -171,13 +172,15 @@ body .wn-proofreading-popover .wn-proofreading-action-btn {
 }
 
 .wn-proofreading-action-btn:hover,
-body .wn-proofreading-popover .wn-proofreading-action-btn:hover {
+body .wn-proofreading-popover button.wn-proofreading-action-btn:hover {
 	background: color-mix(in srgb, var(--interactive-accent) 26%, var(--background-primary));
+	box-shadow: none;
 }
 
 .wn-proofreading-dismiss-btn,
-body .wn-proofreading-popover .wn-proofreading-dismiss-btn {
+body .wn-proofreading-popover button.wn-proofreading-dismiss-btn {
 	background: var(--background-secondary);
+	box-shadow: none;
 	color: var(--text-muted);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
@@ -190,9 +193,10 @@ body .wn-proofreading-popover .wn-proofreading-dismiss-btn {
 }
 
 .wn-proofreading-dismiss-btn:hover,
-body .wn-proofreading-popover .wn-proofreading-dismiss-btn:hover {
+body .wn-proofreading-popover button.wn-proofreading-dismiss-btn:hover {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
+	box-shadow: none;
 }
 
 body:is(.is-phone, .is-tablet) .wn-proofreading-popover .wn-proofreading-popover-actions button:is(.wn-proofreading-action-btn, .wn-proofreading-dismiss-btn) {

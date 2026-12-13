@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showImportantNotice, showPluginNotice } from '../services/PluginNoticeService';
 import type { App, SettingDefinitionItem, TextAreaComponent } from 'obsidian';
 import { Modal, PluginSettingTab, SearchComponent, Setting, TFile, MarkdownView } from 'obsidian';
 import type { Plugin } from 'obsidian';
@@ -12,6 +12,7 @@ import {
 import { MobileFloatingStats } from './MobileFloatingStats';
 import type { FloatingStickyNote } from './StickyNote';
 import type { MobileDashboardStatKey, ThemeScheme } from '../types/settings';
+import { detectInstalledFastNoteSyncConfig } from '../services/FastNoteSyncSnapshotClient';
 import { WORKBENCH_BOARD_IDS, getWorkbenchBoardLabel } from './workbenchBoards';
 import { VALIDATION_RULES, DEFAULT_PROOFREADING_SETTINGS, VIEW_TYPES } from '../constants';
 import { renderManuscriptStatusCheckboxes } from './components/ManuscriptStatusCheckboxes';
@@ -33,7 +34,7 @@ import { applyDestructiveButtonStyle, attachLegacySliderValue, getDestructiveBut
 class HistoryRestoreConfirmModal extends Modal {
 	constructor(app: App, private onConfirm: () => Promise<void>) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 	}
 
 	onOpen(): void {
@@ -142,7 +143,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		// 创建选项卡头部
 		const navContainer = containerEl.createDiv({ cls: 'webnovel-settings-tabs' });
-		const tier = getPlatformTier();
 		const allTabs = [
 			{ id: 'general', name: t('setting.tab-general') },
 			{ id: 'typography', name: t('setting.tab-typography'), icon: 'align-left' },
@@ -150,13 +150,10 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 			{ id: 'wordcount', name: t('setting.tab-wordcount') },
 			{ id: 'creative', name: t('setting.tab-creative'), icon: 'pen-tool' },
 			{ id: 'immersive', name: t('setting.tab-immersive'), icon: 'maximize' },
-			{ id: 'obs', name: t('setting.tab-obs'), desktopOnly: true }
+			{ id: 'obs', name: t('setting.tab-obs') }
 		];
 
-		const tabs = allTabs.filter(tab => {
-			if (tier === 'desktop') return true;
-			return !tab.desktopOnly;
-		});
+		const tabs = allTabs;
 
 		if (!tabs.some(tab => tab.id === this.activeTab)) {
 			this.activeTab = 'general';
@@ -1912,37 +1909,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		if (desktop) {
 			this.displayImmersiveLayoutBuilder(containerEl);
 		} else {
-			new Setting(containerEl)
-				.setName(t('setting.show-floating-stats'))
-				.setDesc(t('setting.show-floating-stats-desc'))
-				.addToggle(toggle => toggle
-					.setValue(this.plugin.settings.showMobileFloatingStats)
-					.onChange(async (value) => {
-						this.plugin.settings.showMobileFloatingStats = value;
-						await this.plugin.saveSettings();
-						if (value) {
-							if (!this.plugin.mobileFloatingStats) {
-								this.plugin.mobileFloatingStats = new MobileFloatingStats(this.app, this.plugin);
-							}
-							this.plugin.mobileFloatingStats.load();
-							this.plugin.mobileFloatingStats.update();
-						} else {
-							this.plugin.mobileFloatingStats?.unload();
-						}
-					}));
-
-			new Setting(containerEl)
-				.setName(t('setting.idle-threshold'))
-				.setDesc(t('setting.idle-threshold-desc'))
-				.addSlider(slider => slider
-					.setLimits(30, 600, 30)
-					.setValue(this.plugin.settings.idleTimeoutThreshold / 1000)
-					.then(attachLegacySliderValue)
-					.onChange(async (value) => {
-						this.plugin.settings.idleTimeoutThreshold = value * 1000;
-						await this.plugin.saveSettings();
-					}));
-
 			new Setting(containerEl).setName(t('setting.immersive-mobile-aux-title')).setHeading();
 
 			const auxState = sanitizeMobileAuxPanelState(this.plugin.settings.immersive.mobileAuxPanel);
@@ -2208,7 +2174,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 						);
 						await this.plugin.saveSettings();
 						this.plugin.immersiveModeManager?.refreshMobileTopBar?.();
-						this.plugin.mobileFloatingStats?.update?.();
 					});
 			});
 		};
@@ -2547,6 +2512,8 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 	// ── 数据输出设置 ──
 	private displayDataSettings(containerEl: HTMLElement): void {
+		this.displaySnapshotSourceSettings(containerEl);
+
 		new Setting(containerEl).setName(t('setting.history-backup')).setHeading();
 
 		new Setting(containerEl)
@@ -2573,7 +2540,199 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}));
 
-		this.displayObsSettings(containerEl);
+		if (isDesktop()) {
+			this.displayObsSettings(containerEl);
+		} else {
+			this.displayMobileFloatingStatsSettings(containerEl);
+		}
+	}
+
+	private displayMobileFloatingStatsSettings(containerEl: HTMLElement): void {
+		new Setting(containerEl).setName(t('setting.mobile-floating-stats-heading')).setHeading();
+
+		new Setting(containerEl)
+			.setName(t('setting.show-floating-stats'))
+			.setDesc(t('setting.show-floating-stats-desc'))
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.showMobileFloatingStats)
+				.onChange(async (value) => {
+					this.plugin.settings.showMobileFloatingStats = value;
+					await this.plugin.saveSettings();
+					if (value) {
+						if (!this.plugin.mobileFloatingStats) {
+							this.plugin.mobileFloatingStats = new MobileFloatingStats(this.app, this.plugin);
+						}
+						this.plugin.mobileFloatingStats.load();
+						this.plugin.mobileFloatingStats.update();
+					} else {
+						this.plugin.mobileFloatingStats?.unload();
+					}
+				}));
+
+		const currentFloatingItems = this.plugin.settings.mobileFloatingStatsItems !== undefined
+			? this.plugin.settings.mobileFloatingStatsItems
+			: this.plugin.settings.immersive.mobileDashboardItems;
+		const initialSelected = sanitizeMobileDashboardItems(currentFloatingItems);
+
+		const bindFloatingToggle = (labelKey: string, key: MobileDashboardStatKey) => {
+			new Setting(containerEl)
+				.setName(t(labelKey))
+				.addToggle(toggle => toggle
+					.setValue(initialSelected.includes(key))
+					.onChange(async (value) => {
+						const base = this.plugin.settings.mobileFloatingStatsItems !== undefined
+							? this.plugin.settings.mobileFloatingStatsItems
+							: this.plugin.settings.immersive.mobileDashboardItems;
+						this.plugin.settings.mobileFloatingStatsItems = toggleMobileDashboardItem(base, key, value);
+						await this.plugin.saveSettings();
+						this.plugin.mobileFloatingStats?.update?.();
+					}));
+		};
+
+		bindFloatingToggle('setting.show-total-time', 'totalTime');
+		bindFloatingToggle('setting.show-focus-time', 'focusTime');
+		bindFloatingToggle('setting.show-slack-time', 'slackTime');
+		bindFloatingToggle('setting.show-chapter-progress', 'chapterProgress');
+		bindFloatingToggle('setting.show-daily-progress', 'dailyProgress');
+		bindFloatingToggle('setting.show-task-progress', 'taskProgress');
+		bindFloatingToggle('setting.show-session-words', 'sessionWords');
+		bindFloatingToggle('setting.show-session-speed', 'sessionSpeed');
+		bindFloatingToggle('setting.show-current-time', 'currentTime');
+	}
+
+	private ensureSnapshotSettings() {
+		if (!this.plugin.settings.snapshot) {
+			this.plugin.settings.snapshot = {
+				provider: 'file-recovery',
+				fastNoteSync: { serverUrl: '', vaultName: '', apiToken: '' }
+			};
+		}
+		if (!this.plugin.settings.snapshot.fastNoteSync) {
+			this.plugin.settings.snapshot.fastNoteSync = { serverUrl: '', vaultName: '', apiToken: '' };
+		}
+		return this.plugin.settings.snapshot;
+	}
+
+	private displaySnapshotSourceSettings(containerEl: HTMLElement): void {
+		const snapshotSettings = this.ensureSnapshotSettings();
+		const clearCloudCache = () => {
+			const nativeService = this.plugin.services?.getOptional?.('NativeSnapshotService') ?? this.plugin.nativeSnapshotService;
+			nativeService?.clearCloudCache?.();
+		};
+
+		new Setting(containerEl).setName(t('setting.snapshot-source-heading')).setHeading();
+
+		new Setting(containerEl)
+			.setName(t('setting.snapshot-provider'))
+			.setDesc(t('setting.snapshot-provider-desc'))
+			.addDropdown(dropdown => dropdown
+				.addOption('file-recovery', t('setting.snapshot-provider-local'))
+				.addOption('fast-note-sync', t('setting.snapshot-provider-fast-note-sync'))
+				.setValue(snapshotSettings.provider)
+				.onChange(async (value) => {
+					snapshotSettings.provider = value === 'fast-note-sync' ? 'fast-note-sync' : 'file-recovery';
+					clearCloudCache();
+					await this.plugin.saveSettings();
+					this.renderSettings();
+				}));
+
+		if (snapshotSettings.provider !== 'fast-note-sync') {
+			return;
+		}
+
+		new Setting(containerEl)
+			.setName(t('setting.snapshot-fns-server-url'))
+			.setDesc(t('setting.snapshot-fns-server-url-desc'))
+			.addText(text => text
+				.setPlaceholder(t('setting.snapshot-fns-server-url-placeholder'))
+				.setValue(snapshotSettings.fastNoteSync.serverUrl)
+				.onChange(async (value) => {
+					snapshotSettings.fastNoteSync.serverUrl = value.trim();
+					clearCloudCache();
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName(t('setting.snapshot-fns-vault'))
+			.setDesc(t('setting.snapshot-fns-vault-desc'))
+			.addText(text => text
+				.setPlaceholder(t('setting.snapshot-fns-vault-placeholder'))
+				.setValue(snapshotSettings.fastNoteSync.vaultName)
+				.onChange(async (value) => {
+					snapshotSettings.fastNoteSync.vaultName = value.trim();
+					clearCloudCache();
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName(t('setting.snapshot-fns-token'))
+			.setDesc(t('setting.snapshot-fns-token-desc'))
+			.addText(text => {
+				text.inputEl.type = 'password';
+				text.setPlaceholder(t('setting.snapshot-fns-token-placeholder'))
+					.setValue(snapshotSettings.fastNoteSync.apiToken)
+					.onChange(async (value) => {
+						snapshotSettings.fastNoteSync.apiToken = value.trim();
+						clearCloudCache();
+						await this.plugin.saveSettings();
+					});
+			});
+
+		const actionSetting = new Setting(containerEl)
+			.setName(t('setting.snapshot-fns-actions'))
+			.setDesc(t('setting.snapshot-fns-actions-desc'));
+
+		const statusEl = actionSetting.descEl.createDiv({ cls: 'wn-snapshot-fns-status' });
+		const setInlineStatus = (message: string, isError: boolean) => {
+			statusEl.setText(message);
+			statusEl.toggleClass('mod-warning', isError);
+		};
+
+		actionSetting
+			.addButton(button => button
+				.setButtonText(t('setting.snapshot-fns-detect-btn'))
+				.onClick(async () => {
+					const detected = detectInstalledFastNoteSyncConfig(this.app);
+					if (!detected) {
+						const msg = t('notice.snapshot-fns-not-found');
+						setInlineStatus(msg, true);
+						showImportantNotice(msg);
+						return;
+					}
+					if (detected.serverUrl) snapshotSettings.fastNoteSync.serverUrl = detected.serverUrl;
+					if (detected.vaultName) snapshotSettings.fastNoteSync.vaultName = detected.vaultName;
+					if (detected.apiToken) snapshotSettings.fastNoteSync.apiToken = detected.apiToken;
+					clearCloudCache();
+					await this.plugin.saveSettings();
+					showImportantNotice(t('notice.snapshot-fns-detected'));
+					this.renderSettings();
+				}))
+			.addButton(button => button
+				.setButtonText(t('setting.snapshot-fns-test-btn'))
+				.onClick(async () => {
+					const nativeService = this.plugin.services?.getOptional?.('NativeSnapshotService') ?? this.plugin.nativeSnapshotService;
+					if (!nativeService?.testCloudConnection) {
+						const msg = t('notice.snapshot-fns-test-failed', { error: 'Service unavailable' });
+						setInlineStatus(msg, true);
+						showImportantNotice(msg);
+						return;
+					}
+					button.setDisabled(true);
+					try {
+						const result = await nativeService.testCloudConnection(snapshotSettings.fastNoteSync);
+						if (result.ok) {
+							const msg = t('notice.snapshot-fns-test-success');
+							setInlineStatus(msg, false);
+							showImportantNotice(msg);
+						} else {
+							const msg = t('notice.snapshot-fns-test-failed', { error: result.error ?? 'Unknown error' });
+							setInlineStatus(msg, true);
+							showImportantNotice(msg);
+						}
+					} finally {
+						button.setDisabled(false);
+					}
+				}));
 	}
 
 	private exportHistoryData(ownerDocument: Document): void {
@@ -2695,7 +2854,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 			.addDropdown(dropdown => {
 				dropdown.addOption('dark', t('setting.theme-dark'));
 				dropdown.addOption('light', t('setting.theme-light'));
-				this.plugin.settings.noteThemes.forEach((theme: ThemeScheme, index: number) => {
+				this.plugin.settings.noteThemes.forEach((_theme: ThemeScheme, index: number) => {
 					dropdown.addOption(`note-${index}`, t('setting.theme-note-preset', { index: String(index + 1) }));
 				});
 				dropdown.setValue(this.plugin.settings.obs.obsOverlayTheme);

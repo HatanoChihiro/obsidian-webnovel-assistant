@@ -3,11 +3,16 @@ import { cleanLoreHeading, type CharacterManager, type LoreEntry } from '../../s
 import type { GraphNode } from '../../services/RelationGraphManager';
 import { isLorePopoverEnabled } from '../../utils/platform';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../LoreHoverPopover';
+import type { LoreScopeDataPluginLike } from './lore/LoreScopePicker';
 import { GraphRenderer, type GraphRenderState } from './GraphRenderer';
 
 export type GraphHoverCharacterManager = LoreHoverPopoverPlugin['characterManager'] &
 	Pick<CharacterManager, 'getCharacterFile'> &
 	Partial<Pick<CharacterManager, 'getLoreEntriesInFileOrder'>>;
+
+export interface GraphHoverPluginContext extends LoreScopeDataPluginLike {
+	cacheManager?: LoreHoverPopoverPlugin['cacheManager'];
+}
 
 export interface GraphHoverAdapterOptions {
 	app: App;
@@ -15,6 +20,7 @@ export interface GraphHoverAdapterOptions {
 	anchorParent: HTMLElement;
 	state: GraphRenderState;
 	characterManager: GraphHoverCharacterManager;
+	pluginContext?: GraphHoverPluginContext;
 	getSettings: () => LoreHoverPopoverPlugin['settings'];
 	getBookPath: () => string;
 	isHidden?: () => boolean;
@@ -137,10 +143,29 @@ export class GraphHoverAdapter {
 		this.updateAnchorPosition(node);
 		this.activeNode = node;
 
-		const popoverPlugin: LoreHoverPopoverPlugin = {
+		const basePlugin = this.options.pluginContext;
+		const popoverPlugin: LoreHoverPopoverPlugin & Omit<LoreScopeDataPluginLike, 'settings' | 'timelineManager'> = {
 			app: this.options.app,
-			settings,
-			characterManager: this.options.characterManager
+			settings: {
+				...basePlugin?.settings,
+				...settings
+			},
+			characterManager: this.options.characterManager,
+			...(basePlugin?.timelineManager ? { timelineManager: basePlugin.timelineManager } : {}),
+			...(basePlugin?.cacheManager ? { cacheManager: basePlugin.cacheManager } : {}),
+			...(basePlugin?.homepageManager !== undefined ? { homepageManager: basePlugin.homepageManager } : {}),
+			...(typeof basePlugin?.getVaultMarkdownFiles === 'function'
+				? { getVaultMarkdownFiles: () => basePlugin.getVaultMarkdownFiles!() }
+				: {}),
+			...(typeof basePlugin?.getTrackedMarkdownFiles === 'function'
+				? { getTrackedMarkdownFiles: (includeLore?: boolean) => basePlugin.getTrackedMarkdownFiles!(includeLore) }
+				: {}),
+			...(typeof basePlugin?.isFileInStrictChapterException === 'function'
+				? { isFileInStrictChapterException: (file: TFile) => basePlugin.isFileInStrictChapterException!(file) }
+				: {}),
+			...(typeof basePlugin?.isPluginGeneratedFile === 'function'
+				? { isPluginGeneratedFile: (basename: string) => basePlugin.isPluginGeneratedFile!(basename) }
+				: {})
 		};
 
 		const popover = new LoreHoverPopover(
@@ -150,6 +175,7 @@ export class GraphHoverAdapter {
 			false,
 			bookPath || undefined,
 			{
+				defaultEditTab: 'relations',
 				isTargetHovered: () => {
 					if (
 						this.disposed ||

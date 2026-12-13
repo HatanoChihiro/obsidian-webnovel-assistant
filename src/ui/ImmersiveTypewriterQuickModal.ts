@@ -26,7 +26,7 @@ export class ImmersiveTypewriterQuickModal extends Modal {
 		private options?: ImmersiveTypewriterQuickModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 	}
 
 	onOpen(): void {

@@ -416,6 +416,9 @@ export function parseTimelineContent(
 				}
 
 				let important = false;
+				if (/<!--\s*wn-blank\s*-->/.test(desc)) {
+					desc = desc.replace(/<!--\s*wn-blank\s*-->/g, '').trim();
+				}
 				if (/<!--\s*wn-important\s*-->/.test(desc)) {
 					important = true;
 					desc = desc.replace(/<!--\s*wn-important\s*-->/g, '').trim();

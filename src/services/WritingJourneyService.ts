@@ -18,6 +18,7 @@ import {
 	type ChapterMovedEvent,
 	type ChapterDeletedEvent,
 	type ChapterSnapshotRef,
+	type FastNoteSyncSnapshotRef,
 	type ChapterStatusChangedEvent,
 	type WorkStatusChangedEvent
 } from '../types/writingJourney';
@@ -29,6 +30,8 @@ export class WritingJourneyService {
 	/** 每个作品的串行写入队列，避免异步写 YAML 产生覆盖竞争 */
 	private writeQueues = new Map<string, Promise<void>>();
 	private chapterQueues = new Map<string, Promise<unknown>>();
+	private cloudBackfillTimers = new Set<number>();
+	private pendingCloudBackfills = new Set<Promise<void>>();
 	private isShuttingDown = false;
 
 	/** 已由插件主动记录的事件路径（带 TTL 时间戳），用于避免 Vault 监听器产生重复记录 */
@@ -49,11 +52,17 @@ export class WritingJourneyService {
 
 	public async destroy(): Promise<void> {
 		this.isShuttingDown = true;
+		for (const timer of this.cloudBackfillTimers) {
+			window.clearTimeout(timer);
+		}
+		this.cloudBackfillTimers.clear();
 		const pendingWrites = Array.from(this.writeQueues.values());
 		const pendingChapters = Array.from(this.chapterQueues.values());
-		await Promise.allSettled([...pendingWrites, ...pendingChapters]);
+		const pendingBackfills = Array.from(this.pendingCloudBackfills);
+		await Promise.allSettled([...pendingWrites, ...pendingChapters, ...pendingBackfills]);
 		this.writeQueues.clear();
 		this.chapterQueues.clear();
+		this.pendingCloudBackfills.clear();
 		this.handledCreates.clear();
 		this.handledRenames.clear();
 		this.baselinePaths.clear();
@@ -477,10 +486,12 @@ export class WritingJourneyService {
 			}
 
 			let snapshotRef: ChapterSnapshotRef | undefined;
+			let resolvedNativeService: NativeSnapshotService | undefined;
 			if (frozenContent !== null) {
 				try {
 					const nativeService = this.plugin.services?.getOptional?.('NativeSnapshotService')
 						?? (this.plugin as unknown as { nativeSnapshotService?: NativeSnapshotService }).nativeSnapshotService;
+					resolvedNativeService = nativeService;
 					if (nativeService?.saveSnapshot) {
 						if (nativeService.checkStatus) {
 							const statusRes = nativeService.checkStatus();
@@ -524,6 +535,15 @@ export class WritingJourneyService {
 				}
 				try {
 					await this.appendEvent(bookRoot, event);
+					if (
+						snapshotRef &&
+						snapshotRef.provider === 'fast-note-sync' &&
+						snapshotRef.historyId === undefined &&
+						resolvedNativeService &&
+						typeof resolvedNativeService.findExactCloudHistoryId === 'function'
+					) {
+						this.scheduleCloudSnapshotBackfill(bookRoot, event.id, snapshotRef, resolvedNativeService);
+					}
 				} catch (jErr) {
 					journeyError = jErr;
 					Logger.error(`[WritingJourneyService] Failed to append status event for ${chapterPath}:`, jErr);
@@ -545,6 +565,113 @@ export class WritingJourneyService {
 				this.chapterQueues.delete(chapterPath);
 			}
 		}
+	}
+
+	/**
+	 * 后台延迟回填 Fast Note Sync 云端快照的精确 historyId（适应服务端 history-save-delay）
+	 */
+	private scheduleCloudSnapshotBackfill(
+		bookPath: string,
+		eventId: string,
+		snapshotRef: FastNoteSyncSnapshotRef,
+		nativeService: NativeSnapshotService
+	): void {
+		const delaysMs = [5000, 15000, 35000, 70000];
+		const attemptAt = (index: number): void => {
+			if (this.isShuttingDown || index >= delaysMs.length) return;
+			const timer = window.setTimeout(() => {
+				this.cloudBackfillTimers.delete(timer);
+				if (this.isShuttingDown) return;
+				const task = (async () => {
+					try {
+						const matchedId = await nativeService.findExactCloudHistoryId(
+							snapshotRef.path,
+							snapshotRef.digest,
+							snapshotRef.ts
+						);
+						if (this.isShuttingDown) return;
+						if (matchedId !== null) {
+							await this.backfillCloudSnapshotHistoryId(bookPath, eventId, matchedId);
+							return;
+						}
+						attemptAt(index + 1);
+					} catch (err) {
+						Logger.warn(`[WritingJourneyService] Cloud snapshot backfill failed for ${snapshotRef.path}:`, err);
+					}
+				})();
+				this.pendingCloudBackfills.add(task);
+				void task.finally(() => {
+					this.pendingCloudBackfills.delete(task);
+				});
+			}, delaysMs[index]);
+			this.cloudBackfillTimers.add(timer);
+		};
+		attemptAt(0);
+	}
+
+	/**
+	 * 将已解析到的云端 historyId 原子回填到对应状态变更事件中
+	 */
+	public async backfillCloudSnapshotHistoryId(
+		bookPath: string,
+		eventId: string,
+		historyId: number
+	): Promise<boolean> {
+		if (this.isShuttingDown || !bookPath || !eventId || !Number.isSafeInteger(historyId) || historyId <= 0) {
+			return false;
+		}
+		const prevQueue = this.writeQueues.get(bookPath) || Promise.resolve();
+		let updated = false;
+		const nextQueue = prevQueue
+			.catch(() => {})
+			.then(async () => {
+				if (this.isShuttingDown) return;
+				const infoFile = this.findNovelInfoFile(bookPath);
+				if (!infoFile) return;
+
+				await this.app.fileManager.processFrontMatter(infoFile, (fm: Record<string, unknown>) => {
+					const parsed = parseWritingJourneyLog(fm[WRITING_JOURNEY_YAML_KEY]);
+					if (parsed.status !== 'valid' || !parsed.log) return;
+
+					let changed = false;
+					const nextEvents = parsed.log.events.map(ev => {
+						if (
+							ev.id === eventId &&
+							ev.type === 'chapter.status_changed' &&
+							ev.snapshot &&
+							ev.snapshot.provider === 'fast-note-sync' &&
+							ev.snapshot.historyId === undefined
+						) {
+							changed = true;
+							return {
+								...ev,
+								snapshot: {
+									...ev.snapshot,
+									historyId
+								}
+							};
+						}
+						return ev;
+					});
+
+					if (!changed) return;
+					updated = true;
+					fm[WRITING_JOURNEY_YAML_KEY] = {
+						version: 2,
+						events: nextEvents
+					};
+				});
+			});
+
+		this.writeQueues.set(bookPath, nextQueue);
+		try {
+			await nextQueue;
+		} finally {
+			if (this.writeQueues.get(bookPath) === nextQueue) {
+				this.writeQueues.delete(bookPath);
+			}
+		}
+		return updated;
 	}
 
 	// ── 语义事件记录方法 ──

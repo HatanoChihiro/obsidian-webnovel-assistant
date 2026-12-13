@@ -93,6 +93,27 @@ export class StickyNoteListRenderer {
 	private isSelfEditing = false;
 	private isDestroyed = false;
 	private resizeObserver: ResizeObserver | null = null;
+	private pendingFocusRaf: { win: Window; id: number } | null = null;
+
+	private cancelPendingFocusRaf(): void {
+		if (!this.pendingFocusRaf) return;
+		this.pendingFocusRaf.win.cancelAnimationFrame?.(this.pendingFocusRaf.id);
+		this.pendingFocusRaf = null;
+	}
+
+	private scheduleEditorFocus(editor: HTMLElement): void {
+		this.cancelPendingFocusRaf();
+		const win = editor.ownerDocument?.defaultView ?? window;
+		this.pendingFocusRaf = {
+			win,
+			id: win.requestAnimationFrame(() => {
+				this.pendingFocusRaf = null;
+				if (!this.isDestroyed && editor.isConnected !== false) {
+					editor.focus();
+				}
+			})
+		};
+	}
 
 	constructor(
 		private readonly app: App,
@@ -152,6 +173,7 @@ export class StickyNoteListRenderer {
 
 	destroy(): void {
 		this.isDestroyed = true;
+		this.cancelPendingFocusRaf();
 		this.plugin.adaptiveDebounceManager.cancel?.(this.syncKey);
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
@@ -384,9 +406,7 @@ export class StickyNoteListRenderer {
 				const dock = this.container.querySelector('.wn-immersive-sticky-dock, .wn-sticky-note-list-grid');
 				const editor = dock?.querySelector<HTMLElement>(`[data-note-id="${note.id}"] .wn-sticky-note-paragraph-editor`);
 				if (editor) {
-					window.requestAnimationFrame(() => {
-						editor.focus();
-					});
+					this.scheduleEditorFocus(editor);
 				}
 			})
 			.catch(error => {
@@ -608,9 +628,7 @@ export class StickyNoteListRenderer {
 			const newCard = this.renderNoteCard(dock as HTMLElement, updatedNote, existingCard);
 			const editor = newCard.querySelector<HTMLElement>('.wn-sticky-note-paragraph-editor');
 			if (editor) {
-				window.requestAnimationFrame(() => {
-					editor.focus();
-				});
+				this.scheduleEditorFocus(editor);
 			}
 		} else {
 			this.render();

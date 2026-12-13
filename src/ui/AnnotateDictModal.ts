@@ -30,7 +30,7 @@ export class AnnotateDictModal extends Modal {
 
 	constructor(app: App, plugin: WebNovelAssistantPlugin, selectedText: string) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 		this.selectedText = selectedText.trim();
 		this.wrongWord = this.selectedText;
@@ -65,8 +65,10 @@ export class AnnotateDictModal extends Modal {
 
 		new Setting(contentEl).setName(t('modal.annotate-dict-title')).setHeading();
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		// 类型选择
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.annotate-type'))
 			.addDropdown(dropdown => {
 				dropdown
@@ -81,15 +83,15 @@ export class AnnotateDictModal extends Modal {
 			});
 
 		if (this.currentType === 'wrong') {
-			this.renderWrongWordsForm(contentEl);
+			this.renderWrongWordsForm(body);
 		} else if (this.currentType === 'synonym') {
-			this.renderSynonymForm(contentEl);
+			this.renderSynonymForm(body);
 		} else if (this.currentType === 'sensitive') {
-			this.renderSensitiveForm(contentEl);
+			this.renderSensitiveForm(body);
 		}
 
 		// 底部操作按钮
-		const buttonContainer = contentEl.createDiv({ cls: 'wn-modal-button-container' });
+		const buttonContainer = contentEl.createDiv({ cls: 'wn-modal-button-container wn-modal-pinned-footer' });
 		const submitSetting = new Setting(buttonContainer);
 		submitSetting.infoEl.remove();
 

@@ -150,7 +150,14 @@ export type TimelineBoardCharacterManager = Pick<
 	| 'updateLoreContent'
 	| 'getCharactersForBook'
 	| 'getLoreEntriesInFileOrder'
->;
+> & Partial<Pick<
+	CharacterManager,
+	| 'getLoreSnapshot'
+	| 'updateLoreEntry'
+	| 'toggleLoreEvolutionCardImportance'
+	| 'getAvailableLoreCategories'
+	| 'isBorrowedLoreEntry'
+>>;
 
 export type TimelineBoardSettings = TimelineFormSettings &
 	Pick<AccurateCountSettings, 'enableLorePopover' | 'enableMobileLorePopover' | 'lorePopoverCollapse' | 'enableSmartChapterSort' | 'customSortOrder'>;
@@ -193,4 +200,5 @@ export interface TimelineBoardOptions {
 	onToggleTrajectoryLaneMode?: () => void;
 	showTrajectoryChapterSummary?: boolean;
 	onToggleTrajectoryChapterSummary?: () => void;
+	onRegisterAddNodeAction?: (handler: () => Promise<void>) => void;
 }

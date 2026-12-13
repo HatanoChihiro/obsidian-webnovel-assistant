@@ -1,5 +1,5 @@
-import type { NativeSnapshotMeta, NativeSnapshotService } from './NativeSnapshotService';
-import type { ChapterSnapshotRef } from '../types/writingJourney';
+import { matchesSnapshotRefScope, type NativeSnapshotMeta, type NativeSnapshotService } from './NativeSnapshotService';
+import { getSnapshotRefKey, type ChapterSnapshotRef } from '../types/writingJourney';
 import { ChapterDiffEngine, isFormattingOnlyRow, type ChapterDiffResult, type DiffChange } from './ChapterDiffEngine';
 import { t } from '../i18n';
 import { Logger } from '../utils/Logger';
@@ -445,7 +445,9 @@ export class ChapterSnapshotReplayController {
 					? t('snapshot.recovery-disabled')
 					: status.status === 'not-ready'
 						? t('snapshot.recovery-not-ready')
-						: t('snapshot.recovery-unsupported')
+						: status.status === 'not-configured'
+							? t('snapshot.cloud-not-configured')
+							: t('snapshot.recovery-unsupported')
 			);
 		}
 		const scope = this.getScopeList();
@@ -477,9 +479,10 @@ export class ChapterSnapshotReplayController {
 		}
 
 		const ref = this.currentSnapshotRef;
+		const refKey = getSnapshotRefKey(ref);
 		let text: string;
 
-		if (ref && ref.key === meta.key) {
+		if (ref && refKey === meta.key && matchesSnapshotRefScope(ref, statusBefore)) {
 			text = await this.nativeSnapshotService.readSnapshot(ref);
 		} else {
 			text = await this.nativeSnapshotService.readSnapshotByKey(meta.key, meta.path, meta.ts);
@@ -494,7 +497,7 @@ export class ChapterSnapshotReplayController {
 		if (
 			statusAfter.deviceId !== statusBefore.deviceId ||
 			statusAfter.dbName !== statusBefore.dbName ||
-			(ref?.key === meta.key && (ref.deviceId !== statusAfter.deviceId || ref.dbName !== statusAfter.dbName))
+			(ref && refKey === meta.key && !matchesSnapshotRefScope(ref, statusAfter))
 		) {
 			this.cache.clear();
 			this.pause();
@@ -610,6 +613,7 @@ export class ChapterSnapshotReplayController {
 			t('snapshot.compare-failed'),
 			t('snapshot.recovery-disabled'),
 			t('snapshot.recovery-not-ready'),
+			t('snapshot.cloud-not-configured'),
 			t('snapshot.recovery-unsupported'),
 			t('snapshot.no-snapshots')
 		];

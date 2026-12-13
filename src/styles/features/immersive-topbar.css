@@ -51,11 +51,13 @@
 	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent));
 }
 
-.wn-immersive-exit-btn {
+.wn-immersive-top-bar-right button.wn-immersive-exit-btn {
 	background: color-mix(in srgb, var(--text-on-accent) 10%, transparent);
+	box-shadow: none;
 	color: var(--text-on-accent);
 	border: 1px solid color-mix(in srgb, var(--text-on-accent) 30%, transparent);
 	padding: 4px 12px;
+	height: auto;
 	border-radius: 6px;
 	cursor: pointer;
 	font-size: 0.85em;
@@ -63,9 +65,10 @@
 	transition: all 0.3s ease;
 }
 
-.wn-immersive-exit-btn:hover {
+.wn-immersive-top-bar-right button.wn-immersive-exit-btn:hover {
 	opacity: 1;
 	background: color-mix(in srgb, var(--text-on-accent) 25%, transparent);
+	box-shadow: none;
 }
 
 /* Automatically show tooltip when mouse approaches right area */

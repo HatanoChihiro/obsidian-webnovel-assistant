@@ -18,7 +18,7 @@ export class TemplateChoiceModal extends Modal {
 		onCancel?: () => void
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.files = files;
 		this.onChoose = onChoose;
 		this.onCancel = onCancel;
@@ -34,7 +34,7 @@ export class TemplateChoiceModal extends Modal {
 			.setName(t('template.choice-modal-title'))
 			.setDesc(t('template.choice-modal-desc'));
 
-		const listEl = contentEl.createDiv({ cls: 'wn-template-choice-list' });
+		const listEl = contentEl.createDiv({ cls: 'wn-template-choice-list wn-modal-scroll-body' });
 
 		// 不使用模板（空白文档）选项
 		const noTemplateItem = listEl.createDiv({ cls: 'wn-template-choice-item wn-template-choice-none' });

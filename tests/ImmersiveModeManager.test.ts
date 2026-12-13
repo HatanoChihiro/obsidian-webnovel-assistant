@@ -6701,28 +6701,34 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
             expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(false);
             expect(generalContainer.findByClass('wn-settings-warning')).toBeNull();
 
+            const dataContainer = makeEl('div', 'data');
+            MockSetting.instances = [];
+            (tab as unknown as { displayDataSettings: (c: unknown) => void }).displayDataSettings(dataContainer);
+
+            // Threshold and floating stats moved to Data Output settings on mobile
+            const idleSetting = MockSetting.instances.find(s => s._name === t('setting.idle-threshold'));
+            expect(idleSetting).toBeDefined();
+            expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(true);
+
+            const idleSlider = idleSetting!._slider!;
+            expect(idleSlider).toMatchObject({ min: 30, max: 600, step: 30 });
+            await idleSlider.onChange!(120);
+            expect((h.mockPlugin.settings as unknown as { idleTimeoutThreshold: number }).idleTimeoutThreshold).toBe(120000);
+
             const settingsContainer = makeEl('div', 'settings');
             MockSetting.instances = [];
             (tab as unknown as { displayImmersiveModeSettings: (c: unknown) => void }).displayImmersiveModeSettings(settingsContainer);
 
-            // Floating stats and threshold are rendered at the VERY TOP of mobile immersive settings
-            expect(MockSetting.instances[0]._name).toBe(t('setting.show-floating-stats'));
-            expect(MockSetting.instances[1]._name).toBe(t('setting.idle-threshold'));
-            expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(true);
-
-            const idleSlider = MockSetting.instances[1]._slider!;
-            expect(idleSlider).toMatchObject({ min: 30, max: 600, step: 30 });
-            await idleSlider.onChange!(120);
-            expect((h.mockPlugin.settings as unknown as { idleTimeoutThreshold: number }).idleTimeoutThreshold).toBe(120000);
+            expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(false);
+            expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(false);
 
             // Desktop-only layout builder and desktop typewriter topbar toggle must not render on mobile
             expect(MockSetting.instances.some(s => s._name === t('setting.immersive-layout-builder'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('setting.show-typewriter-controls'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('setting.show-manuscript-control'))).toBe(false);
 
-            // Floating stats toggle and dashboard toggles DO render under mobile immersive settings
+            // Dashboard toggles DO render under mobile immersive settings
             expect(MockSetting.instances.some(s => s._name === t('setting.immersive-dashboard-toggles'))).toBe(true);
-            expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(true);
             expect(MockSetting.instances.find(s => s._name === t('setting.immersive-mobile-cutout-offset'))?._slider)
                 .toMatchObject({ min: 0, max: 150, step: 2 });
 
@@ -6744,6 +6750,7 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
             expect((h.mockPlugin.settings.immersive as unknown as { mobileDashboardItems?: string[] }).mobileDashboardItems).toEqual([
                 'totalTime', 'chapterProgress', 'dailyProgress', 'sessionSpeed'
             ]);
+
             // Desktop flags remain preserved
             expect(h.mockPlugin.settings.immersive.immersiveShowTotalTime).toBe(true);
             expect(h.mockPlugin.settings.immersive.immersiveShowSlackTime).toBe(true);
@@ -6791,9 +6798,13 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
 
             const select = h.bodyEl.findByClass('wn-immersive-mobile-aux-select')!;
             expect(select).not.toBeNull();
-            expect(select.children.map(o => o.value)).toEqual([...MOBILE_IMMERSIVE_AUX_VIEW_TYPES]);
-            select.value = 'foreshadowing-view';
-            select.dispatch('change', {});
+            select.dispatch('click', { stopPropagation: vi.fn() });
+            const popover = h.bodyEl.findByClass('wn-multiselect-popover')!;
+            expect(popover).not.toBeNull();
+            const listEl = popover.findByClass('wn-multiselect-popover-list')!;
+            expect(listEl.children.map(o => o.getAttribute('data-option-value'))).toEqual([...MOBILE_IMMERSIVE_AUX_VIEW_TYPES]);
+            const foreshadowingOpt = listEl.children.find(o => o.getAttribute('data-option-value') === 'foreshadowing-view')!;
+            foreshadowingOpt.dispatch('click', {});
             await Promise.resolve();
             expect(ctrl.getAuxState().viewType).toBe('foreshadowing-view');
             const lock = h.bodyEl.findByClass('wn-immersive-mobile-aux-lock-btn')!;
@@ -6810,6 +6821,32 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
                 viewType: 'foreshadowing-view', isLocked: true
             });
 
+            await h.mgr.exitImmersiveMode();
+        } finally {
+            h.restorePlatform();
+        }
+    });
+
+    it('switches mobile aux view via SingleSelectDropdown popover without native select', async () => {
+        const h = await setupMobileHarness({
+            mobileAuxPanel: { viewType: 'outline', isOpen: true, isMinimized: false }
+        });
+
+        try {
+            await h.mgr.toggleImmersiveMode();
+            const ctrl = h.mgr.getMobileController()!;
+            const select = h.bodyEl.findByClass('wn-immersive-mobile-aux-select')!;
+            expect(select).not.toBeNull();
+            select.dispatch('click', { stopPropagation: vi.fn() });
+            const popover = h.bodyEl.findByClass('wn-multiselect-popover')!;
+            expect(popover).not.toBeNull();
+            const listEl = popover.findByClass('wn-multiselect-popover-list')!;
+            expect(listEl.children.map(o => o.getAttribute('data-option-value'))).toEqual([...MOBILE_IMMERSIVE_AUX_VIEW_TYPES]);
+            const foreshadowingOpt = listEl.children.find(o => o.getAttribute('data-option-value') === 'foreshadowing-view')!;
+            foreshadowingOpt.dispatch('click', {});
+            await Promise.resolve();
+            expect(ctrl.getAuxState().viewType).toBe('foreshadowing-view');
+            expect(h.bodyEl.findByClass('wn-multiselect-popover')).toBeNull();
             await h.mgr.exitImmersiveMode();
         } finally {
             h.restorePlatform();

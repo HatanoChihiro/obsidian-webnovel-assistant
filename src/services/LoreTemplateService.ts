@@ -38,6 +38,11 @@ const BUILT_IN_KEYS = new Set([
 	'關係',
 	'関係',
 	'関係性',
+	'evolution',
+	'evolutions',
+	'演变',
+	'演變',
+	'変遷',
 ]);
 
 const RELATION_KEYS = new Set([
@@ -231,13 +236,13 @@ function matchColonFieldLine(line: string): ColonFieldMatch | null {
 		return null;
 	}
 
-	if (/[。，！？!?,;；]/.test(label)) {
-		return null;
-	}
-
 	const val = match[5];
 	const marker = match[2] || '';
 	const lowerLabel = label.toLowerCase();
+
+	if (!marker && /[。，！？!?,;；]/.test(label)) {
+		return null;
+	}
 
 	// Reject recognized URL schemes and actual :// URLs
 	if (!marker) {

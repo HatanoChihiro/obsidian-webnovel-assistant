@@ -115,7 +115,7 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 		// 短词标记嵌在默认优先级的外框内，避免切开整段对话的边框。
 		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
-			mouseover(e: MouseEvent, _view: EditorView) {
+			mouseover(e: MouseEvent, view: EditorView) {
 				const target = (e.target as HTMLElement)?.closest('.wn-character-match') as HTMLElement;
 				if (!target) return;
 				if (!isLorePopoverEnabled(plugin.settings)) return;
@@ -126,11 +126,12 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 				if (characterName && bookPath && plugin.characterManager) {
 					const charEntry = plugin.characterManager.getCharacterFile(bookPath, characterName);
 					if (charEntry) {
-						new LoreHoverPopover(target, charEntry, plugin, false, bookPath);
+						const chapterFile = view?.state?.field?.(editorInfoField, false)?.file ?? null;
+						new LoreHoverPopover(target, charEntry, plugin, false, bookPath, { chapterFile });
 					}
 				}
 			},
-			click(e: MouseEvent, _view: EditorView) {
+			click(e: MouseEvent, view: EditorView) {
 				const target = (e.target as HTMLElement)?.closest('.wn-character-match') as HTMLElement;
 				if (!target) return;
 				if (!isLorePopoverEnabled(plugin.settings)) return;
@@ -141,7 +142,8 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 				if (characterName && bookPath && plugin.characterManager) {
 					const charEntry = plugin.characterManager.getCharacterFile(bookPath, characterName);
 					if (charEntry) {
-						new LoreHoverPopover(target, charEntry, plugin, true, bookPath);
+						const chapterFile = view?.state?.field?.(editorInfoField, false)?.file ?? null;
+						new LoreHoverPopover(target, charEntry, plugin, true, bookPath, { chapterFile });
 					}
 				}
 			},
@@ -175,7 +177,8 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 							if (characterName && bookPath && plugin.characterManager) {
 								const charEntry = plugin.characterManager.getCharacterFile(bookPath, characterName);
 								if (charEntry) {
-									new LoreHoverPopover(target, charEntry, plugin, true, bookPath);
+									const chapterFile = view?.state?.field?.(editorInfoField, false)?.file ?? null;
+									new LoreHoverPopover(target, charEntry, plugin, true, bookPath, { chapterFile });
 								}
 							}
 						}

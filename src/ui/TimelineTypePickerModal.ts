@@ -1,6 +1,9 @@
-import { Modal, Setting, type App } from 'obsidian';
+import { Modal, Setting, type App, type TFile } from 'obsidian';
 import { t } from '../i18n';
+import { ChapterSorter, type ChapterSorterContext } from '../services/ChapterSorter';
+import { parseTimelineChapterList } from '../services/TimelineManager';
 import { getTimelineTypeColor } from '../utils/timelineColors';
+import { SearchableSelect, type SearchableSelectOption } from './components/SearchableSelect';
 
 export interface TimelineTypePickerModalOptions {
 	title: string;
@@ -18,6 +21,20 @@ export interface TimelineLorePickerModalOptions {
 	onCancel?: () => void;
 }
 
+export interface TimelineChapterOption {
+	id: string;
+	label: string;
+	linkText: string;
+}
+
+export interface TimelineChapterPickerModalOptions {
+	title: string;
+	chapterOptions: readonly TimelineChapterOption[];
+	selectedIds?: readonly string[];
+	onConfirm: (selectedLinkTexts: string[]) => void | Promise<void>;
+	onCancel?: () => void;
+}
+
 export interface TimelineEndNodeOption {
 	ref: string;
 	label: string;
@@ -31,74 +48,101 @@ export interface TimelineEventMetaModalOptions {
 	selectedLores?: readonly string[];
 	endNodeOptions?: readonly TimelineEndNodeOption[];
 	currentEndNode?: string;
-	onConfirm: (result: { type: string | undefined; lores: string[]; endNode?: string }) => void | Promise<void>;
+	showDescriptionInput?: boolean;
+	initialDescription?: string;
+	descriptionPlaceholder?: string;
+	onConfirm: (result: { description?: string; type: string | undefined; lores: string[]; endNode?: string }) => void | Promise<void>;
 	onCancel?: () => void;
 }
 
-export function renderSearchableLoreSection(
-	parent: HTMLElement,
-	loreOptions: readonly string[],
-	selectedSet: Set<string>,
-	autoFocusSearch = false
-): void {
-	const section = parent.createDiv('wn-timeline-lore-picker-section');
+interface SearchableMultiSelectOption {
+	id: string;
+	label: string;
+}
+
+function renderSearchableMultiSelectSection(options: {
+	parent: HTMLElement;
+	labelText: string;
+	searchPlaceholder: string;
+	emptyOptionsText: string;
+	noMatchText: string;
+	items: readonly SearchableMultiSelectOption[];
+	selectedSet: Set<string>;
+	autoFocusSearch?: boolean;
+	multiTokenSearch?: boolean;
+	chipOrder?: 'selection' | 'options';
+}): (() => void) | undefined {
+	const section = options.parent.createDiv('wn-timeline-lore-picker-section');
 	section.createEl('label', {
 		cls: 'wn-timeline-form-label',
-		text: t('modal.related-lore-optional')
+		text: options.labelText
 	});
 
-	const allLores = [...new Set([
-		...loreOptions.map(l => l.trim()).filter(Boolean),
-		...Array.from(selectedSet)
-	])];
-
+	const allItems = options.items;
+	const itemById = new Map(allItems.map(item => [item.id, item]));
 	const selectedRow = section.createDiv('wn-timeline-lore-picker-selected');
 	const searchInput = section.createEl('input', {
 		type: 'text',
 		cls: 'wn-timeline-form-input wn-timeline-lore-picker-search',
-		placeholder: t('timeline.search-lore-placeholder')
+		placeholder: options.searchPlaceholder
 	});
 	const listEl = section.createDiv('wn-timeline-lore-picker-list');
 
 	const renderSelectedChips = () => {
 		selectedRow.empty();
-		if (selectedSet.size === 0) {
+		if (options.selectedSet.size === 0) {
 			selectedRow.addClass('is-empty');
 			return;
 		}
 		selectedRow.removeClass('is-empty');
-		for (const lore of selectedSet) {
+		const chipItems = options.chipOrder === 'options'
+			? allItems.filter(item => options.selectedSet.has(item.id))
+			: Array.from(options.selectedSet)
+				.map(id => itemById.get(id))
+				.filter((item): item is SearchableMultiSelectOption => Boolean(item));
+		for (const item of chipItems) {
 			const chip = selectedRow.createEl('button', {
 				type: 'button',
 				cls: 'wn-timeline-lore-picker-selected-chip'
 			});
-			chip.createSpan({ text: lore });
+			chip.createSpan({ text: item.label });
 			chip.createSpan({ cls: 'wn-timeline-lore-picker-chip-remove', text: '×' });
 			chip.onclick = () => {
-				selectedSet.delete(lore);
+				options.selectedSet.delete(item.id);
 				renderSelectedChips();
-				renderLoreList();
+				renderList();
 			};
 		}
 	};
 
-	const renderLoreList = () => {
+	const renderList = () => {
 		listEl.empty();
-		const keyword = searchInput.value.trim().toLowerCase();
-		const matched = keyword
-			? allLores.filter(lore => lore.toLowerCase().includes(keyword))
-			: allLores;
+		const query = searchInput.value.trim().toLowerCase();
+		let matched: readonly SearchableMultiSelectOption[];
+		if (!query) {
+			matched = allItems;
+		} else if (options.multiTokenSearch) {
+			const tokens = query.split(/\s+/).filter(Boolean);
+			matched = tokens.length > 0
+				? allItems.filter(item => {
+					const lower = item.label.toLowerCase();
+					return tokens.every(tok => lower.includes(tok));
+				})
+				: allItems;
+		} else {
+			matched = allItems.filter(item => item.label.toLowerCase().includes(query));
+		}
 
 		if (matched.length === 0) {
 			listEl.createDiv({
 				cls: 'wn-timeline-lore-picker-empty',
-				text: allLores.length === 0 ? t('timeline.no-lore-options') : t('timeline.no-matching-lore')
+				text: allItems.length === 0 ? options.emptyOptionsText : options.noMatchText
 			});
 			return;
 		}
 
-		for (const lore of matched) {
-			const isSelected = selectedSet.has(lore);
+		for (const item of matched) {
+			const isSelected = options.selectedSet.has(item.id);
 			const itemBtn = listEl.createEl('button', {
 				type: 'button',
 				cls: `wn-timeline-lore-picker-option${isSelected ? ' is-selected' : ''}`
@@ -107,31 +151,56 @@ export function renderSearchableLoreSection(
 				cls: 'wn-timeline-lore-picker-check',
 				text: isSelected ? '✓' : ''
 			});
-			itemBtn.createSpan({ text: lore });
+			itemBtn.createSpan({ text: item.label });
 			itemBtn.onclick = () => {
-				if (selectedSet.has(lore)) {
-					selectedSet.delete(lore);
+				if (options.selectedSet.has(item.id)) {
+					options.selectedSet.delete(item.id);
 				} else {
-					selectedSet.add(lore);
+					options.selectedSet.add(item.id);
 				}
 				renderSelectedChips();
-				renderLoreList();
+				renderList();
 			};
 		}
 	};
 
-	searchInput.addEventListener('input', renderLoreList);
+	searchInput.addEventListener('input', renderList);
 	renderSelectedChips();
-	renderLoreList();
+	renderList();
 
-	if (autoFocusSearch) {
+	if (options.autoFocusSearch) {
 		const win = searchInput.ownerDocument?.defaultView ?? window;
-		win.setTimeout(() => {
+		const timerId = win.setTimeout(() => {
 			if (searchInput.isConnected !== false) {
 				searchInput.focus();
 			}
 		}, 30);
+		return () => win.clearTimeout?.(timerId);
 	}
+	return undefined;
+}
+
+export function renderSearchableLoreSection(
+	parent: HTMLElement,
+	loreOptions: readonly string[],
+	selectedSet: Set<string>,
+	autoFocusSearch = false
+): (() => void) | undefined {
+	const allLores = [...new Set([
+		...loreOptions.map(l => l.trim()).filter(Boolean),
+		...Array.from(selectedSet)
+	])];
+	return renderSearchableMultiSelectSection({
+		parent,
+		labelText: t('modal.related-lore-optional'),
+		searchPlaceholder: t('timeline.search-lore-placeholder'),
+		emptyOptionsText: t('timeline.no-lore-options'),
+		noMatchText: t('timeline.no-matching-lore'),
+		items: allLores.map(lore => ({ id: lore, label: lore })),
+		selectedSet,
+		autoFocusSearch,
+		chipOrder: 'selection'
+	});
 }
 
 interface TypePickerSectionOptions {
@@ -256,7 +325,7 @@ export class TimelineTypePickerModal extends Modal {
 		private readonly options: TimelineTypePickerModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-timeline-type-picker-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell', 'wn-timeline-type-picker-modal');
 	}
 
 	onOpen(): void {
@@ -264,6 +333,8 @@ export class TimelineTypePickerModal extends Modal {
 		contentEl.empty();
 
 		new Setting(contentEl).setName(this.options.title).setHeading();
+
+		const body = contentEl.createDiv('wn-modal-scroll-body');
 
 		const currentClean = this.options.currentType?.trim() || '';
 
@@ -274,7 +345,7 @@ export class TimelineTypePickerModal extends Modal {
 			void this.options.onSelect(nextType);
 		};
 
-		renderTypePickerSection(contentEl, {
+		renderTypePickerSection(body, {
 			typeOptions: this.options.typeOptions,
 			initialType: currentClean,
 			inlineConfirm: true,
@@ -296,13 +367,14 @@ export class TimelineTypePickerModal extends Modal {
  */
 export class TimelineLorePickerModal extends Modal {
 	private submitted = false;
+	private cleanupFocusTimer: (() => void) | undefined;
 
 	constructor(
 		app: App,
 		private readonly options: TimelineLorePickerModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-timeline-type-picker-modal', 'wn-timeline-lore-picker-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell', 'wn-timeline-type-picker-modal', 'wn-timeline-lore-picker-modal');
 	}
 
 	onOpen(): void {
@@ -311,13 +383,15 @@ export class TimelineLorePickerModal extends Modal {
 
 		new Setting(contentEl).setName(this.options.title).setHeading();
 
+		const body = contentEl.createDiv('wn-modal-scroll-body');
+
 		const selectedSet = new Set(
 			(this.options.selectedLores || []).map(l => l.trim()).filter(Boolean)
 		);
 
-		renderSearchableLoreSection(contentEl, this.options.loreOptions, selectedSet, true);
+		this.cleanupFocusTimer = renderSearchableLoreSection(body, this.options.loreOptions, selectedSet, true);
 
-		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns');
+		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns wn-modal-pinned-footer');
 		const cancelBtn = footer.createEl('button', {
 			type: 'button',
 			cls: 'wn-timeline-action-btn',
@@ -339,6 +413,161 @@ export class TimelineLorePickerModal extends Modal {
 	}
 
 	onClose(): void {
+		this.cleanupFocusTimer?.();
+		this.cleanupFocusTimer = undefined;
+		this.contentEl.empty();
+		if (!this.submitted) {
+			this.options.onCancel?.();
+		}
+	}
+}
+
+export function buildTimelineChapterPickerData(
+	app: App,
+	plugin: ChapterSorterContext,
+	bookFolder: string,
+	chapters: readonly TFile[],
+	rawChapterString?: string,
+	timelineFilePath?: string
+): { chapterOptions: TimelineChapterOption[]; selectedIds: string[] } {
+	const eligibleChapters = [...chapters];
+	const referenceIndex = ChapterSorter.createReferenceIndex(app, plugin, bookFolder, {
+		eligibleChapters,
+		sourcePath: timelineFilePath
+	});
+
+	const chapterOptions: TimelineChapterOption[] = [];
+	const seenOptionIds = new Set<string>();
+	for (const file of chapters) {
+		if (seenOptionIds.has(file.path)) continue;
+		seenOptionIds.add(file.path);
+		const linkText = ChapterSorter.generateChapterLinktext(app, plugin, file, bookFolder, {
+			sourcePath: timelineFilePath,
+			eligibleChapters
+		});
+		const label = file.basename !== file.basename.trim()
+			? file.basename
+			: linkText;
+		chapterOptions.push({
+			id: file.path,
+			label,
+			linkText
+		});
+	}
+
+	const selectedIds: string[] = [];
+	const seenSelectedIds = new Set<string>();
+	const existingLinks = parseTimelineChapterList(rawChapterString);
+	for (const rawLink of existingLinks) {
+		const resolved = referenceIndex.resolve(rawLink);
+		if (resolved) {
+			if (!seenOptionIds.has(resolved.path)) {
+				seenOptionIds.add(resolved.path);
+				const linkText = ChapterSorter.generateChapterLinktext(app, plugin, resolved, bookFolder, {
+					sourcePath: timelineFilePath,
+					eligibleChapters
+				});
+				const label = resolved.basename !== resolved.basename.trim()
+					? resolved.basename
+					: linkText;
+				chapterOptions.push({
+					id: resolved.path,
+					label,
+					linkText
+				});
+			}
+			if (!seenSelectedIds.has(resolved.path)) {
+				seenSelectedIds.add(resolved.path);
+				selectedIds.push(resolved.path);
+			}
+		} else {
+			const fallbackId = `raw:${rawLink}`;
+			if (!seenOptionIds.has(fallbackId)) {
+				seenOptionIds.add(fallbackId);
+				chapterOptions.push({
+					id: fallbackId,
+					label: ChapterSorter.extractWikilinkDisplay(rawLink) || rawLink,
+					linkText: rawLink
+				});
+			}
+			if (!seenSelectedIds.has(fallbackId)) {
+				seenSelectedIds.add(fallbackId);
+				selectedIds.push(fallbackId);
+			}
+		}
+	}
+
+	return { chapterOptions, selectedIds };
+}
+
+/**
+ * 带搜索框的章节多选弹窗（用于从时间线事件卡片直接勾选/取消关联多个章节）。
+ */
+export class TimelineChapterPickerModal extends Modal {
+	private submitted = false;
+	private cleanupFocusTimer: (() => void) | undefined;
+
+	constructor(
+		app: App,
+		private readonly options: TimelineChapterPickerModalOptions
+	) {
+		super(app);
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell', 'wn-timeline-type-picker-modal', 'wn-timeline-lore-picker-modal');
+	}
+
+	onOpen(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+
+		new Setting(contentEl).setName(this.options.title).setHeading();
+
+		const body = contentEl.createDiv('wn-modal-scroll-body');
+		const allOptions = [...this.options.chapterOptions];
+		const optionById = new Map(allOptions.map(opt => [opt.id, opt]));
+		const selectedSet = new Set(
+			(this.options.selectedIds || []).filter(id => optionById.has(id))
+		);
+
+		this.cleanupFocusTimer = renderSearchableMultiSelectSection({
+			parent: body,
+			labelText: t('modal.related-chapters-optional'),
+			searchPlaceholder: t('timeline.search-chapter-placeholder'),
+			emptyOptionsText: t('timeline.no-chapter-options'),
+			noMatchText: t('timeline.no-matching-chapter'),
+			items: allOptions,
+			selectedSet,
+			autoFocusSearch: true,
+			multiTokenSearch: true,
+			chipOrder: 'options'
+		});
+
+		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns wn-modal-pinned-footer');
+		const cancelBtn = footer.createEl('button', {
+			type: 'button',
+			cls: 'wn-timeline-action-btn',
+			text: t('common.cancel')
+		});
+		cancelBtn.onclick = () => this.close();
+
+		const confirmBtn = footer.createEl('button', {
+			type: 'button',
+			cls: 'mod-cta wn-timeline-action-btn wn-timeline-lore-picker-confirm-btn',
+			text: t('common.confirm')
+		});
+		confirmBtn.onclick = () => {
+			if (this.submitted) return;
+			this.submitted = true;
+			const selectedLinkTexts = allOptions
+				.filter(opt => selectedSet.has(opt.id))
+				.map(opt => opt.linkText);
+			this.close();
+			void this.options.onConfirm(selectedLinkTexts);
+		};
+	}
+
+	onClose(): void {
+		this.cleanupFocusTimer?.();
+		this.cleanupFocusTimer = undefined;
 		this.contentEl.empty();
 		if (!this.submitted) {
 			this.options.onCancel?.();
@@ -351,13 +580,14 @@ export class TimelineLorePickerModal extends Modal {
  */
 export class TimelineEventMetaModal extends Modal {
 	private submitted = false;
+	private focusTimer: { win: Window; id: number } | null = null;
 
 	constructor(
 		app: App,
 		private readonly options: TimelineEventMetaModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-timeline-type-picker-modal', 'wn-timeline-event-meta-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell', 'wn-timeline-type-picker-modal', 'wn-timeline-event-meta-modal');
 	}
 
 	onOpen(): void {
@@ -366,31 +596,69 @@ export class TimelineEventMetaModal extends Modal {
 
 		new Setting(contentEl).setName(this.options.title).setHeading();
 
+		const body = contentEl.createDiv('wn-modal-scroll-body');
+
 		let selectedType = this.options.currentType?.trim() || '';
 		let selectedEndNode = this.options.currentEndNode?.trim() || '';
 		const selectedLores = new Set(
 			(this.options.selectedLores || []).map(l => l.trim()).filter(Boolean)
 		);
 
+		let descInput: HTMLInputElement | null = null;
 		let customInput!: HTMLInputElement;
 		const commit = () => {
 			if (this.submitted) return;
 			this.submitted = true;
 			const finalType = (customInput.value.trim() || selectedType).trim() || undefined;
+			const finalDescription = descInput ? descInput.value.trim() : undefined;
 			this.close();
 			void this.options.onConfirm({
+				description: finalDescription,
 				type: finalType,
 				lores: Array.from(selectedLores),
 				endNode: selectedEndNode || undefined
 			});
 		};
 
+		// 0. 可选事件内容输入框（节点下直接新增事件卡片时显示，可留空创建空白卡）
+		if (this.options.showDescriptionInput) {
+			body.createEl('label', {
+				cls: 'wn-timeline-form-label',
+				text: t('modal.event-description')
+			});
+			descInput = body.createEl('input', {
+				type: 'text',
+				cls: 'wn-timeline-form-input wn-timeline-event-meta-desc-input',
+				placeholder: this.options.descriptionPlaceholder || t('timeline.pending-quick-add-placeholder')
+			});
+			if (this.options.initialDescription) {
+				descInput.value = this.options.initialDescription;
+			}
+			descInput.addEventListener('keydown', (e: KeyboardEvent) => {
+				if (e.key === 'Enter' && !e.isComposing) {
+					e.preventDefault();
+					commit();
+				}
+			});
+			const win = descInput.ownerDocument?.defaultView ?? window;
+			const targetInput = descInput;
+			this.focusTimer = {
+				win,
+				id: win.setTimeout(() => {
+					this.focusTimer = null;
+					if (targetInput.isConnected !== false) {
+						targetInput.focus();
+					}
+				}, 30)
+			};
+		}
+
 		// 1. 类型选择区
-		contentEl.createEl('label', {
+		body.createEl('label', {
 			cls: 'wn-timeline-form-label',
 			text: t('modal.type-optional')
 		});
-		const typePicker = renderTypePickerSection(contentEl, {
+		const typePicker = renderTypePickerSection(body, {
 			typeOptions: this.options.typeOptions,
 			initialType: selectedType,
 			onChipSelect: (value) => {
@@ -411,35 +679,41 @@ export class TimelineEventMetaModal extends Modal {
 		// 2. 可选持续至结束节点
 		const endNodeOptions = this.options.endNodeOptions || [];
 		if (endNodeOptions.length > 0 || selectedEndNode) {
-			contentEl.createEl('label', {
+			body.createEl('label', {
 				cls: 'wn-timeline-form-label',
 				text: t('timeline.end-node-optional')
 			});
-			const endNodeSelect = contentEl.createEl('select', {
-				cls: 'wn-timeline-form-input wn-timeline-end-node-select'
-			});
-			endNodeSelect.createEl('option', { value: '', text: t('timeline.no-end-node') });
+			const endOpts: SearchableSelectOption[] = [];
 			const hasCurrent = selectedEndNode && endNodeOptions.some(opt => opt.ref === selectedEndNode);
 			if (selectedEndNode && !hasCurrent) {
-				endNodeSelect.createEl('option', {
+				endOpts.push({
 					value: selectedEndNode,
-					text: `${selectedEndNode} (${t('timeline.missing-end-node')})`
+					label: `${selectedEndNode} (${t('timeline.missing-end-node')})`
 				});
 			}
 			for (const opt of endNodeOptions) {
-				endNodeSelect.createEl('option', { value: opt.ref, text: opt.label });
+				endOpts.push({ value: opt.ref, label: opt.label });
 			}
-			endNodeSelect.value = selectedEndNode;
-			endNodeSelect.addEventListener('change', () => {
-				selectedEndNode = endNodeSelect.value.trim();
+			new SearchableSelect({
+				container: body,
+				cls: 'wn-timeline-end-node-select',
+				inputCls: 'wn-timeline-form-input',
+				ariaLabel: t('timeline.end-node-optional'),
+				placeholder: t('modal.search-end-node'),
+				emptyOptionLabel: t('timeline.no-end-node'),
+				options: endOpts,
+				value: selectedEndNode,
+				onChange: (value) => {
+					selectedEndNode = value.trim();
+				}
 			});
 		}
 
 		// 3. 可搜索设定多选区
-		renderSearchableLoreSection(contentEl, this.options.loreOptions, selectedLores, false);
+		renderSearchableLoreSection(body, this.options.loreOptions, selectedLores, false);
 
 		// 3. 底部确认/取消按钮
-		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns');
+		const footer = contentEl.createDiv('wn-base-button-container wn-timeline-form-btns wn-modal-pinned-footer');
 		const cancelBtn = footer.createEl('button', {
 			type: 'button',
 			cls: 'wn-timeline-action-btn',
@@ -456,6 +730,10 @@ export class TimelineEventMetaModal extends Modal {
 	}
 
 	onClose(): void {
+		if (this.focusTimer) {
+			this.focusTimer.win.clearTimeout?.(this.focusTimer.id);
+			this.focusTimer = null;
+		}
 		this.contentEl.empty();
 		if (!this.submitted) {
 			this.options.onCancel?.();

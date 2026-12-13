@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ForeshadowingManager } from '../src/services/ForeshadowingManager';
-import { ForeshadowingStatus } from '../src/types/foreshadowing';
+import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../src/types/foreshadowing';
+import { matchExpectedRecoveryReminders } from '../src/services/ForeshadowingReminderService';
+import type { TimelineEntry } from '../src/services/timeline/TimelineModel';
 import { ChapterSorter } from '../src/services/ChapterSorter';
 import { TFile } from 'obsidian';
 import * as pathUtils from '../src/utils/path';
@@ -664,6 +666,262 @@ describe('ForeshadowingManager', () => {
             await destroyPromise;
             await pendingToggle;
             expect(writeFinished).toBe(true);
+        });
+    });
+
+    describe('Planned Foreshadowing, Editing, and Expected Recovery', () => {
+        it('should add planned foreshadowing without quotes and transition to Pending when linked from text', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const fFile = Object.assign(new TFile(), {
+                name: 'Foreshadowing.md',
+                path: 'Book 1/Foreshadowing.md',
+                basename: 'Foreshadowing',
+                extension: 'md'
+            });
+            const chFile = Object.assign(new TFile(), {
+                name: '第5章.md',
+                path: 'Book 1/第5章.md',
+                basename: '第5章',
+                extension: 'md',
+                parent: { path: 'Book 1' }
+            });
+            vi.mocked(pathUtils.findBookRoot).mockReturnValue('Book 1');
+            mockApp.vault.getAbstractFileByPath.mockImplementation((p: string) =>
+                p === fFile.path ? fFile : null
+            );
+
+            let fileContent = '';
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                fileContent = cb(fileContent);
+                return fileContent;
+            });
+
+            const addRes = await manager.addPlannedForeshadowing('Book 1', {
+                description: '星辰玉佩身世之谜',
+                tags: ['身世'],
+                expectedRecovery: { kind: 'chapter-range', startChapter: 45, endChapter: 55 },
+                important: true
+            });
+            expect(addRes.created).toBe(true);
+            expect(fileContent).toContain('<!-- wn-important -->');
+            expect(fileContent).toContain('<!-- wn-created: 2023-01-01 12:00 -->');
+            expect(fileContent).toContain('<!-- wn-expected-recovery: chapter-range:45-55 -->');
+            expect(fileContent).not.toContain('> [[]]');
+
+            const parsedPlanned = manager.parseEntries(fileContent);
+            expect(parsedPlanned).toHaveLength(1);
+            expect(parsedPlanned[0].status).toBe(ForeshadowingStatus.Planned);
+            expect(parsedPlanned[0].contents).toEqual([]);
+            expect(parsedPlanned[0].createdAt).toBe('2023-01-01 12:00');
+            expect(parsedPlanned[0].expectedRecovery).toEqual({
+                kind: 'chapter-range',
+                startChapter: 45,
+                endChapter: 55
+            });
+
+            // Duplicate planned description should be rejected
+            const dupRes = await manager.addPlannedForeshadowing('Book 1', {
+                description: '星辰玉佩身世之谜',
+                tags: []
+            });
+            expect(dupRes.created).toBe(false);
+
+            // Linking from chapter text merges quote and transitions Planned -> Pending
+            const linkRes = await manager.addForeshadowing(chFile, '玉佩泛起微光', '星辰玉佩身世之谜', ['道具']);
+            expect(linkRes.merged).toBe(true);
+            const afterLink = manager.parseEntries(fileContent);
+            expect(afterLink).toHaveLength(1);
+            expect(afterLink[0].status).toBe(ForeshadowingStatus.Pending);
+            expect(afterLink[0].contents).toHaveLength(1);
+            expect(afterLink[0].contents[0].text).toBe('玉佩泛起微光');
+            expect(afterLink[0].tags).toEqual(['身世', '道具']);
+            expect(afterLink[0].expectedRecovery).toEqual({
+                kind: 'chapter-range',
+                startChapter: 45,
+                endChapter: 55
+            });
+        });
+
+        it('should round-trip all 4 expected recovery kinds and support full editing via updateForeshadowingEntry', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const fFile = Object.assign(new TFile(), {
+                name: 'Foreshadowing.md',
+                path: 'Book 1/Foreshadowing.md',
+                basename: 'Foreshadowing',
+                extension: 'md'
+            });
+
+            let fileContent = [
+                manager.formatEntry({
+                    sourceFile: '',
+                    content: '',
+                    description: '线索甲',
+                    tags: ['主线'],
+                    status: ForeshadowingStatus.Planned,
+                    createdAt: '2026-01-01 09:00',
+                    expectedRecovery: { kind: 'chapter', startChapter: 20 }
+                }),
+                manager.formatEntry({
+                    sourceFile: '',
+                    content: '',
+                    description: '线索乙',
+                    tags: [],
+                    status: ForeshadowingStatus.Planned,
+                    createdAt: '2026-01-01 09:05',
+                    expectedRecovery: {
+                        kind: 'timeline-range',
+                        startNode: '初入山门',
+                        startNodeId: 'nd_a',
+                        endNode: '试炼大会',
+                        endNodeId: 'nd_b'
+                    }
+                })
+            ].join('');
+
+            const parsed = manager.parseEntries(fileContent);
+            expect(parsed).toHaveLength(2);
+            expect(parsed[0].expectedRecovery).toEqual({ kind: 'chapter', startChapter: 20 });
+            expect(parsed[1].expectedRecovery).toEqual({
+                kind: 'timeline-range',
+                startNode: '初入山门',
+                startNodeId: 'nd_a',
+                endNode: '试炼大会',
+                endNodeId: 'nd_b'
+            });
+
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                fileContent = cb(fileContent);
+                return fileContent;
+            });
+
+            // Conflict check when renaming to existing description
+            const conflictRes = await manager.updateForeshadowingEntry(fFile, '线索甲', {
+                description: '线索乙',
+                tags: ['主线'],
+                status: ForeshadowingStatus.Planned
+            });
+            expect(conflictRes.success).toBe(false);
+            expect(conflictRes.conflict).toBe(true);
+
+            // Valid update: rename + change expected recovery + status
+            const okRes = await manager.updateForeshadowingEntry(fFile, '线索甲', {
+                description: '线索甲-修订',
+                tags: ['主线', '高潮'],
+                status: ForeshadowingStatus.Pending,
+                expectedRecovery: {
+                    kind: 'timeline-node',
+                    startNode: '决战前夜',
+                    startNodeId: 'nd_c'
+                },
+                important: true
+            });
+            expect(okRes.success).toBe(true);
+
+            const reparsed = manager.parseEntries(fileContent);
+            const updated = reparsed.find(e => e.description === '线索甲-修订');
+            expect(updated).toBeDefined();
+            expect(updated?.status).toBe(ForeshadowingStatus.Pending);
+            expect(updated?.important).toBe(true);
+            expect(updated?.tags).toEqual(['主线', '高潮']);
+            expect(updated?.expectedRecovery).toEqual({
+                kind: 'timeline-node',
+                startNode: '决战前夜',
+                startNodeId: 'nd_c'
+            });
+        });
+
+        it('should restore deprecated planned foreshadowing back to Planned when it has no quotes', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const fFile = Object.assign(new TFile(), {
+                name: 'Foreshadowing.md',
+                path: 'Book 1/Foreshadowing.md',
+                basename: 'Foreshadowing',
+                extension: 'md'
+            });
+            let fileContent = manager.formatEntry({
+                sourceFile: '',
+                content: '',
+                description: '待埋设条目',
+                tags: [],
+                status: ForeshadowingStatus.Planned,
+                createdAt: '2026-01-01 10:00'
+            });
+
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                fileContent = cb(fileContent);
+                return fileContent;
+            });
+
+            expect(await manager.markAsDeprecated(fFile, '待埋设条目')).toBe(true);
+            expect(manager.parseEntries(fileContent)[0].status).toBe(ForeshadowingStatus.Deprecated);
+
+            expect(await manager.markAsPending(fFile, '待埋设条目')).toBe(true);
+            expect(manager.parseEntries(fileContent)[0].status).toBe(ForeshadowingStatus.Planned);
+        });
+
+        it('should match upcoming, current, and overdue reminders for chapter and timeline expectations', () => {
+            const timelineEntries: TimelineEntry[] = [
+                { time: '春季启程', nodeId: 'nd_1', description: '', chapter: '', rawBlock: '' },
+                { time: '夏季比武', nodeId: 'nd_2', description: '', chapter: '', rawBlock: '' },
+                { time: '秋季秘境（改名后）', nodeId: 'nd_3', description: '', chapter: '', rawBlock: '' },
+                { time: '冬季决战', nodeId: 'nd_4', description: '', chapter: '', rawBlock: '' }
+            ];
+
+            const makeEntry = (
+                description: string,
+                status: ForeshadowingStatus,
+                expectedRecovery: ParsedForeshadowingEntry['expectedRecovery']
+            ): ParsedForeshadowingEntry => ({
+                sourceFile: '',
+                createdAt: '',
+                contents: [],
+                description,
+                tags: [],
+                status,
+                expectedRecovery
+            });
+
+            const entries: ParsedForeshadowingEntry[] = [
+                makeEntry('单章超期', ForeshadowingStatus.Pending, { kind: 'chapter', startChapter: 10 }),
+                makeEntry('单章当前', ForeshadowingStatus.Planned, { kind: 'chapter', startChapter: 12 }),
+                makeEntry('单章即将到来', ForeshadowingStatus.Pending, { kind: 'chapter', startChapter: 15 }),
+                makeEntry('单章太远不提醒', ForeshadowingStatus.Pending, { kind: 'chapter', startChapter: 20 }),
+                makeEntry('区间当前', ForeshadowingStatus.PartiallyRecovered, { kind: 'chapter-range', startChapter: 11, endChapter: 14 }),
+                makeEntry('已回收不提醒', ForeshadowingStatus.Recovered, { kind: 'chapter', startChapter: 12 }),
+                makeEntry('时间节点即将到来', ForeshadowingStatus.Pending, { kind: 'timeline-node', startNode: '秋季秘境', startNodeId: 'nd_3' }),
+                makeEntry('时间节点已超期', ForeshadowingStatus.Pending, { kind: 'timeline-node', startNode: '春季启程', startNodeId: 'nd_1' }),
+                makeEntry('时间范围当前', ForeshadowingStatus.Planned, {
+                    kind: 'timeline-range',
+                    startNode: '夏季比武',
+                    startNodeId: 'nd_2',
+                    endNode: '秋季秘境',
+                    endNodeId: 'nd_3'
+                })
+            ];
+
+            const reminders = matchExpectedRecoveryReminders({
+                entries,
+                currentChapterNumber: 12,
+                timelineEntries,
+                currentTimelineNodeIndices: [1] // 夏季比武
+            });
+
+            const byDesc = new Map(reminders.map(r => [r.entry.description, r]));
+            expect(byDesc.get('单章超期')?.urgency).toBe('overdue');
+            expect(byDesc.get('单章当前')?.urgency).toBe('current');
+            expect(byDesc.get('单章即将到来')?.urgency).toBe('upcoming');
+            expect(byDesc.has('单章太远不提醒')).toBe(false);
+            expect(byDesc.get('区间当前')?.urgency).toBe('current');
+            expect(byDesc.has('已回收不提醒')).toBe(false);
+            expect(byDesc.get('时间节点即将到来')?.urgency).toBe('upcoming');
+            expect(byDesc.get('时间节点即将到来')?.targetLabel).toBe('秋季秘境（改名后）');
+            expect(byDesc.get('时间节点已超期')?.urgency).toBe('overdue');
+            expect(byDesc.get('时间范围当前')?.urgency).toBe('current');
+
+            // Overdue items should be ordered before current and upcoming
+            const urgencies = reminders.map(r => r.urgency);
+            expect(urgencies.indexOf('overdue')).toBeLessThan(urgencies.indexOf('current'));
+            expect(urgencies.lastIndexOf('current')).toBeLessThan(urgencies.indexOf('upcoming'));
         });
     });
 });

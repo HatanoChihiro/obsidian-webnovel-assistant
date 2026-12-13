@@ -27,7 +27,7 @@
 }
 
 .wn-writing-journey-malformed-text {
-	font-size: var(--font-ui-medium);
+	font-size: var(--wn-font-body);
 	line-height: 1.4;
 }
 
@@ -65,7 +65,7 @@
 }
 
 .wn-writing-journey-time {
-	font-size: var(--font-ui-smaller);
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -76,9 +76,10 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	padding: 2px 8px;
+	padding: 3px 8px;
 	border-radius: 4px;
-	font-size: var(--font-ui-smaller);
+	font-size: var(--wn-font-badge);
+	line-height: 1;
 	font-weight: 500;
 	flex-shrink: 0;
 	background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
@@ -141,7 +142,7 @@
 }
 
 .wn-writing-journey-title {
-	font-size: var(--font-ui-medium);
+	font-size: var(--wn-font-title);
 	color: var(--text-normal);
 	white-space: nowrap;
 	overflow: hidden;
@@ -149,7 +150,7 @@
 }
 
 .wn-writing-journey-detail {
-	font-size: var(--font-ui-smaller);
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	white-space: nowrap;
 	overflow: hidden;
@@ -157,7 +158,8 @@
 }
 
 .wn-writing-journey-deleted-tag {
-	font-size: var(--font-ui-smaller);
+	font-size: var(--wn-font-badge);
+	line-height: 1;
 	color: var(--text-error, var(--text-muted));
 	background: color-mix(in srgb, var(--text-error, var(--text-muted)) 12%, transparent);
 	padding: 1px 6px;

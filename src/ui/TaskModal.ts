@@ -24,7 +24,7 @@ export class TaskAddModal extends Modal {
 		folderPath: string
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.manager = manager;
 		this.defaultPlatform = defaultPlatform;
 		this.onSubmit = onSubmit;
@@ -38,10 +38,12 @@ export class TaskAddModal extends Modal {
 		contentEl.addClass('wn-task-modal-content');
 		new Setting(contentEl).setName(t('modal.new-task')).setHeading();
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
 		const existingEntries = (await this.manager.loadEntries(this.folderPath)) || [];
 
 		// 任务名称
-		const platformContainer = contentEl.createDiv();
+		const platformContainer = body.createDiv();
 		platformContainer.createEl('label', { text: t('modal.platform'), cls: 'wn-task-modal-label' });
 		const platformInput = platformContainer.createEl('input', {
 			attr: { placeholder: t('modal.platform-placeholder') },
@@ -50,7 +52,7 @@ export class TaskAddModal extends Modal {
 		});
 
 		// 任务期数
-		const periodContainer = contentEl.createDiv();
+		const periodContainer = body.createDiv();
 		periodContainer.createEl('label', { text: t('modal.task-period'), cls: 'wn-task-modal-label' });
 		const initialPeriod = this.manager.getNextPeriod(existingEntries, 'wordCount');
 		const periodInput = periodContainer.createEl('input', {
@@ -69,7 +71,7 @@ export class TaskAddModal extends Modal {
 		const today = window.moment().format('YYYY-MM-DD');
 		const nextWeek = window.moment().add(6, 'days').format('YYYY-MM-DD');
 
-		const startContainer = contentEl.createDiv();
+		const startContainer = body.createDiv();
 		startContainer.createEl('label', { text: t('modal.start-date'), cls: 'wn-task-modal-label' });
 		const startInput = startContainer.createEl('input', {
 			type: 'text',
@@ -79,7 +81,7 @@ export class TaskAddModal extends Modal {
 		});
 
 		// 结束时间
-		const endContainer = contentEl.createDiv();
+		const endContainer = body.createDiv();
 		endContainer.createEl('label', { text: t('modal.end-date'), cls: 'wn-task-modal-label' });
 		const endInput = endContainer.createEl('input', {
 			type: 'text',
@@ -97,7 +99,7 @@ export class TaskAddModal extends Modal {
 		});
 
 		// 任务详情
-		const positionContainer = contentEl.createDiv();
+		const positionContainer = body.createDiv();
 		positionContainer.createEl('label', { text: t('modal.task-position'), cls: 'wn-task-modal-label' });
 		const positionInput = positionContainer.createEl('input', {
 			attr: { placeholder: t('modal.task-position-placeholder') },
@@ -106,7 +108,7 @@ export class TaskAddModal extends Modal {
 
 		// 任务类型（双徽章样式选择按钮）
 		let selectedType: TaskType = 'wordCount';
-		const typeContainer = contentEl.createDiv();
+		const typeContainer = body.createDiv();
 		typeContainer.createEl('label', { text: t('modal.task-type'), cls: 'wn-task-modal-label' });
 		const typeGroup = typeContainer.createDiv({ cls: 'wn-task-modal-type-group' });
 
@@ -124,7 +126,7 @@ export class TaskAddModal extends Modal {
 		});
 
 		// 字数要求
-		const targetContainer = contentEl.createDiv();
+		const targetContainer = body.createDiv();
 		targetContainer.createEl('label', { text: t('modal.word-target'), cls: 'wn-task-modal-label' });
 		const targetInput = targetContainer.createEl('input', {
 			type: 'number',
@@ -133,7 +135,7 @@ export class TaskAddModal extends Modal {
 		});
 
 		// 起始字数（显示当前值，允许修改）
-		const snapshotContainer = contentEl.createDiv();
+		const snapshotContainer = body.createDiv();
 		snapshotContainer.createEl('label', { text: t('modal.starting-word-count'), cls: 'wn-task-modal-label' });
 		const currentWords = this.manager.getChapterWordCount(this.folderPath);
 		const snapshotInput = snapshotContainer.createEl('input', {
@@ -170,7 +172,7 @@ export class TaskAddModal extends Modal {
 		};
 
 		// 按钮
-		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container wn-task-modal-actions' });
+		const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container wn-task-modal-actions wn-modal-pinned-footer' });
 		const cancelBtn = btnContainer.createEl('button', { type: 'button', text: t('common.cancel') });
 		cancelBtn.onclick = () => this.close();
 

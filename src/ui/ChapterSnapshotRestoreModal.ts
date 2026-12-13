@@ -26,7 +26,7 @@ export class RestoreSnapshotConfirmModal extends Modal {
 		this.targetPath = targetPath;
 		this.isRecreate = isRecreate;
 		this.resolvePromise = resolve;
-		this.modalEl?.addClass?.('wn-plugin-modal');
+		this.modalEl?.addClass?.('wn-plugin-modal', 'wn-modal-content-heading');
 	}
 
 	open(): void {

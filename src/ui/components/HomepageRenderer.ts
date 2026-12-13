@@ -203,10 +203,9 @@ export class HomepageRenderer {
 			console.error('[WebNovel] Error rendering ongoing cell:', e);
 		}
 
-		// 底部左列：其他作品区块
+		// 底部左列：其他作品区块（直接挂载为网格单元，双列模式下与右侧数据区块逐行对齐）
 		if (!isCurrent()) return;
-		const leftCol = grid.createDiv({ cls: 'wn-homepage-grid-left' });
-		const draftingCell = leftCol.createDiv({ cls: 'wn-homepage-grid-cell' });
+		const draftingCell = grid.createDiv({ cls: 'wn-homepage-grid-cell wn-homepage-cell-drafting' });
 		try {
 			await this.renderDrafting(draftingCell, novelsPromise);
 		} catch (e) {
@@ -214,7 +213,7 @@ export class HomepageRenderer {
 		}
 
 		if (!isCurrent()) return;
-		const pausedCell = leftCol.createDiv({ cls: 'wn-homepage-grid-cell' });
+		const pausedCell = grid.createDiv({ cls: 'wn-homepage-grid-cell wn-homepage-cell-paused' });
 		try {
 			await this.renderPaused(pausedCell, novelsPromise);
 		} catch (e) {
@@ -222,7 +221,7 @@ export class HomepageRenderer {
 		}
 
 		if (!isCurrent()) return;
-		const completedCell = leftCol.createDiv({ cls: 'wn-homepage-grid-cell' });
+		const completedCell = grid.createDiv({ cls: 'wn-homepage-grid-cell wn-homepage-cell-completed' });
 		try {
 			await this.renderCompleted(completedCell, novelsPromise);
 		} catch (e) {
@@ -231,8 +230,7 @@ export class HomepageRenderer {
 
 		// 底部右列：数据区块
 		if (!isCurrent()) return;
-		const rightCol = grid.createDiv({ cls: 'wn-homepage-grid-right' });
-		const statsCell = rightCol.createDiv({ cls: 'wn-homepage-grid-cell' });
+		const statsCell = grid.createDiv({ cls: 'wn-homepage-grid-cell wn-homepage-cell-stats' });
 		try {
 			await this.renderStatsSummary(statsCell, novelsPromise);
 		} catch (e) {
@@ -240,14 +238,9 @@ export class HomepageRenderer {
 		}
 
 		if (!isCurrent()) return;
-		const heatmapCell = rightCol.createDiv({ cls: 'wn-homepage-grid-cell' });
-		try {
-			this.renderHeatmap(heatmapCell);
-		} catch (e) {
-			console.error('[WebNovel] Error rendering heatmap:', e);
-		}
+		const heatmapCell = grid.createDiv({ cls: 'wn-homepage-grid-cell wn-homepage-cell-heatmap' });
 
-		const chartCell = rightCol.createDiv({ cls: 'wn-homepage-grid-cell' });
+		const chartCell = grid.createDiv({ cls: 'wn-homepage-grid-cell wn-homepage-cell-chart' });
 		try {
 			this.renderBarChart(chartCell);
 		} catch (e) {
@@ -255,8 +248,28 @@ export class HomepageRenderer {
 		}
 
 		if (!isCurrent()) return;
+		let lastMaxWeeks: number | undefined | null = null;
 		const updateLayout = () => {
-			grid.classList.toggle('wn-homepage-single-column', container.clientWidth < 800);
+			const width = container.clientWidth;
+			const isSingleCol = width < 800;
+			grid.classList.toggle('wn-homepage-single-column', isSingleCol);
+			let nextMaxWeeks: number | undefined;
+			if (!isSingleCol) {
+				const colInnerWidth = Math.max(240, (width - 40) / 2);
+				const targetWeeks = Math.max(24, Math.min(52, Math.round(colInnerWidth / 17.5)));
+				nextMaxWeeks = targetWeeks >= 52 ? undefined : targetWeeks;
+			} else if (width > 0) {
+				const targetWeeks = Math.max(26, Math.min(52, Math.round(width / 11.5)));
+				nextMaxWeeks = targetWeeks >= 52 ? undefined : targetWeeks;
+			}
+			if (nextMaxWeeks !== lastMaxWeeks) {
+				lastMaxWeeks = nextMaxWeeks;
+				try {
+					this.renderHeatmap(heatmapCell, { maxWeeks: nextMaxWeeks });
+				} catch (e) {
+					console.error('[WebNovel] Error rendering heatmap:', e);
+				}
+			}
 		};
 		updateLayout();
 		return updateLayout;
@@ -621,11 +634,10 @@ export class HomepageRenderer {
 		}
 	}
 
-	// 热力图 — 与写作数据追踪面板时间同步
-	renderHeatmap(container: HTMLElement): void {
+	// 热力图 — 与写作数据追踪面板时间同步（双列模式按可用宽度动态裁剪周数以保持方格清晰且与左侧卡片等高）
+	renderHeatmap(container: HTMLElement, options?: { maxWeeks?: number }): void {
 		const history: Record<string, DailyStat> = this.plugin.historyManager ? this.plugin.historyManager.getHistory() : {};
 		container.empty();
-		container.createDiv({ cls: 'wn-homepage-section-label', text: t('homepage.heatmap') });
 
 		const now = window.moment();
 		const rangeStart = this.plugin.settings.heatmapStartDate
@@ -639,15 +651,45 @@ export class HomepageRenderer {
 		const alignedEnd = rangeEnd.clone().isoWeekday(7);
 
 		const totalWeeks = Math.ceil(alignedEnd.diff(alignedStart, 'days') / 7) + 1;
+		const maxWeeks = options?.maxWeeks;
+		const isCompact = Boolean(maxWeeks && totalWeeks > maxWeeks);
+		const displayWeeks = isCompact && maxWeeks ? maxWeeks : totalWeeks;
+		const compactEnd = alignedEnd.isBefore(now, 'day') ? alignedEnd.clone() : now.clone().isoWeekday(7);
+		const displayStart = isCompact ? compactEnd.clone().subtract(displayWeeks - 1, 'weeks').isoWeekday(1) : alignedStart;
 
-		// 图例（含字数减少）
-		const gridContainer = container.createDiv({ cls: 'wn-stats-heatmap-grid' });
+		let activeDays = 0;
+		for (let w = 0; w < displayWeeks; w++) {
+			for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
+				const cellDate = displayStart.clone().add(w, 'weeks').add(dayOfWeek, 'days');
+				if (cellDate.isAfter(now, 'day')) continue;
+				const stat = history[cellDate.format('YYYY-MM-DD')];
+				if ((stat?.addedWords || 0) > 0) {
+					activeDays++;
+				}
+			}
+		}
+
+		const header = container.createDiv({ cls: 'wn-homepage-section-header' });
+		header.createDiv({ cls: 'wn-homepage-section-label', text: t('homepage.heatmap') });
+		const meta = header.createDiv({ cls: 'wn-homepage-section-meta' });
+		if (isCompact) {
+			meta.createSpan({ text: t('homepage.heatmap-recent-weeks', { weeks: displayWeeks }) });
+			meta.createSpan({ cls: 'wn-homepage-meta-sep', text: '·' });
+		}
+		meta.createSpan({ text: t('homepage.heatmap-active-days', { days: activeDays }) });
+		const legend = meta.createDiv({ cls: 'wn-homepage-heatmap-legend' });
+		for (let level = 0; level <= 4; level++) {
+			legend.createSpan({ cls: `wn-homepage-heatmap-legend-dot wn-heat-${level}` });
+		}
+
+		const card = container.createDiv({ cls: 'wn-homepage-data-card wn-homepage-heatmap-card' });
+		const gridContainer = card.createDiv({ cls: 'wn-stats-heatmap-grid' });
 
 		for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
 			const row = gridContainer.createDiv({ cls: 'wn-stats-heatmap-row' });
 
-			for (let w = 0; w < totalWeeks; w++) {
-				const cellDate = alignedStart.clone().add(w, 'weeks').add(dayOfWeek, 'days');
+			for (let w = 0; w < displayWeeks; w++) {
+				const cellDate = displayStart.clone().add(w, 'weeks').add(dayOfWeek, 'days');
 				const dateStr = cellDate.format('YYYY-MM-DD');
 				const stat = history[dateStr];
 				const cell = row.createDiv({ cls: 'wn-stats-heatmap-cell' });
@@ -685,11 +727,10 @@ export class HomepageRenderer {
 		}
 	}
 
-	// 30日柱状图（主页精简版：只显示柱状图，无日期/字数标签）
+	// 30日柱状图（卡片式容器 + 总计/峰值摘要）
 	renderBarChart(container: HTMLElement): void {
 		const history: Record<string, DailyStat> = this.plugin.historyManager ? this.plugin.historyManager.getHistory() : {};
 		container.empty();
-		container.createDiv({ cls: 'wn-homepage-section-label', text: t('homepage.trend-30days') });
 
 		const now = window.moment();
 		const days: { date: string; words: number }[] = [];
@@ -700,14 +741,26 @@ export class HomepageRenderer {
 			days.push({ date: dateStr, words });
 		}
 
+		const totalWords = days.reduce((sum, d) => sum + d.words, 0);
+		const peakWords = Math.max(...days.map(d => Math.max(0, d.words)), 0);
+
+		const header = container.createDiv({ cls: 'wn-homepage-section-header' });
+		header.createDiv({ cls: 'wn-homepage-section-label', text: t('homepage.trend-30days') });
+		header.createDiv({
+			cls: 'wn-homepage-section-meta',
+			text: t('homepage.trend-summary', { total: totalWords.toLocaleString(), peak: peakWords.toLocaleString() })
+		});
+
+		const card = container.createDiv({ cls: 'wn-homepage-data-card wn-homepage-chart-card' });
+
 		if (days.length === 0) {
-			container.createDiv({ cls: 'wn-stats-empty-msg', text: t('common.no-data') });
+			card.createDiv({ cls: 'wn-stats-empty-msg', text: t('common.no-data') });
 			return;
 		}
 
 		const maxAbsValue = Math.max(...days.map(d => Math.abs(d.words)), 1);
 
-		const chartArea = container.createDiv({ cls: 'wn-homepage-chart-container' });
+		const chartArea = card.createDiv({ cls: 'wn-homepage-chart-container' });
 
 		for (const day of days) {
 			const val = day.words;

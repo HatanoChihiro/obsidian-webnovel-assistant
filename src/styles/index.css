@@ -10,6 +10,8 @@
 @import "./components/animations.css";
 @import "./components/badges.css";
 @import "./components/drag-drop.css";
+@import "./components/searchable-select.css";
+@import "./components/multiselect-dropdown.css";
 
 /* Features & Systems */
 @import "./features/eye-care-homepage.css";
@@ -59,6 +61,7 @@
 @import "./views/lore-board-layout-compat.css";
 @import "./views/corkboard-tasks-compat.css";
 @import "./views/lore-board.css";
+@import "./views/lore-appearance-table.css";
 @import "./views/lore-card-preview.css";
 @import "./views/foreshadowing.css";
 @import "./modals/foreshadowing-modal.css";

@@ -34,7 +34,7 @@ export class TimelineAddModal extends Modal {
 		existingNodes: Array<string | TimelineNodeOption> = []
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.context = context;
 		this.description = description;
 		this.sourceFile = sourceFile;
@@ -70,7 +70,8 @@ export class TimelineAddModal extends Modal {
 				this.onSubmit(entry);
 				this.close();
 			},
-			title: this.title
+			title: this.title,
+			layout: 'modal'
 		});
 		
 		component.render();

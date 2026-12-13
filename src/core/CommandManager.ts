@@ -6,6 +6,7 @@ import { copyDocumentContent } from '../utils/ui';
 import { VIEW_TYPES } from '../constants';
 import { ChapterSorter } from '../services/ChapterSorter';
 import { ForeshadowingInputModal, ConfirmCreateForeshadowingFileModal, ForeshadowingRecoveryModal } from '../ui/ForeshadowingModal';
+import { ForeshadowingStatus, type ForeshadowingExpectedRecovery } from '../types/foreshadowing';
 import { findBookRoot } from '../utils/path';
 import { TimelineAddModal } from '../ui/TimelineAddModal';
 import type { TimelineEntry } from '../services/TimelineManager';
@@ -13,7 +14,7 @@ import { AdvancedSearchModal } from '../ui/AdvancedSearchModal';
 import { WorkbenchView } from '../ui/WorkbenchView';
 import { AddLoreModal } from '../ui/AddLoreModal';
 import { t } from '../i18n';
-import { getDefaultFileName } from '../i18n/data-keys';
+import { getDefaultFileName, getForeshadowingStatusText } from '../i18n/data-keys';
 import { GoalModal } from '../ui/GoalModal';
 import { resolveChapterTemplateContent } from '../utils/template';
 import { TypographyQuickModal } from '../ui/TypographyQuickModal';
@@ -369,8 +370,14 @@ export class CommandManager {
 							view,
 							editor,
 							settings: this.plugin.settings,
-							onRequestName: async (suggestedName, folder, reason) => {
-								return await ChapterSplitCollisionModal.prompt(this.plugin.app, suggestedName, folder, reason);
+							onRequestName: async (suggestedName, folder, reason, cascadePlan) => {
+								return await ChapterSplitCollisionModal.promptResolution(
+									this.plugin.app,
+									suggestedName,
+									folder,
+									reason,
+									cascadePlan ?? null
+								);
 							},
 							onRefreshExplorer: () => {
 								this.plugin.fileExplorerPatcher?.refreshManually();
@@ -589,10 +596,21 @@ export class CommandManager {
 
 				if (!this.plugin.foreshadowingManager) return false;
 				const fm = this.plugin.foreshadowingManager;
-				const submitCallback = (description: string, tags: string[]) => {
+				const folderPath = findBookRoot(this.plugin.app, this.plugin, file) || '';
+				const submitCallback = (
+					description: string,
+					tags: string[],
+					expectedRecovery?: ForeshadowingExpectedRecovery
+				) => {
 					void (async () => {
 						try {
-							const { file: foreshadowFile, merged } = await fm.addForeshadowing(file, initialText, description, tags);
+							const { file: foreshadowFile, merged } = await fm.addForeshadowing(
+								file,
+								initialText,
+								description,
+								tags,
+								expectedRecovery ? { expectedRecovery } : undefined
+							);
 							if (merged) {
 								showPluginNotice(t('notice.foreshadowing-merged', { name: foreshadowFile.name }), 5000);
 							} else {
@@ -625,11 +643,10 @@ export class CommandManager {
 						} catch (err) {
 							console.error('[CommandManager] load existing tags/descriptions failed:', err);
 						}
-						new ForeshadowingInputModal(this.plugin.app, this.plugin, file.basename, initialText, submitCallback, extraTags, existingDescriptions).open();
+						new ForeshadowingInputModal(this.plugin.app, this.plugin, file.basename, initialText, submitCallback, extraTags, existingDescriptions, folderPath).open();
 					})();
 				} else {
 					const fileName = this.plugin.settings.foreshadowing?.fileName || getDefaultFileName('foreshadowingFileName');
-					const folderPath = findBookRoot(this.plugin.app, this.plugin, file) || '';
 					new ConfirmCreateForeshadowingFileModal(this.plugin.app, fileName, folderPath, () => {
 						void (async () => {
 							let extraTags: string[] = [];
@@ -640,7 +657,7 @@ export class CommandManager {
 							} catch (err) {
 								console.error('[CommandManager] load existing tags/descriptions failed:', err);
 							}
-							new ForeshadowingInputModal(this.plugin.app, this.plugin, file.basename, initialText, submitCallback, extraTags, existingDescriptions).open();
+							new ForeshadowingInputModal(this.plugin.app, this.plugin, file.basename, initialText, submitCallback, extraTags, existingDescriptions, folderPath).open();
 						})();
 					}).open();
 				}
@@ -696,6 +713,90 @@ export class CommandManager {
 					showPluginNotice(t('notice.foreshadowing-cursor-hint'));
 					return true;
 				}
+			}
+		});
+
+		this.plugin.addCommand({
+			id: 'recover-foreshadowing-here',
+			name: t('command.recover-foreshadowing-here'),
+			icon: 'bookmark-check',
+			editorCheckCallback: (checking, editor, view) => {
+				const file = view.file;
+				if (!file || !this.plugin.foreshadowingManager) return false;
+				if (checking) return true;
+
+				const fm = this.plugin.foreshadowingManager;
+				const selectedText = getSelectedOrCursorWord(editor);
+				const folderPath = findBookRoot(this.plugin.app, this.plugin, file) || '';
+				const foreshadowFile = fm.findForeshadowingFile(folderPath);
+				if (!foreshadowFile) {
+					showPluginNotice(t('notice.no-recoverable-foreshadowing'));
+					return true;
+				}
+
+				void (async () => {
+					try {
+						const content = await this.plugin.app.vault.read(foreshadowFile);
+						const recoverableEntries = fm.parseEntries(content).filter(
+							entry => entry.status === ForeshadowingStatus.Planned
+								|| entry.status === ForeshadowingStatus.Pending
+								|| entry.status === ForeshadowingStatus.PartiallyRecovered
+						);
+						if (recoverableEntries.length === 0) {
+							showPluginNotice(t('notice.no-recoverable-foreshadowing'));
+							return;
+						}
+
+						new ForeshadowingRecoveryModal(
+							this.plugin.app,
+							this.plugin,
+							'',
+							folderPath,
+							() => {},
+							'selectable',
+							selectedText,
+							{
+								defaultChapterFile: file,
+								selectableEntries: recoverableEntries,
+								onSelectSubmit: (selectedDescription, recoveryFileNames, isStage, note, quote) => {
+									void (async () => {
+										try {
+											const success = isStage
+												? await fm.markAsPartiallyRecovered(
+													foreshadowFile,
+													selectedDescription,
+													recoveryFileNames[0] || '',
+													note,
+													quote
+												)
+												: await fm.markAsRecovered(
+													foreshadowFile,
+													selectedDescription,
+													recoveryFileNames,
+													note,
+													quote
+												);
+											if (success) {
+												showPluginNotice(isStage
+													? t('common.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.PartiallyRecovered) })
+													: t('notice.foreshadowing-recovered', { links: recoveryFileNames.map(c => `[[${c}]]`).join('、') }));
+											} else {
+												showPluginNotice(t('notice.foreshadowing-entry-not-found'));
+											}
+										} catch (err) {
+											console.error('[CommandManager] recover-foreshadowing-here failed:', err);
+											showPluginNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
+										}
+									})();
+								}
+							}
+						).open();
+					} catch (err) {
+						console.error('[CommandManager] load foreshadowings for recovery failed:', err);
+						showPluginNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
+					}
+				})();
+				return true;
 			}
 		});
 	}

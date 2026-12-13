@@ -168,16 +168,16 @@ describe('graph render work per frame', () => {
 			set: (_o, key, value: unknown) => { if (key === 'globalAlpha') alpha = Number(value); return true; }
 		}) as CanvasRenderingContext2D;
 		const filter = vi.spyOn(tasks, 'filter');
-		GraphRenderer.drawNodes(ctx, data, {} as ThemeColors, tasks, state);
+		GraphRenderer.drawNodes(ctx, {} as ThemeColors, tasks, state);
 		expect(drawn.splice(0)).toEqual([1, 1, 0.35, 0.15, 0.15]);
 		state.hoveredNode = nodes[3];
-		GraphRenderer.drawNodes(ctx, data, {} as ThemeColors, tasks, state);
+		GraphRenderer.drawNodes(ctx, {} as ThemeColors, tasks, state);
 		expect(drawn.splice(0)).toEqual([0.3, 1, 0.35, 0.15, 0.15]);
 		state.selectedNode = null;
-		GraphRenderer.drawNodes(ctx, data, {} as ThemeColors, tasks, state);
+		GraphRenderer.drawNodes(ctx, {} as ThemeColors, tasks, state);
 		expect(drawn.splice(0)).toEqual([0.3, 0.3, 0.3, 1, 1]);
 		tasks[3].isOverlapped = true;
-		GraphRenderer.drawNodes(ctx, data, {} as ThemeColors, tasks, state);
+		GraphRenderer.drawNodes(ctx, {} as ThemeColors, tasks, state);
 		expect(drawn.splice(0)).toEqual([0.3, 0.3, 0.3, 1, 0.35]);
 		expect(filter).not.toHaveBeenCalled();
 	});
@@ -942,20 +942,27 @@ describe('RelationGraphView hover previews', () => {
 			runNextFrame();
 			expect(scheduledFrames.size).toBe(0);
 
-			// Selecting a node without hovering renders one static highlight frame and stops rAF
-			const renderState = (fixture.view as unknown as { renderState: GraphRenderState }).renderState;
-			renderState.selectedNode = fixture.nodeA;
-			(fixture.view as unknown as { requestRender: () => void }).requestRender();
-			expect(scheduledFrames.size).toBe(1);
-			renderSpy.mockClear();
-			runNextFrame();
-			expect(renderSpy).toHaveBeenCalledTimes(1);
-			expect(scheduledFrames.size).toBe(0);
-
-			// Hovering a node keeps rAF alive and throttles renders to >= 45ms
+			// Selecting a node keeps rAF alive (throttled at >= 45ms); clearing selection stops rAF
 			let fakeNow = 1000;
 			const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
 			try {
+				const renderState = (fixture.view as unknown as { renderState: GraphRenderState }).renderState;
+				renderState.selectedNode = fixture.nodeA;
+				(fixture.view as unknown as { requestRender: () => void }).requestRender();
+				expect(scheduledFrames.size).toBe(1);
+				renderSpy.mockClear();
+				runNextFrame();
+				expect(renderSpy).toHaveBeenCalledTimes(1);
+				expect(scheduledFrames.size).toBe(1);
+
+				// Clearing both selectedNode and hoveredNode stops the rAF loop after the frame renders
+				renderState.selectedNode = null;
+				fakeNow += 50;
+				runNextFrame();
+				expect(scheduledFrames.size).toBe(0);
+
+				// Hovering a node keeps rAF alive and throttles renders to >= 45ms
+				fakeNow += 50;
 				renderState.hoveredNode = fixture.nodeA;
 				(fixture.view as unknown as { requestRender: () => void }).requestRender();
 				renderSpy.mockClear();

@@ -36,3 +36,130 @@
 	height: 15px;
 	accent-color: var(--interactive-accent);
 }
+
+/* -- Foreshadowing Edit Modal & Expected Recovery Picker -- */
+
+.wn-foreshadowing-edit-modal .setting-item {
+	padding: 6px 0;
+}
+
+.wn-foreshadowing-edit-hint {
+	margin: 0 0 8px 0;
+}
+
+.wn-foreshadowing-expected-picker {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+
+.wn-foreshadowing-expected-mode-row {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+button.wn-foreshadowing-expected-mode-select {
+	width: auto;
+	height: 28px;
+	min-height: 28px;
+}
+
+.wn-foreshadowing-expected-detail {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.wn-foreshadowing-expected-detail.is-hidden {
+	display: none;
+}
+
+.wn-foreshadowing-expected-chapter-row,
+.wn-foreshadowing-expected-node-range {
+	display: flex;
+	align-items: center;
+	flex-wrap: nowrap;
+	gap: 4px;
+}
+
+.wn-foreshadowing-expected-number-input {
+	flex: 1 1 0;
+	min-width: 64px;
+	height: 28px;
+	margin: 0;
+}
+
+.wn-foreshadowing-expected-picker input.webnovel-modal-input {
+	margin: 0;
+	height: 28px;
+	min-height: 28px;
+}
+
+.wn-foreshadowing-expected-node-select {
+	flex: 1 1 0;
+	min-width: 80px;
+	width: auto;
+	max-width: 100%;
+}
+
+.wn-foreshadowing-expected-tilde {
+	color: var(--text-muted);
+	font-weight: 600;
+	line-height: 1;
+	flex-shrink: 0;
+	user-select: none;
+}
+
+.wn-foreshadowing-edit-list-section {
+	margin-top: 8px;
+	border-top: 1px solid var(--background-modifier-border);
+	padding-top: 8px;
+}
+
+.wn-foreshadowing-edit-items {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.wn-foreshadowing-edit-item {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 4px);
+	background: var(--background-secondary);
+}
+
+.wn-foreshadowing-edit-item-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.wn-foreshadowing-edit-item-meta {
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-foreshadowing-edit-remove-btn {
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.wn-foreshadowing-edit-remove-btn:hover {
+	color: var(--text-error);
+}
+
+.wn-foreshadowing-edit-quote-input {
+	min-height: 56px;
+}

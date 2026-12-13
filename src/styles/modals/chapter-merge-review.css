@@ -76,7 +76,7 @@
 	background: var(--background-primary);
 	color: var(--text-normal);
 	padding: 8px 12px;
-	font-family: inherit;
+	font-family: var(--font-text);
 	font-size: 0.9em;
 	line-height: 1.5;
 	resize: vertical;
@@ -260,11 +260,13 @@
 }
 
 
-.wn-merge-rev-btn-locate {
+button.wn-merge-rev-btn-locate {
 	padding: 3px 6px;
+	height: auto;
 	border-radius: 4px;
 	border: 1px solid var(--background-modifier-border);
 	background: var(--background-secondary);
+	box-shadow: none;
 	color: var(--text-muted);
 	cursor: pointer;
 	display: flex;

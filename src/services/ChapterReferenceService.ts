@@ -2,7 +2,7 @@ import { TFile, TFolder, type App, type EventRef, type TAbstractFile } from 'obs
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ChapterReferenceItem, ForeshadowingReferenceTarget, ReferenceCluster } from '../types/reference';
 import { getTimelineNodeDisplayTime, type TimelineEntry } from './TimelineManager';
-import type { ParsedForeshadowingEntry } from '../types/foreshadowing';
+import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { findBookRoot, getCandidateNames } from '../utils/path';
 import { getDefaultFileName } from '../i18n/data-keys';
 import { ChapterSorter } from './ChapterSorter';
@@ -732,6 +732,7 @@ export class ChapterReferenceService {
 					if (this.isCollectStale(file, path, generation, token)) return [];
 					const index = ChapterSorter.createReferenceIndex(this.app, this.plugin, bookRoot, { sourcePath: source.path });
 					for (const [entryIndex, entry] of entries.entries()) {
+						if (entry.status === ForeshadowingStatus.Deprecated) continue;
 						const foreshadowingTarget: ForeshadowingReferenceTarget | undefined = entry.rawBlock
 							? { sourcePath: source.path, rawBlock: entry.rawBlock }
 							: undefined;

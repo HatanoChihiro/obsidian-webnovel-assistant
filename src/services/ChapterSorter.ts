@@ -20,6 +20,15 @@ export interface ChapterSorterContext {
 	homepageManager?: { getHomepageFilePath(): string } | null;
 }
 
+interface ChapterSorterFallbackContext {
+	settings?: Partial<ChapterSorterSettings>;
+	getVaultMarkdownFiles?: () => TFile[];
+	getTrackedMarkdownFiles?: (includeLore?: boolean) => TFile[];
+	isFileInStrictChapterException?: (file: TFile) => boolean;
+	isPluginGeneratedFile?: (basename: string) => boolean;
+	homepageManager?: { getHomepageFilePath(): string } | null;
+}
+
 export interface ChapterNumberExtraction {
 	number: number;
 	ruleIndex: number;
@@ -133,6 +142,100 @@ export class ChapterSorter {
 		targetFiles.sort(comparator);
 		
 		return targetFiles;
+	}
+
+	private static isFullChapterSorterContext(
+		plugin?: ChapterSorterFallbackContext
+	): plugin is ChapterSorterContext {
+		return Boolean(
+			plugin
+			&& plugin.settings
+			&& typeof plugin.getVaultMarkdownFiles === 'function'
+			&& typeof plugin.getTrackedMarkdownFiles === 'function'
+			&& typeof plugin.isFileInStrictChapterException === 'function'
+			&& typeof plugin.isPluginGeneratedFile === 'function'
+		);
+	}
+
+	private static collectFallbackChaptersFromVault(
+		app: App,
+		settings: Partial<ChapterSorterSettings> | undefined,
+		folderPath: string
+	): TFile[] {
+		const rawFiles: TFile[] = [];
+		if (folderPath) {
+			const targetFolder = app.vault.getAbstractFileByPath(folderPath);
+			if (targetFolder instanceof TFolder) {
+				Vault.recurseChildren(targetFolder, (file: TAbstractFile) => {
+					if (file instanceof TFile && file.extension === 'md') {
+						rawFiles.push(file);
+					}
+				});
+			} else if (typeof app.vault.getMarkdownFiles === 'function') {
+				const prefix = `${folderPath}/`;
+				for (const f of app.vault.getMarkdownFiles()) {
+					if (f.path.startsWith(prefix)) rawFiles.push(f);
+				}
+			}
+		} else if (typeof app.vault.getMarkdownFiles === 'function') {
+			rawFiles.push(...app.vault.getMarkdownFiles());
+		}
+
+		const loreNames = new Set<string>([
+			getDefaultFileName('loreFolderName'),
+			...getDefaultFileNameCandidates('loreFolderName')
+		]);
+		if (settings?.loreFolderName) loreNames.add(settings.loreFolderName);
+
+		const generatedBasenames = new Set<string>([
+			'创作主页',
+			...getDefaultFileNameCandidates('timelineFileName'),
+			...getDefaultFileNameCandidates('foreshadowingFileName'),
+			...getDefaultFileNameCandidates('novelInfoFileName'),
+			...getDefaultFileNameCandidates('taskFileName')
+		]);
+
+		return rawFiles
+			.filter((file) => {
+				const basename = file.basename;
+				if (basename.includes('_合并章节')) return false;
+				if (generatedBasenames.has(basename)) return false;
+				if (settings?.homepagePath && file.path === settings.homepagePath) return false;
+
+				let parent: TFolder | null = file.parent;
+				while (parent && !parent.isRoot()) {
+					if (loreNames.has(parent.name)) return false;
+					parent = parent.parent;
+				}
+				return true;
+			})
+			.sort((a, b) => this.compareFiles(a, b));
+	}
+
+	/**
+	 * 获取指定文件夹下的有序章节列表；在完整上下文缺失、调用异常或可选空结果时降级为 Vault 扫描
+	 */
+	static getAllChaptersOrFallback(
+		app: App,
+		plugin: ChapterSorterFallbackContext | undefined,
+		folderPath: string,
+		options?: { fallbackWhenEmpty?: boolean }
+	): TFile[] {
+		if (this.isFullChapterSorterContext(plugin)) {
+			try {
+				const files = this.getAllChapters(app, plugin, folderPath);
+				if (!options?.fallbackWhenEmpty || files.length > 0) {
+					return files;
+				}
+			} catch {
+				// Fall through to vault scan
+			}
+		}
+		try {
+			return this.collectFallbackChaptersFromVault(app, plugin?.settings, folderPath);
+		} catch {
+			return [];
+		}
 	}
 
 	static stripWikilink(link: string): string {
@@ -720,6 +823,72 @@ export class ChapterSorter {
 			const structuralSuffix = structuralSuffixMatch ? structuralSuffixMatch[1] : '';
 			
 			return `${prefix}${nextNumStr}${unit}${structuralSuffix}.md`;
+		}
+
+		return null;
+	}
+
+	/**
+	 * 将章节文件名（不含扩展名）中的章节编号替换为新整数编号，保留原有前缀、单位、分隔符、零填充与标题。
+	 * 若文件名无法识别为整数章节编号（含小数章节或无编号章节），返回 null。
+	 */
+	static replaceChapterNumber(basename: string, newNumber: number): string | null {
+		if (!Number.isInteger(newNumber) || newNumber < 0) return null;
+
+		const formatReplacement = (numStr: string): string | null => {
+			if (numStr.includes('.')) return null;
+
+			if (/^\d+$/.test(numStr)) {
+				const raw = newNumber.toString();
+				if (numStr.startsWith('0') && raw.length < numStr.length) {
+					return raw.padStart(numStr.length, '0');
+				}
+				return raw;
+			}
+
+			const chineseNum = this.parseChineseNumber(numStr);
+			if (chineseNum > 0 && newNumber > 0) {
+				const useUppercase = /[壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]/.test(numStr);
+				const isTraditional = /[貳參陸萬]/.test(numStr);
+				return this.toChineseNumber(newNumber, useUppercase, isTraditional);
+			}
+
+			return null;
+		};
+
+		const applyMatch = (match: RegExpMatchArray, numStr: string): string | null => {
+			const replacement = formatReplacement(numStr);
+			if (!replacement) return null;
+
+			const matchStart = match.index ?? 0;
+			const matchStr = match[0];
+			const numIndexInMatch = matchStr.indexOf(numStr);
+			const numStart = matchStart + (numIndexInMatch >= 0 ? numIndexInMatch : basename.indexOf(numStr));
+			if (numStart < 0) return null;
+
+			return basename.slice(0, numStart) + replacement + basename.slice(numStart + numStr.length);
+		};
+
+		if (this.customRules && this.customRules.length > 0) {
+			const bestMatch = this.getCustomRuleMatches(basename)[0];
+			if (!bestMatch || !bestMatch.numStr) return null;
+			return applyMatch(bestMatch.match, bestMatch.numStr);
+		}
+
+		const arabicMatch = basename.match(/^(?:(?:第\s*|chapter\s*|ch\s*)(\d+(?:\.\d+)?)(?:[章节節回卷部册冊篇\s-]|$)|(?:第\s*|chapter\s*|ch\s*)?(\d+(?:\.\d+)?)(?:[章节節回卷部册冊篇]+))/i);
+		if (arabicMatch) {
+			const numStr = arabicMatch[1] || arabicMatch[2];
+			if (numStr) {
+				return applyMatch(arabicMatch, numStr);
+			}
+		}
+
+		const chineseMatch = basename.match(/^(?:第([零一二三四五六七八九十百千万萬壹贰貳叁參肆伍陆陸柒捌玖拾佰仟〇]+)(?:[章节節回卷部册冊篇]|$)|(?:第)?([零一二三四五六七八九十百千万萬壹贰貳叁參肆伍陆陸柒捌玖拾佰仟〇]+)[章节節回卷部册冊篇]+)/);
+		if (chineseMatch) {
+			const numStr = chineseMatch[1] || chineseMatch[2];
+			if (numStr) {
+				return applyMatch(chineseMatch, numStr);
+			}
 		}
 
 		return null;

@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { App } from 'obsidian';
-import { NativeSnapshotService, getChapterSnapshotScopes, buildChapterHistoryIndex } from '../src/services/NativeSnapshotService';
+import { getSnapshotRefKey } from '../src/types/writingJourney';
+import { FastNoteSyncSnapshotClient, detectInstalledFastNoteSyncConfig } from '../src/services/FastNoteSyncSnapshotClient';
+import { NativeSnapshotService, computeContentDigest, getChapterSnapshotScopes, buildChapterHistoryIndex } from '../src/services/NativeSnapshotService';
 
 describe('NativeSnapshotService Regressions', () => {
 	let mockApp: App;
@@ -85,12 +87,16 @@ describe('NativeSnapshotService Regressions', () => {
 			service.saveSnapshot('Book/Chapter1.md', content2)
 		]);
 
+		expect(ref1.provider).toBe('file-recovery');
+		expect(ref2.provider).toBe('file-recovery');
+		if (ref1.provider !== 'file-recovery' || ref2.provider !== 'file-recovery') {
+			throw new Error('Expected file-recovery refs');
+		}
 		expect(ref1.key).toBeDefined();
 		expect(ref2.key).toBeDefined();
 		expect(ref1.key).not.toBe(ref2.key);
 		expect(ref1.path).toBe('Book/Chapter1.md');
 		expect(ref2.path).toBe('Book/Chapter1.md');
-		expect(ref1.provider).toBe('file-recovery');
 		expect(ref1.dbName).toBe('test-vault-backup');
 		expect(ref1.digest).toBeDefined();
 
@@ -121,7 +127,8 @@ describe('NativeSnapshotService Regressions', () => {
 		const ref = await service.saveSnapshot('Book/Chapter1.md', 'Chapter 1 original');
 
 		// Simulate key reuse for a different file in IndexedDB
-		mockDbBackups.set(ref.key, { path: 'Book/Chapter2.md', ts: Date.now(), data: 'Different file' });
+		const refKey = getSnapshotRefKey(ref)!;
+		mockDbBackups.set(refKey, { path: 'Book/Chapter2.md', ts: Date.now(), data: 'Different file' });
 
 		await expect(service.readSnapshot(ref)).rejects.toThrow(/mismatch|reused/i);
 	});
@@ -131,8 +138,9 @@ describe('NativeSnapshotService Regressions', () => {
 		const ref = await service.saveSnapshot('Book/Chapter1.md', 'Original clean text');
 
 		// Simulate corrupted data in IndexedDB
-		const existing = mockDbBackups.get(ref.key)!;
-		mockDbBackups.set(ref.key, { ...existing, data: 'Corrupted text' });
+		const refKey = getSnapshotRefKey(ref)!;
+		const existing = mockDbBackups.get(refKey)!;
+		mockDbBackups.set(refKey, { ...existing, data: 'Corrupted text' });
 
 		await expect(service.readSnapshot(ref)).rejects.toThrow(/digest mismatch/i);
 	});
@@ -140,8 +148,9 @@ describe('NativeSnapshotService Regressions', () => {
 	it('rejects a reused primary key with the same content but a different native timestamp', async () => {
 		const service = new NativeSnapshotService(mockApp);
 		const ref = await service.saveSnapshot('Book/Chapter1.md', 'Same text');
-		const original = mockDbBackups.get(ref.key)!;
-		mockDbBackups.set(ref.key, { ...original, ts: original.ts + 1000 });
+		const refKey = getSnapshotRefKey(ref)!;
+		const original = mockDbBackups.get(refKey)!;
+		mockDbBackups.set(refKey, { ...original, ts: original.ts + 1000 });
 		await expect(service.readSnapshot(ref)).rejects.toThrow(/timestamp|mismatch|reused/i);
 	});
 
@@ -176,10 +185,11 @@ describe('NativeSnapshotService Regressions', () => {
 		const service = new NativeSnapshotService(mockApp);
 		const ref = await service.saveSnapshot('Book/Chapter1.md', 'Chapter 1 text');
 
-		const text = await service.readSnapshotByKey(ref.key, 'Book/Chapter1.md');
+		const refKey = getSnapshotRefKey(ref)!;
+		const text = await service.readSnapshotByKey(refKey, 'Book/Chapter1.md');
 		expect(text).toBe('Chapter 1 text');
 
-		await expect(service.readSnapshotByKey(ref.key, 'Book/WrongPath.md')).rejects.toThrow(/mismatch/i);
+		await expect(service.readSnapshotByKey(refKey, 'Book/WrongPath.md')).rejects.toThrow(/mismatch/i);
 	});
 
 	it('should report unsupported when loadLocalStorage or saveLocalStorage is unavailable', async () => {
@@ -238,4 +248,184 @@ describe('chapter snapshot lifetime scopes', () => {
 		expect(index.get('s')).not.toBe(index.get('n'));
 	});
 
+});
+
+describe('Fast Note Sync Cloud Snapshot Provider', () => {
+	const baseApp = {
+		vault: {
+			getName: () => 'DemoCloudVault'
+		}
+	} as unknown as App;
+
+	it('reports not-configured when fast-note-sync credentials are incomplete', () => {
+		const service = new NativeSnapshotService(baseApp, () => ({
+			provider: 'fast-note-sync',
+			fastNoteSync: { serverUrl: '', vaultName: '', apiToken: '' }
+		}));
+		const status = service.checkStatus();
+		expect(status.status).toBe('not-configured');
+	});
+
+	it('lists cloud histories, reads content with cache, and tests connection', async () => {
+		const requester = vi.fn(async (params: { url: string; headers?: Record<string, string> }) => {
+			expect(params.headers?.token).toBe('demo-token-123');
+			expect(params.headers?.['X-Client']).toBe('ObsidianPlugin');
+			if (params.url.includes('/api/note/histories')) {
+				const parsedUrl = new URL(params.url);
+				expect(parsedUrl.searchParams.get('path')?.trim().length).toBeGreaterThan(0);
+				return {
+					status: 200,
+					text: '',
+					json: {
+						code: 1,
+						msg: 'Success',
+						data: {
+							page: 1,
+							pageSize: 100,
+							total: 2,
+							list: [
+								{ id: 202, path: 'Book/Ch1.md', createdAt: '2026-12-06T08:00:00Z' },
+								{ id: 201, path: 'Book/Ch1.md', createdAt: '2026-12-06T07:00:00Z' }
+							]
+						}
+					}
+				};
+			}
+			if (params.url.includes('/api/note/history?')) {
+				return {
+					status: 200,
+					text: '',
+					json: {
+						code: 1,
+						msg: 'Success',
+						data: { id: 202, content: 'Cloud chapter v2' }
+					}
+				};
+			}
+			throw new Error(`Unexpected URL: ${params.url}`);
+		});
+
+		const client = new FastNoteSyncSnapshotClient(requester);
+		const service = new NativeSnapshotService(
+			baseApp,
+			() => ({
+				provider: 'fast-note-sync',
+				fastNoteSync: {
+					serverUrl: 'https://sync.example.test/',
+					vaultName: '',
+					apiToken: 'demo-token-123'
+				}
+			}),
+			client
+		);
+
+		const status = service.checkStatus();
+		expect(status.status).toBe('available');
+		if (status.status === 'available') {
+			expect(status.deviceId).toBe('fast-note-sync');
+			expect(status.dbName).toBe('fast-note-sync:https://sync.example.test:DemoCloudVault');
+		}
+
+		const list = await service.listSnapshotsForPath('Book/Ch1.md');
+		expect(list.map(item => item.key)).toEqual([202, 201]);
+
+		const firstRead = await service.readSnapshotByKey(202, 'Book/Ch1.md');
+		const secondRead = await service.readSnapshotByKey(202, 'Book/Ch1.md');
+		expect(firstRead).toBe('Cloud chapter v2');
+		expect(secondRead).toBe('Cloud chapter v2');
+		// 1 list request + 1 history content request (second read hits cache)
+		expect(requester).toHaveBeenCalledTimes(2);
+
+		const testRes = await service.testCloudConnection();
+		expect(testRes.ok).toBe(true);
+	});
+
+	it('saves cloud snapshot checkpoint and resolves historyId by digest when historyId is absent', async () => {
+		const targetText = 'Draft text frozen at status transition';
+		const targetDigest = await computeContentDigest(targetText);
+		let cloudReady = false;
+
+		const requester = vi.fn(async (params: { url: string }) => {
+			if (params.url.includes('/api/note/histories')) {
+				return {
+					status: 200,
+					text: '',
+					json: {
+						code: 1,
+						data: {
+							total: cloudReady ? 2 : 0,
+							list: cloudReady
+								? [
+									{ id: 501, path: 'Book/Ch2.md', createdAt: '2026-12-06T08:00:00Z' },
+									{ id: 502, path: 'Book/Ch2.md', createdAt: '2026-12-06T08:00:10Z' }
+								]
+								: []
+						}
+					}
+				};
+			}
+			if (params.url.includes('id=501')) {
+				return { status: 200, text: '', json: { code: 1, data: { id: 501, content: 'Older draft' } } };
+			}
+			if (params.url.includes('id=502')) {
+				return { status: 200, text: '', json: { code: 1, data: { id: 502, content: targetText } } };
+			}
+			throw new Error(`Unexpected URL: ${params.url}`);
+		});
+
+		const client = new FastNoteSyncSnapshotClient(requester);
+		const service = new NativeSnapshotService(
+			baseApp,
+			() => ({
+				provider: 'fast-note-sync',
+				fastNoteSync: {
+					serverUrl: 'https://sync.example.test',
+					vaultName: 'CloudVaultA',
+					apiToken: 'token-abc'
+				}
+			}),
+			client
+		);
+
+		// Stage 1: save before server history delay finishes -> returns ref without historyId
+		const ref = await service.saveSnapshot('Book/Ch2.md', targetText);
+		expect(ref.provider).toBe('fast-note-sync');
+		if (ref.provider !== 'fast-note-sync') throw new Error('Expected fast-note-sync ref');
+		expect(ref.vault).toBe('CloudVaultA');
+		expect(ref.digest).toBe(targetDigest);
+		expect(ref.historyId).toBeUndefined();
+
+		// Stage 2: server later generates history -> resolve & readSnapshot matches exact digest
+		cloudReady = true;
+		const matchedId = await service.findExactCloudHistoryId('Book/Ch2.md', targetDigest, ref.ts);
+		expect(matchedId).toBe(502);
+
+		const resolvedContent = await service.readSnapshot(ref);
+		expect(resolvedContent).toBe(targetText);
+
+		// Legacy file-recovery ref time/digest fallback resolves closest cloud version
+		const legacyResolved = await service.resolveCloudSnapshotByTimeAndDigest(
+			'Book/Ch2.md',
+			Date.parse('2026-12-06T08:00:01Z'),
+			'f'.repeat(64)
+		);
+		expect(legacyResolved?.meta.key).toBe(501);
+		expect(legacyResolved?.exactMatch).toBe(false);
+	});
+
+	it('detects installed Fast Note Sync plugin settings safely', () => {
+		const appWithPlugin = {
+			plugins: {
+				getPlugin: (id: string) => id === 'fast-note-sync'
+					? { settings: { api: 'https://fns.example.test', apiToken: 'tok-xyz', vault: 'RemoteVault' } }
+					: null
+			}
+		} as unknown as App;
+
+		expect(detectInstalledFastNoteSyncConfig(appWithPlugin)).toEqual({
+			serverUrl: 'https://fns.example.test',
+			vaultName: 'RemoteVault',
+			apiToken: 'tok-xyz'
+		});
+	});
 });

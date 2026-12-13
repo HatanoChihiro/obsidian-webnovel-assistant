@@ -50,7 +50,7 @@ export class AdvancedSearchModal extends Modal {
 	
 	constructor(app: App, plugin: AdvancedSearchModalPlugin, private sourceLeaf: WorkspaceLeaf | null = null) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.plugin = plugin;
 		this.query = this.plugin.settings.advancedSearchQuery || '';
 	}
@@ -103,8 +103,10 @@ export class AdvancedSearchModal extends Modal {
 
 		new Setting(contentEl).setName(t('modal.advanced-search')).setHeading();
 
+		const pinnedHeader = contentEl.createDiv({ cls: 'wn-modal-pinned-header' });
+
 		// 搜索关键词
-		new Setting(contentEl)
+		new Setting(pinnedHeader)
 			.setName(t('modal.search-keyword'))
 			.setDesc(t('modal.search-keyword-desc'))
 			.addText(text => {
@@ -123,7 +125,7 @@ export class AdvancedSearchModal extends Modal {
 			});
 
 		// 搜索范围选择
-		new Setting(contentEl)
+		new Setting(pinnedHeader)
 			.setName(t('modal.search-scope'))
 			.addDropdown(dropdown => {
 				dropdown.addOption('global', t('modal.scope-global'));
@@ -136,12 +138,8 @@ export class AdvancedSearchModal extends Modal {
 				});
 			});
 
-		// 自定义范围的选择区域
-		this.customScopeContainer = contentEl.createDiv('wn-advanced-search-custom-scope');
-		this.renderCustomScopeSettings(this.customScopeContainer);
-
 		// 搜索按钮
-		new Setting(contentEl)
+		new Setting(pinnedHeader)
 			.addButton(btn => btn
 				.setButtonText(t('modal.start-search'))
 				.setCta()
@@ -150,8 +148,14 @@ export class AdvancedSearchModal extends Modal {
 				})
 			);
 
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
+		// 自定义范围的选择区域
+		this.customScopeContainer = body.createDiv('wn-advanced-search-custom-scope');
+		this.renderCustomScopeSettings(this.customScopeContainer);
+
 		// 搜索结果容器
-		this.resultsContainer = contentEl.createDiv('wn-advanced-search-results-container');
+		this.resultsContainer = body.createDiv('wn-advanced-search-results-container');
 	}
 
 	private renderCustomScopeSettings(container: HTMLElement) {

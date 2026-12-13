@@ -7,7 +7,7 @@
 @media (hover: none) and (pointer: coarse) {
 
 	/* Disable hover effects on unselected tabs without hiding active state */
-	.wn-stats-tab-btn:not(.is-active):hover {
+	.wn-history-stats-modal button.wn-stats-tab-btn:not(.is-active):hover {
 		background: var(--background-secondary);
 		color: var(--text-muted);
 		border-color: var(--background-modifier-border);

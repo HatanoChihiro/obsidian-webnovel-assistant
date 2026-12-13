@@ -3,9 +3,9 @@
 
 /* 待回收：主题强调色调和警示 (Accent-blended Warning/Pending) */
 .wn-badge-foreshadowing {
-	background-color: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 15%, transparent);
-	color: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+	background-color: var(--wn-status-failed-light);
+	color: var(--wn-status-failed);
+	border: 1px solid var(--wn-status-failed);
 }
 
 

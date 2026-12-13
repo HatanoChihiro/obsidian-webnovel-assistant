@@ -1,8 +1,8 @@
 import type { App, EventRef } from 'obsidian';
 import { MarkdownView, setIcon, TFile } from 'obsidian';
 import type { NativeSnapshotService, NativeSnapshotMeta } from '../services/NativeSnapshotService';
-import { buildChapterHistoryIndex, getChapterSnapshotScopes } from '../services/NativeSnapshotService';
-import type { ChapterSnapshotRef, WritingJourneyEvent } from '../types/writingJourney';
+import { buildChapterHistoryIndex, getChapterSnapshotScopes, matchesSnapshotRefScope } from '../services/NativeSnapshotService';
+import { getSnapshotRefKey, type ChapterSnapshotRef, type WritingJourneyEvent } from '../types/writingJourney';
 import { ChapterDiffEngine, isFormattingOnlyRow, type ChapterDiffResult, type AlignedDiffRow } from '../services/ChapterDiffEngine';
 import {
 	ChapterSnapshotReplayController,
@@ -14,6 +14,7 @@ import {
 import { getCorkboardStatusText } from '../i18n/data-keys';
 import { t } from '../i18n';
 import { Logger } from '../utils/Logger';
+import { SingleSelectDropdown, type SingleSelectDropdownOption } from './components/SingleSelectDropdown';
 
 export interface ChapterSnapshotReplayActionRequest {
 	readonly meta: NativeSnapshotMeta;
@@ -85,8 +86,8 @@ export class ChapterSnapshotPanel {
 	private bodyEl: HTMLElement;
 	public diffContainerEl: HTMLElement;
 	public readyPromise: Promise<void>;
-	private leftSelectEl: HTMLSelectElement | null = null;
-	private rightSelectEl: HTMLSelectElement | null = null;
+	private leftDropdown: SingleSelectDropdown | null = null;
+	private rightDropdown: SingleSelectDropdown | null = null;
 	private singleViewBtnEl: HTMLButtonElement | null = null;
 	private onlyDifferencesBtnEl: HTMLButtonElement | null = null;
 	private previousDiffBtnEl: HTMLButtonElement | null = null;
@@ -199,7 +200,7 @@ export class ChapterSnapshotPanel {
 			if (options.journeyEvent.type === 'chapter.status_changed') {
 				if (options.journeyEvent.snapshot) {
 					this.currentSnapshotRef = options.journeyEvent.snapshot;
-					this.leftMode = options.journeyEvent.snapshot.key;
+					this.leftMode = getSnapshotRefKey(options.journeyEvent.snapshot) ?? null;
 				} else {
 					this.currentSnapshotRef = null;
 					this.leftMode = null;
@@ -208,7 +209,7 @@ export class ChapterSnapshotPanel {
 			}
 		} else if (options.initialSnapshotRef) {
 			this.currentSnapshotRef = options.initialSnapshotRef;
-			this.leftMode = options.initialSnapshotRef.key;
+			this.leftMode = getSnapshotRefKey(options.initialSnapshotRef) ?? null;
 		} else if (options.initialLeftSnapshotKey !== undefined) {
 			this.leftMode = options.initialLeftSnapshotKey;
 		}
@@ -457,12 +458,18 @@ export class ChapterSnapshotPanel {
 		});
 	}
 
+	private getDefaultBannerText(): string {
+		return this.nativeSnapshotService.getActiveProvider?.() === 'fast-note-sync'
+			? t('snapshot.banner-cloud-retention')
+			: t('snapshot.banner-local-retention');
+	}
+
 	private buildBanner(): void {
 		const banner = this.bodyEl.createDiv('wn-snapshot-banner');
 		const bannerIcon = banner.createSpan('wn-snapshot-banner-icon');
 		setIcon(bannerIcon, 'info');
 		this.bannerTextEl = banner.createSpan('wn-snapshot-banner-text');
-		this.bannerTextEl.setText(t('snapshot.banner-local-retention'));
+		this.bannerTextEl.setText(this.getDefaultBannerText());
 	}
 
 	private buildToolbar(): void {
@@ -473,27 +480,31 @@ export class ChapterSnapshotPanel {
 		const leftLabel = leftGroup.createEl('label');
 		leftLabel.setText(t('snapshot.label-left'));
 		leftLabel?.setAttribute?.('for', 'wn-snapshot-select-left');
-		this.leftSelectEl = leftGroup.createEl('select', { cls: 'dropdown' });
-		this.leftSelectEl.id = 'wn-snapshot-select-left';
-		this.leftSelectEl?.setAttribute?.('aria-label', t('snapshot.label-left'));
-		this.leftSelectEl.onchange = () => {
-			if (this.editorDebounceTimer !== null) {
-				this.win.clearTimeout(this.editorDebounceTimer);
-				this.editorDebounceTimer = null;
+		this.leftDropdown = new SingleSelectDropdown({
+			container: leftGroup,
+			id: 'wn-snapshot-select-left',
+			ariaLabel: t('snapshot.label-left'),
+			placeholder: t('snapshot.no-snapshots'),
+			options: [],
+			value: this.leftMode === null ? '' : String(this.leftMode),
+			onChange: (rawVal) => {
+				if (this.editorDebounceTimer !== null) {
+					this.win.clearTimeout(this.editorDebounceTimer);
+					this.editorDebounceTimer = null;
+				}
+				if (rawVal === 'current') {
+					this.leftMode = 'current';
+				} else {
+					const val = parseInt(rawVal, 10);
+					this.leftMode = isNaN(val) ? null : val;
+				}
+				this.cachedLeftSnapshot = null;
+				this.diffResult = null;
+				this.renderGeneration = (this.renderGeneration ?? 0) + 1;
+				this.snapshotUnavailableNotice = null;
+				void this.loadAndRenderDiff();
 			}
-			const rawVal = this.leftSelectEl?.value ?? '';
-			if (rawVal === 'current') {
-				this.leftMode = 'current';
-			} else {
-				const val = parseInt(rawVal, 10);
-				this.leftMode = isNaN(val) ? null : val;
-			}
-			this.cachedLeftSnapshot = null;
-			this.diffResult = null;
-			this.renderGeneration = (this.renderGeneration ?? 0) + 1;
-			this.snapshotUnavailableNotice = null;
-			void this.loadAndRenderDiff();
-		};
+		});
 
 		// 交换两侧按钮（文字标签）
 		const swapBtn = toolbar.createEl('button', {
@@ -510,27 +521,30 @@ export class ChapterSnapshotPanel {
 		const rightLabel = rightGroup.createEl('label');
 		rightLabel.setText(t('snapshot.label-right'));
 		rightLabel?.setAttribute?.('for', 'wn-snapshot-select-right');
-		this.rightSelectEl = rightGroup.createEl('select', { cls: 'dropdown' });
-		this.rightSelectEl.id = 'wn-snapshot-select-right';
-		this.rightSelectEl?.setAttribute?.('aria-label', t('snapshot.label-right'));
-		this.rightSelectEl.onchange = () => {
-			if (this.editorDebounceTimer !== null) {
-				this.win.clearTimeout(this.editorDebounceTimer);
-				this.editorDebounceTimer = null;
+		this.rightDropdown = new SingleSelectDropdown({
+			container: rightGroup,
+			id: 'wn-snapshot-select-right',
+			ariaLabel: t('snapshot.label-right'),
+			options: [],
+			value: String(this.rightMode),
+			onChange: (rawVal) => {
+				if (this.editorDebounceTimer !== null) {
+					this.win.clearTimeout(this.editorDebounceTimer);
+					this.editorDebounceTimer = null;
+				}
+				if (rawVal === 'current') {
+					this.rightMode = 'current';
+				} else {
+					const numVal = parseInt(rawVal, 10);
+					this.rightMode = isNaN(numVal) ? 'current' : numVal;
+				}
+				this.cachedRightSnapshot = null;
+				this.diffResult = null;
+				this.renderGeneration = (this.renderGeneration ?? 0) + 1;
+				this.snapshotUnavailableNotice = null;
+				void this.loadAndRenderDiff();
 			}
-			const rawVal = this.rightSelectEl?.value ?? '';
-			if (rawVal === 'current') {
-				this.rightMode = 'current';
-			} else {
-				const numVal = parseInt(rawVal, 10);
-				this.rightMode = isNaN(numVal) ? 'current' : numVal;
-			}
-			this.cachedRightSnapshot = null;
-			this.diffResult = null;
-			this.renderGeneration = (this.renderGeneration ?? 0) + 1;
-			this.snapshotUnavailableNotice = null;
-			void this.loadAndRenderDiff();
-		};
+		});
 
 		// 工具区右侧操作集合
 		const actionsGroup = toolbar.createDiv('wn-snapshot-toolbar-actions');
@@ -796,9 +810,8 @@ export class ChapterSnapshotPanel {
 		const frozenScope = { ...this.snapshotsListScope };
 		const matchingRef = (
 			this.currentSnapshotRef &&
-			this.currentSnapshotRef.key === frozenMeta.key &&
-			this.currentSnapshotRef.deviceId === frozenScope.deviceId &&
-			this.currentSnapshotRef.dbName === frozenScope.dbName
+			getSnapshotRefKey(this.currentSnapshotRef) === frozenMeta.key &&
+			matchesSnapshotRefScope(this.currentSnapshotRef, frozenScope)
 		) ? { ...this.currentSnapshotRef } : null;
 
 		const frozenFile = this.chapterFile;
@@ -918,7 +931,7 @@ export class ChapterSnapshotPanel {
 		this.panelEl.removeClass('is-replay');
 		this.renderGeneration++;
 		this.updatePresentationMode();
-		if (this.bannerTextEl) this.bannerTextEl.setText(t('snapshot.banner-local-retention'));
+		if (this.bannerTextEl) this.bannerTextEl.setText(this.getDefaultBannerText());
 		this.clearNavigation();
 
 		if (options?.restoreComparison === false) {
@@ -1291,9 +1304,43 @@ export class ChapterSnapshotPanel {
 		const timeStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 
 		let statusLabel = '';
+		const activeScope = this.snapshotsListScope;
+		const isCloudActive = activeScope?.deviceId === 'fast-note-sync';
+		const CLOUD_STATUS_MATCH_WINDOW_MS = 5 * 60 * 1000;
 		for (const ev of this.allJourneyEvents) {
 			if (ev.type === 'chapter.status_changed' && ev.snapshot) {
-				if (ev.snapshot.key === meta.key && ev.snapshot.ts === meta.ts && ev.snapshot.path === meta.path && ev.snapshot.deviceId === this.nativeSnapshotService.getOrCreateDeviceId()) {
+				const ref = ev.snapshot;
+				const isLocalMatch = !isCloudActive
+					&& ref.provider === 'file-recovery'
+					&& ref.key === meta.key
+					&& ref.ts === meta.ts
+					&& ref.path === meta.path
+					&& ref.deviceId === this.nativeSnapshotService.getOrCreateDeviceId();
+				const isCloudScopeMatched = isCloudActive
+					&& ref.provider === 'fast-note-sync'
+					&& Boolean(activeScope && matchesSnapshotRefScope(ref, activeScope));
+				let isCloudMatch = isCloudScopeMatched && ref.historyId === meta.key;
+				// 云端模式下：未回填 historyId 的云端打点，以及历史遗留的本地 file-recovery 打点，均在前后 5 分钟窗口内按时间最近自动关联状态标签
+				const allowTimeFallback = isCloudActive && (
+					(isCloudScopeMatched && ref.historyId === undefined) ||
+					ref.provider === 'file-recovery'
+				);
+				if (!isCloudMatch && allowTimeFallback && ref.path === meta.path && meta.ts > 0) {
+					let closestKey: number | null = null;
+					let closestDelta = Infinity;
+					for (const candidate of this.snapshotsMetaList) {
+						if (candidate.path !== ref.path || candidate.ts <= 0) continue;
+						const delta = Math.abs(candidate.ts - ref.ts);
+						if (delta <= CLOUD_STATUS_MATCH_WINDOW_MS && delta < closestDelta) {
+							closestDelta = delta;
+							closestKey = candidate.key;
+						}
+					}
+					if (closestKey === meta.key) {
+						isCloudMatch = true;
+					}
+				}
+				if (isLocalMatch || isCloudMatch) {
 					const localizedStatus = getCorkboardStatusText(ev.toStatus);
 					statusLabel = ` [${t('snapshot.status-label-prefix')}: ${localizedStatus}]`;
 					break;
@@ -1307,20 +1354,51 @@ export class ChapterSnapshotPanel {
 	}
 
 	private async fetchSnapshotsMetaList(status: { deviceId: string; dbName: string }): Promise<NativeSnapshotMeta[]> {
+		const isCloudProvider = this.nativeSnapshotService.getActiveProvider?.() === 'fast-note-sync';
 		const scopes = getChapterSnapshotScopes(this.allJourneyEvents, this.chapterPath, this.journeyEventId);
-		const lists = await Promise.all(scopes.map(async scope => {
-			const list = await this.nativeSnapshotService.listSnapshotsForPath(scope.path);
-			return list.filter(meta => meta.ts >= scope.from && meta.ts <= scope.to);
+		if (isCloudProvider && this.chapterFile && !scopes.some(scope => scope.path === this.chapterFile?.path)) {
+			scopes.push({ path: this.chapterFile.path, from: 0, to: Infinity });
+		}
+		const hasExplicitDeletionForCurrentPath = isCloudProvider && this.allJourneyEvents.some(
+			ev => ev.type === 'chapter.deleted' && (ev.path === this.chapterPath || ev.path === this.chapterFile?.path)
+		);
+		const scopeResults = await Promise.all(scopes.map(async scope => {
+			try {
+				const list = await this.nativeSnapshotService.listSnapshotsForPath(scope.path);
+				// 云端模式下，若当前章节从未被删除重建，不因写作历程中较晚的 chapter.created 时间戳截断云端早期的历史版本
+				const filtered = (isCloudProvider && !hasExplicitDeletionForCurrentPath)
+					? list.filter(meta => meta.ts <= scope.to)
+					: list.filter(meta => meta.ts >= scope.from && meta.ts <= scope.to);
+				return { ok: true as const, list: filtered };
+			} catch (err) {
+				const error = err instanceof Error ? err : new Error(typeof err === 'string' ? err : 'Failed to list snapshots');
+				Logger.warn(`[ChapterSnapshotPanel] Failed to list snapshots for scope path ${scope.path}:`, err);
+				return { ok: false as const, list: [] as NativeSnapshotMeta[], error };
+			}
 		}));
+		const anySuccess = scopeResults.some(res => res.ok);
+		if (!anySuccess) {
+			const firstFailure = scopeResults.find((res): res is { ok: false; list: NativeSnapshotMeta[]; error: Error } => !res.ok);
+			if (firstFailure) {
+				throw firstFailure.error;
+			}
+		}
+		const lists = scopeResults.map(res => res.list);
 		const metas = new Map(lists.flat().map(meta => [meta.key, meta]));
 		const ref = this.currentSnapshotRef;
-		if (ref && ref.deviceId === status.deviceId && ref.dbName === status.dbName) {
-			metas.set(ref.key, { key: ref.key, path: ref.path, ts: ref.ts });
+		const refKey = getSnapshotRefKey(ref);
+		if (ref && refKey !== undefined && matchesSnapshotRefScope(ref, status)) {
+			if (!metas.has(refKey)) {
+				metas.set(refKey, { key: refKey, path: ref.path, ts: ref.ts });
+			}
 		}
 		return [...metas.values()].sort((a, b) => b.ts - a.ts);
 	}
 
 	private async initializeData(): Promise<void> {
+		if (this.bannerTextEl && !this.isReplayActive) {
+			this.bannerTextEl.setText(this.getDefaultBannerText());
+		}
 		if (this.replayEntryBtnEl) this.replayEntryBtnEl.disabled = true;
 		this.snapshotsMetaList = [];
 		this.clearNavigation();
@@ -1335,7 +1413,15 @@ export class ChapterSnapshotPanel {
 			if (status.status !== 'available') {
 				if (!this.isDestroyed && curListGen === this.listGeneration) {
 					this.updateObservedContentRoot(null);
-					this.diffContainerEl.setText(status.status === 'disabled' ? t('snapshot.recovery-disabled') : status.status === 'not-ready' ? t('snapshot.recovery-not-ready') : t('snapshot.recovery-unsupported'));
+					this.diffContainerEl.setText(
+						status.status === 'disabled'
+							? t('snapshot.recovery-disabled')
+							: status.status === 'not-ready'
+								? t('snapshot.recovery-not-ready')
+								: status.status === 'not-configured'
+									? t('snapshot.cloud-not-configured')
+									: t('snapshot.recovery-unsupported')
+					);
 				}
 				return;
 			}
@@ -1351,6 +1437,62 @@ export class ChapterSnapshotPanel {
 			}
 			this.snapshotsMetaList = nextMetaList;
 			this.snapshotsListScope = { deviceId: postStatus.deviceId, dbName: postStatus.dbName };
+
+			// 云端打点尚未回填 historyId 时，自动按时间与摘要在云端历史列表中解析定位
+			if (
+				this.leftMode === null &&
+				this.currentSnapshotRef?.provider === 'fast-note-sync' &&
+				matchesSnapshotRefScope(this.currentSnapshotRef, postStatus) &&
+				typeof this.nativeSnapshotService.resolveCloudSnapshotRef === 'function'
+			) {
+				const resolved = await this.nativeSnapshotService.resolveCloudSnapshotRef(
+					this.currentSnapshotRef,
+					this.snapshotsMetaList
+				);
+				if (curListGen !== this.listGeneration || this.isDestroyed) return;
+				if (resolved) {
+					this.currentSnapshotRef = {
+						...this.currentSnapshotRef,
+						historyId: resolved.meta.key
+					};
+					this.leftMode = resolved.meta.key;
+					if (!this.chapterFile) {
+						this.rightMode = resolved.meta.key;
+					}
+					if (!this.snapshotsMetaList.some(item => item.key === resolved.meta.key)) {
+						this.snapshotsMetaList = [resolved.meta, ...this.snapshotsMetaList].sort((a, b) => b.ts - a.ts);
+					}
+				} else {
+					this.snapshotUnavailableNotice = t('snapshot.missing-ref');
+				}
+			} else if (
+				postStatus.deviceId === 'fast-note-sync' &&
+				this.currentSnapshotRef?.provider === 'file-recovery' &&
+				typeof this.nativeSnapshotService.resolveCloudSnapshotByTimeAndDigest === 'function'
+			) {
+				// 切换到云端源后，打开历史遗留的本地 file-recovery 打点时，按时间与摘要自动匹配最接近的云端版本
+				const legacyRef = this.currentSnapshotRef;
+				const resolved = await this.nativeSnapshotService.resolveCloudSnapshotByTimeAndDigest(
+					legacyRef.path,
+					legacyRef.ts,
+					legacyRef.digest,
+					this.snapshotsMetaList
+				);
+				if (curListGen !== this.listGeneration || this.isDestroyed) return;
+				if (resolved) {
+					this.currentSnapshotRef = null;
+					this.leftMode = resolved.meta.key;
+					if (!this.chapterFile) {
+						this.rightMode = resolved.meta.key;
+					}
+					if (!this.snapshotsMetaList.some(item => item.key === resolved.meta.key)) {
+						this.snapshotsMetaList = [resolved.meta, ...this.snapshotsMetaList].sort((a, b) => b.ts - a.ts);
+					}
+				} else if (this.snapshotsMetaList.length === 0) {
+					this.currentSnapshotRef = null;
+					this.leftMode = null;
+				}
+			}
 		} catch (err) {
 			if (curListGen !== this.listGeneration || this.isDestroyed) return;
 			Logger.error('[ChapterSnapshotPanel] Failed to list snapshots:', err);
@@ -1368,60 +1510,54 @@ export class ChapterSnapshotPanel {
 	}
 
 	private populateDropdowns(): void {
-		if (!this.leftSelectEl || !this.rightSelectEl) return;
+		if (!this.leftDropdown || !this.rightDropdown) return;
 
-		this.leftSelectEl.empty();
-		this.rightSelectEl.empty();
-
-		const leftCurrentOpt = this.leftSelectEl.createEl('option', {
-			value: 'current',
-			text: this.chapterFile ? t('snapshot.current-draft') : t('snapshot.current-draft-disabled')
-		});
-		if (!this.chapterFile) {
-			leftCurrentOpt.disabled = true;
-		}
+		const leftOptions: SingleSelectDropdownOption[] = [
+			{
+				value: 'current',
+				label: this.chapterFile ? t('snapshot.current-draft') : t('snapshot.current-draft-disabled'),
+				disabled: !this.chapterFile
+			}
+		];
 
 		if (this.snapshotsMetaList.length === 0) {
-			const opt = this.leftSelectEl.createEl('option', { text: t('snapshot.no-snapshots') });
-			opt.disabled = true;
+			leftOptions.push({
+				value: '',
+				label: t('snapshot.no-snapshots'),
+				disabled: true
+			});
 		} else {
 			for (const meta of this.snapshotsMetaList) {
-				this.leftSelectEl.createEl('option', {
+				leftOptions.push({
 					value: String(meta.key),
-					text: this.formatSnapshotLabel(meta)
+					label: this.formatSnapshotLabel(meta)
 				});
 			}
 		}
 
-		const rightCurrentOpt = this.rightSelectEl.createEl('option', {
-			value: 'current',
-			text: this.chapterFile ? t('snapshot.current-draft') : t('snapshot.current-draft-disabled')
-		});
-		if (!this.chapterFile) {
-			rightCurrentOpt.disabled = true;
-		}
-
-		for (const meta of this.snapshotsMetaList) {
-			this.rightSelectEl.createEl('option', {
+		const rightOptions: SingleSelectDropdownOption[] = [
+			{
+				value: 'current',
+				label: this.chapterFile ? t('snapshot.current-draft') : t('snapshot.current-draft-disabled'),
+				disabled: !this.chapterFile
+			},
+			...this.snapshotsMetaList.map(meta => ({
 				value: String(meta.key),
-				text: this.formatSnapshotLabel(meta)
-			});
-		}
+				label: this.formatSnapshotLabel(meta)
+			}))
+		];
+
+		this.leftDropdown.setOptions(leftOptions, this.leftMode === null ? '' : String(this.leftMode));
+		this.rightDropdown.setOptions(rightOptions, String(this.rightMode));
 
 		if (this.replayEntryBtnEl) {
 			this.replayEntryBtnEl.disabled = this.snapshotsMetaList.length === 0;
 		}
-
-		this.updateSelectDropdownValues();
 	}
 
 	private updateSelectDropdownValues(): void {
-		if (this.leftSelectEl) {
-			this.leftSelectEl.value = this.leftMode === null ? '' : String(this.leftMode);
-		}
-		if (this.rightSelectEl) {
-			this.rightSelectEl.value = String(this.rightMode);
-		}
+		this.leftDropdown?.setValue(this.leftMode === null ? '' : String(this.leftMode));
+		this.rightDropdown?.setValue(String(this.rightMode));
 	}
 
 	public async rebindChapter(
@@ -1476,7 +1612,7 @@ export class ChapterSnapshotPanel {
 			if (journeyEvent.type === 'chapter.status_changed') {
 				if (journeyEvent.snapshot) {
 					this.currentSnapshotRef = journeyEvent.snapshot;
-					this.leftMode = journeyEvent.snapshot.key;
+					this.leftMode = getSnapshotRefKey(journeyEvent.snapshot) ?? null;
 				} else {
 					this.currentSnapshotRef = null;
 					this.leftMode = null;
@@ -1485,7 +1621,7 @@ export class ChapterSnapshotPanel {
 			}
 		} else if (snapshotRef) {
 			this.currentSnapshotRef = snapshotRef;
-			this.leftMode = snapshotRef.key;
+			this.leftMode = getSnapshotRefKey(snapshotRef) ?? null;
 		} else if (snapshotKey !== undefined) {
 			this.currentSnapshotRef = null;
 			this.leftMode = snapshotKey;
@@ -1561,13 +1697,9 @@ export class ChapterSnapshotPanel {
 			const status = this.nativeSnapshotService.checkStatus();
 			if (status.status !== 'available') return false;
 			if (cached.deviceId !== status.deviceId || cached.dbName !== status.dbName) return false;
-			if (ref?.key === key) {
-				return (
-					ref.deviceId === status.deviceId &&
-					ref.dbName === status.dbName &&
-					cached.path === ref.path &&
-					cached.ts === ref.ts
-				);
+			const refKey = getSnapshotRefKey(ref);
+			if (ref && refKey === key && matchesSnapshotRefScope(ref, status)) {
+				return cached.path === ref.path && (ref.provider === 'fast-note-sync' || cached.ts === ref.ts);
 			}
 			if (
 				this.snapshotsListScope &&
@@ -1593,15 +1725,15 @@ export class ChapterSnapshotPanel {
 				if (statusBefore.status !== 'available') {
 					throw new Error(`Native snapshot service is unavailable: ${statusBefore.status}`);
 				}
-				if (ref?.key === mode) {
+				const refKey = getSnapshotRefKey(ref);
+				if (ref && refKey === mode && matchesSnapshotRefScope(ref, statusBefore)) {
 					const text = await this.nativeSnapshotService.readSnapshot(ref);
 					const statusAfter = this.nativeSnapshotService.checkStatus();
 					if (
 						statusAfter.status !== 'available' ||
 						statusAfter.deviceId !== statusBefore.deviceId ||
 						statusAfter.dbName !== statusBefore.dbName ||
-						ref.deviceId !== statusAfter.deviceId ||
-						ref.dbName !== statusAfter.dbName
+						!matchesSnapshotRefScope(ref, statusAfter)
 					) {
 						throw new Error('Snapshot scope changed during read');
 					}
@@ -1996,6 +2128,11 @@ export class ChapterSnapshotPanel {
 		this.diffResult = null;
 		this.snapshotsMetaList = [];
 		this.snapshotsListScope = null;
+
+		this.leftDropdown?.close();
+		this.leftDropdown = null;
+		this.rightDropdown?.close();
+		this.rightDropdown = null;
 
 		if (this.panelEl.parentNode) {
 			this.panelEl.parentNode.removeChild(this.panelEl);

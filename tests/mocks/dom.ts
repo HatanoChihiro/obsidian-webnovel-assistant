@@ -113,6 +113,12 @@ export function createMockDom(): { document: MockDocument; body: MockElement } {
 		} as unknown as MockElement;
 
 		const append = (child: MockElement): MockElement => {
+			if (child.parentNode && child.parentNode !== el) {
+				child.parentNode.removeChild(child);
+			} else if (child.parentNode === el) {
+				const idx = el.children.indexOf(child);
+				if (idx >= 0) el.children.splice(idx, 1);
+			}
 			child.parentNode = el;
 			child.parentElement = el;
 			el.children.push(child);
@@ -159,6 +165,9 @@ export function createMockDom(): { document: MockDocument; body: MockElement } {
 				el.attributes.set(key, value);
 			},
 			getAttribute: (key: string) => el.attributes.get(key),
+			removeAttribute: (key: string) => {
+				el.attributes.delete(key);
+			},
 			addClass: (cls: string) => {
 				if (!el.hasClass(cls)) el.className = `${el.className} ${cls}`.trim();
 			},
@@ -174,6 +183,9 @@ export function createMockDom(): { document: MockDocument; body: MockElement } {
 			},
 			setCssStyles: (styles: Record<string, string>) => {
 				Object.assign(el.style, styles);
+			},
+			setCssProps: (props: Record<string, string>) => {
+				Object.assign(el.style, props);
 			},
 			style: Object.assign(el.style, {
 				setProperty: (name: string, value: string) => {
@@ -262,11 +274,6 @@ export function createMockDom(): { document: MockDocument; body: MockElement } {
 	});
 
 	return { document, body };
-}
-
-/** 将 body 中已挂载的节点视为真实连接状态（remove() 会同步更新） */
-export function mountBodyChildren(body: MockElement): void {
-	for (const child of body.children) child.isConnected = true;
 }
 
 /** 冲刷 Promise 微任务队列，便于断言异步渲染后的 DOM 状态 */

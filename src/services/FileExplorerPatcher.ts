@@ -3,7 +3,6 @@ import type { App, EventRef} from 'obsidian';
 import { TFolder, TFile } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { ChapterSorter } from './ChapterSorter';
-import { rafThrottle } from '../utils/dom';
 import type { FileExplorerItem, FileExplorerView } from 'obsidian';
 import { getFileExplorerInternals } from './ObsidianInternals';
 // @ts-expect-error: monkey-around is ESM but esbuild bundles it fine
@@ -41,6 +40,14 @@ export class FileExplorerPatcher {
 	private _currentDropPosition: 'top' | 'bottom' | null = null;
 	private _dragContainerEl: HTMLElement | null = null;
 	private _trackedContainerEl: HTMLElement | null = null;
+	private _nativeDropHighlightEl: HTMLElement | null = null;
+	private _dragChapterBlockCache = new Map<HTMLElement, {
+		parentEl: HTMLElement | null;
+		childCount: number;
+		firstChapter: HTMLElement;
+		lastChapter: HTMLElement;
+		midY: number;
+	}>();
 
 	constructor(app: App, plugin: WebNovelAssistantPlugin) {
 		this.app = app;
@@ -656,7 +663,7 @@ export class FileExplorerPatcher {
 	// ========== 拖拽排序 ==========
 
 	private _dragStartHandler = this._onDragStart.bind(this);
-	private _dragHandler = rafThrottle(this._onDrag.bind(this));
+	private _dragOverHandler = this._onDragOver.bind(this);
 	private _dropHandler = this._onDrop.bind(this);
 	private _dragEndHandler = this._onDragEnd.bind(this);
 
@@ -676,7 +683,7 @@ export class FileExplorerPatcher {
 		this._dragContainerEl = containerEl;
 
 		containerEl.addEventListener('dragstart', this._dragStartHandler, true);
-		containerEl.addEventListener('drag', this._dragHandler, true);
+		containerEl.addEventListener('dragover', this._dragOverHandler, true);
 		containerEl.addEventListener('drop', this._dropHandler, true);
 		containerEl.addEventListener('dragend', this._dragEndHandler, true);
 	}
@@ -684,16 +691,14 @@ export class FileExplorerPatcher {
 	private teardownDragSort(): void {
 		if (this._dragContainerEl) {
 			this._dragContainerEl.removeEventListener('dragstart', this._dragStartHandler, true);
-			this._dragContainerEl.removeEventListener('drag', this._dragHandler, true);
+			this._dragContainerEl.removeEventListener('dragover', this._dragOverHandler, true);
 			this._dragContainerEl.removeEventListener('drop', this._dropHandler, true);
 			this._dragContainerEl.removeEventListener('dragend', this._dragEndHandler, true);
 			this._dragContainerEl = null;
 		}
-		if (this._dragHandler) {
-			this._dragHandler.cancel();
-		}
 		this._removeDropIndicator();
 		this._dragSourcePath = null;
+		this._dragChapterBlockCache.clear();
 		activeDocument.body.classList.remove('webnovel-custom-dragging');
 		this._removeNativeDropHighlight();
 	}
@@ -765,28 +770,32 @@ export class FileExplorerPatcher {
 	}
 
 	private _removeNativeDropHighlight(): void {
-		if (this._dragContainerEl) {
-			const natives = this._dragContainerEl.querySelectorAll('.webnovel-native-drop');
-			for (let i = 0; i < natives.length; i++) {
-				natives[i].classList.remove('webnovel-native-drop');
-			}
+		if (this._nativeDropHighlightEl) {
+			this._nativeDropHighlightEl.classList.remove('webnovel-native-drop', 'is-being-dragged-over');
+			this._nativeDropHighlightEl = null;
 		}
 	}
 
 	private _addNativeDropHighlight(targetEl: HTMLElement): void {
+		if (this._nativeDropHighlightEl === targetEl) {
+			targetEl.classList.add('webnovel-native-drop');
+			return;
+		}
 		this._removeNativeDropHighlight();
 		targetEl.classList.add('webnovel-native-drop');
+		this._nativeDropHighlightEl = targetEl;
 	}
 
-	private _onDrag(e: DragEvent): void {
+	private _onDragOver(e: DragEvent): void {
 		if (!this.enabled || !this._dragSourcePath) return;
 
-		// 利用 RAF 节流时记录的 clientX / clientY
 		const pointerX = e.clientX;
 		const pointerY = e.clientY;
 
-		// 找到光标正下方的 DOM 元素
-		const target = activeDocument.elementFromPoint(pointerX, pointerY) as HTMLElement;
+		const rawTarget = e.target as HTMLElement | null;
+		const target = (rawTarget && typeof rawTarget.closest === 'function' && rawTarget.closest('.nav-file, .nav-folder'))
+			? rawTarget
+			: (activeDocument.elementFromPoint(pointerX, pointerY) as HTMLElement | null);
 		if (!target) {
 			this._removeDropIndicator();
 			this._removeNativeDropHighlight();
@@ -854,59 +863,78 @@ export class FileExplorerPatcher {
 		let insertBefore = false;
 
 		if (isChapterTarget) {
-			let firstChapter = targetItem;
-			while (firstChapter.previousElementSibling) {
-				const prev = firstChapter.previousElementSibling as HTMLElement;
-				const prevName = this.getFileNameFromEl(prev, null);
-				if (prevName && ChapterSorter.extractChapterNumber(prevName) !== null) {
-					firstChapter = prev;
-				} else {
-					break;
+			const parentEl = targetItem.parentElement;
+			const childCount = parentEl?.childElementCount ?? 0;
+			let cached = this._dragChapterBlockCache.get(targetItem);
+			if (!cached || cached.parentEl !== parentEl || cached.childCount !== childCount) {
+				let firstChapter = targetItem;
+				while (firstChapter.previousElementSibling) {
+					const prev = firstChapter.previousElementSibling as HTMLElement;
+					const prevName = this.getFileNameFromEl(prev, null);
+					if (prevName && ChapterSorter.extractChapterNumber(prevName) !== null) {
+						firstChapter = prev;
+					} else {
+						break;
+					}
 				}
+
+				let lastChapter = targetItem;
+				while (lastChapter.nextElementSibling) {
+					const next = lastChapter.nextElementSibling as HTMLElement;
+					const nextName = this.getFileNameFromEl(next, null);
+					if (nextName && ChapterSorter.extractChapterNumber(nextName) !== null) {
+						lastChapter = next;
+					} else {
+						break;
+					}
+				}
+
+				const firstRect = firstChapter.getBoundingClientRect();
+				const lastRect = lastChapter.getBoundingClientRect();
+				const midY = (firstRect.top + lastRect.bottom) / 2;
+				cached = { parentEl, childCount, firstChapter, lastChapter, midY };
+				this._dragChapterBlockCache.set(targetItem, cached);
 			}
 
-			let lastChapter = targetItem;
-			while (lastChapter.nextElementSibling) {
-				const next = lastChapter.nextElementSibling as HTMLElement;
-				const nextName = this.getFileNameFromEl(next, null);
-				if (nextName && ChapterSorter.extractChapterNumber(nextName) !== null) {
-					lastChapter = next;
-				} else {
-					break;
-				}
-			}
-
-			const firstRect = firstChapter.getBoundingClientRect();
-			const lastRect = lastChapter.getBoundingClientRect();
-			const midY = (firstRect.top + lastRect.bottom) / 2;
-
-			if (pointerY < midY) {
+			if (pointerY < cached.midY) {
 				insertBefore = true;
-				indicatorTargetEl = firstChapter;
+				indicatorTargetEl = cached.firstChapter;
 			} else {
 				insertBefore = false;
-				indicatorTargetEl = lastChapter;
+				indicatorTargetEl = cached.lastChapter;
 			}
 			this._removeNativeDropHighlight();
 		} else {
-			const rect = targetItem.getBoundingClientRect();
-			const y = pointerY - rect.top;
-
 			if (targetIsFolder) {
-				if (y < rect.height * 0.25) {
+				// 光标位于当前已展开文件夹的子项区域而非标题行时，放行给 Obsidian 原生移入逻辑
+				const closestChildren = target.closest('.nav-folder-children');
+				const inTargetChildrenArea = Boolean(closestChildren && closestChildren.parentElement === targetItem);
+				if (inTargetChildrenArea) {
+					this._removeDropIndicator();
+					return;
+				}
+
+				const folderTitleEl = target.closest('.nav-folder-title')
+					?? targetItem.querySelector('.nav-folder-title');
+				const rect = (folderTitleEl ?? targetItem).getBoundingClientRect();
+				const y = pointerY - rect.top;
+
+				if (y < rect.height * 0.38) {
 					insertBefore = true;
 					this._removeNativeDropHighlight();
-				} else if (y > rect.height * 0.75) {
+				} else if (y > rect.height * 0.62) {
 					insertBefore = false;
 					this._removeNativeDropHighlight();
 				} else {
 					this._removeDropIndicator();
 					this._addNativeDropHighlight(targetItem);
-					// allow native drop
+					// 允许事件冒泡给 Obsidian 原生 dragover / drop 执行移入文件夹
 					e.preventDefault();
 					return;
 				}
 			} else {
+				const rect = targetItem.getBoundingClientRect();
+				const y = pointerY - rect.top;
 				const midY = rect.height / 2;
 				insertBefore = y < midY;
 				this._removeNativeDropHighlight();
@@ -914,6 +942,9 @@ export class FileExplorerPatcher {
 		}
 
 		e.preventDefault();
+		if (typeof e.stopPropagation === 'function') {
+			e.stopPropagation();
+		}
 		if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
 
 		this._showDropIndicator(indicatorTargetEl, insertBefore);
@@ -945,6 +976,7 @@ export class FileExplorerPatcher {
 			}
 		}
 		this._dragSourcePath = null;
+		this._dragChapterBlockCache.clear();
 		activeDocument.body.classList.remove('webnovel-custom-dragging');
 		this._removeNativeDropHighlight();
 	}

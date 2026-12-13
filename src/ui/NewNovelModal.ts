@@ -1,7 +1,8 @@
 import type { App } from 'obsidian';
-import { Modal, Setting, type TextComponent } from 'obsidian';
+import { Modal, Setting } from 'obsidian';
 import type { NovelMetadata } from '../types/homepage';
 import { t } from '../i18n';
+import { SearchableSelect } from './components/SearchableSelect';
 
 export class NewNovelModal extends Modal {
 	private onSubmit: (result: { name: string; meta: Partial<NovelMetadata> }) => void;
@@ -15,7 +16,7 @@ export class NewNovelModal extends Modal {
 
 	constructor(app: App, onSubmit: (result: { name: string; meta: Partial<NovelMetadata> }) => void, existingSeries?: string[]) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.onSubmit = onSubmit;
 		this.existingSeries = existingSeries || [];
 	}
@@ -25,7 +26,9 @@ export class NewNovelModal extends Modal {
 		contentEl.empty();
 		new Setting(contentEl).setName(t('modal.new-novel')).setHeading();
 
-		new Setting(contentEl)
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
+		new Setting(body)
 			.setName(t('modal.novel-name'))
 			.setDesc(t('modal.novel-name-desc'))
 			.addText(text => {
@@ -34,63 +37,24 @@ export class NewNovelModal extends Modal {
 				text.inputEl.focus();
 			});
 
-		const seriesSetting = new Setting(contentEl)
+		const seriesSetting = new Setting(body)
 			.setName(t('modal.series'))
 			.setDesc(t('modal.series-desc'));
 
-		if (this.existingSeries.length > 0) {
-			let isCreatingNew = false;
-			let textComp: TextComponent | null = null;
+		new SearchableSelect({
+			container: seriesSetting.controlEl,
+			ariaLabel: t('modal.series'),
+			emptyOptionLabel: t('modal.series-none'),
+			placeholder: t('modal.series-placeholder'),
+			allowCustomValue: true,
+			options: this.existingSeries.map(s => ({ value: s, label: s })),
+			value: this.series,
+			onChange: (val) => {
+				this.series = val.trim();
+			}
+		});
 
-			seriesSetting.addDropdown(dropdown => {
-				dropdown.addOption('__NONE__', t('modal.series-none'));
-				for (const s of this.existingSeries) {
-					dropdown.addOption(s, s);
-				}
-				dropdown.addOption('__NEW__', t('modal.new-series'));
-				dropdown.setValue('__NONE__');
-
-				dropdown.onChange(val => {
-					if (val === '__NONE__') {
-						isCreatingNew = false;
-						this.series = '';
-						textComp?.inputEl.hide();
-					} else if (val === '__NEW__') {
-						isCreatingNew = true;
-						this.series = '';
-						if (textComp) {
-							textComp.setValue('');
-							textComp.inputEl.show();
-							textComp.inputEl.focus();
-						}
-					} else {
-						isCreatingNew = false;
-						this.series = val;
-						textComp?.inputEl.hide();
-					}
-				});
-			});
-
-			seriesSetting.addText(text => {
-				textComp = text;
-				text.setPlaceholder(t('modal.series-placeholder'));
-				text.inputEl.hide();
-				text.onChange(val => {
-					if (isCreatingNew) {
-						this.series = val;
-					}
-				});
-			});
-		} else {
-			seriesSetting.addText(text => {
-				text.setPlaceholder(t('modal.series-placeholder'));
-				text.onChange(val => {
-					this.series = val;
-				});
-			});
-		}
-
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.synopsis'))
 			.setDesc(t('modal.synopsis-desc'))
 			.addText(text => {
@@ -98,7 +62,7 @@ export class NewNovelModal extends Modal {
 				text.onChange(value => { this.synopsis = value; });
 			});
 
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.genre'))
 			.setDesc(t('modal.genre-desc'))
 			.addText(text => {
@@ -106,7 +70,7 @@ export class NewNovelModal extends Modal {
 				text.onChange(value => { this.genre = value; });
 			});
 
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('modal.total-word-goal'))
 			.setDesc(t('modal.total-word-goal-desc'))
 			.addText(text => {
@@ -114,7 +78,8 @@ export class NewNovelModal extends Modal {
 				text.onChange(value => { this.wordGoal = value; });
 			});
 
-		new Setting(contentEl)
+		const footer = contentEl.createDiv({ cls: 'wn-modal-pinned-footer' });
+		new Setting(footer)
 			.addButton(btn => btn
 				.setButtonText(t('common.create'))
 				.setCta()

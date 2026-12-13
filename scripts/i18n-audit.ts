@@ -224,7 +224,53 @@ export function getInterpolationPlaceholders(text: string): string[] {
 	return Array.from(text.matchAll(/\{([a-zA-Z0-9_]+)\}/g), match => match[1]).sort();
 }
 
-export function runI18nAudit(): boolean {
+export function findOrphanI18nKeys(project: Project, refKeys: ReadonlySet<string>): string[] {
+	const usedKeys = new Set<string>();
+	const dynamicPrefixes = new Set<string>();
+
+	for (const sf of project.getSourceFiles()) {
+		const fp = sf.getFilePath().replace(/\\/g, '/');
+		if (!fp.endsWith('.ts')) continue;
+		if (fp.includes('/node_modules/') || fp.includes('/scripts/') || fp.includes('/tests/')) continue;
+		if (!fp.includes('/src/') && !fp.endsWith('/main.ts')) continue;
+
+		// 1. Any string literal matching a known i18n key (covers t('k'), maps, config tables)
+		for (const lit of sf.getDescendantsOfKind(SyntaxKind.StringLiteral)) {
+			const val = lit.getLiteralText();
+			if (refKeys.has(val)) usedKeys.add(val);
+		}
+		for (const lit of sf.getDescendantsOfKind(SyntaxKind.NoSubstitutionTemplateLiteral)) {
+			const val = lit.getLiteralText();
+			if (refKeys.has(val)) usedKeys.add(val);
+		}
+
+		// 2. Template expressions with a prefix that matches key namespaces (e.g. `status.${x}`)
+		for (const tpl of sf.getDescendantsOfKind(SyntaxKind.TemplateExpression)) {
+			const head = tpl.getHead().getLiteralText();
+			if (head && /^[a-z0-9_-]+\./i.test(head)) {
+				dynamicPrefixes.add(head);
+			}
+		}
+	}
+
+	const orphans: string[] = [];
+	for (const key of refKeys) {
+		if (usedKeys.has(key)) continue;
+		let matchedDynamic = false;
+		for (const prefix of dynamicPrefixes) {
+			if (key.startsWith(prefix)) {
+				matchedDynamic = true;
+				break;
+			}
+		}
+		if (!matchedDynamic) {
+			orphans.push(key);
+		}
+	}
+	return orphans.sort();
+}
+
+export function runI18nAudit(options?: { failOnOrphans?: boolean; listOrphans?: boolean }): boolean {
 	console.log('🔍 Running i18n Translation Completeness & Proofreading AST Audit...');
 
 	const i18nDir = path.join(__dirname, '../src/i18n');
@@ -323,17 +369,35 @@ export function runI18nAudit(): boolean {
 		}
 	}
 
+	const orphanKeys = findOrphanI18nKeys(project, refKeys);
+	if (orphanKeys.length > 0 && (options?.listOrphans || options?.failOnOrphans)) {
+		const label = options?.failOnOrphans ? '❌ [Error]' : '⚠️ [Orphan i18n Keys]';
+		const logFn = options?.failOnOrphans ? console.error : console.warn;
+		logFn(`${label} ${orphanKeys.length} defined i18n keys have no static reference in src/ or main.ts:`);
+		orphanKeys.forEach(k => logFn(`  - ${k}`));
+		if (options?.failOnOrphans) {
+			hasErrors = true;
+		}
+	}
+
 	if (hasErrors) {
 		console.error(`💥 i18n Audit failed! (key mismatch errors found, ${astIssueCount} proofreading AST sink errors)`);
 		return false;
 	} else {
-		console.log(`✅ i18n Audit passed! (${refKeys.size} keys synchronized across ${locales.length} locales; ${proofreadingFiles.length} proofreading files audited with 0 AST sink issues)`);
+		const orphanNote = orphanKeys.length > 0
+			? `; ${orphanKeys.length} orphan keys (run 'npm run audit:deadcode' to inspect)`
+			: '; 0 orphan keys';
+		console.log(`✅ i18n Audit passed! (${refKeys.size} keys synchronized across ${locales.length} locales; ${proofreadingFiles.length} proofreading files audited with 0 AST sink issues${orphanNote})`);
 		return true;
 	}
 }
 
 if (typeof require !== 'undefined' && require.main === module) {
-	const success = runI18nAudit();
+	const args = new Set(process.argv.slice(2));
+	const success = runI18nAudit({
+		failOnOrphans: args.has('--strict-orphans'),
+		listOrphans: args.has('--list-orphans')
+	});
 	if (!success) {
 		process.exit(1);
 	}

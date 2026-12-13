@@ -8,6 +8,39 @@ body .workspace-leaf-content[data-type="webnovel-workbench"][data-type="webnovel
 	overflow-y: auto;
 }
 
+body:not(.is-phone):not(.is-tablet) .workspace-leaf-content:is([data-type="webnovel-corkboard"], [data-type="webnovel-lore-overview"]) .wn-corkboard-container {
+	padding: 18px;
+}
+
+
+.wn-corkboard-container.wn-workbench-container {
+	overflow: hidden;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	padding-bottom: 0;
+}
+
+.wn-corkboard-container.wn-workbench-container > .wn-corkboard-header {
+	position: relative;
+	top: 0;
+	margin-top: 0;
+	padding-top: 0;
+	flex-shrink: 0;
+	background: transparent;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+
+.wn-corkboard-container.wn-workbench-container > .wn-corkboard-header .wn-corkboard-header-buttons {
+	top: 0;
+}
+
+body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mode, .is-graph-mode) {
+	display: block;
+	height: auto;
+	overflow-y: auto;
+}
 
 .wn-corkboard-header {
 	margin-bottom: 20px;
@@ -38,14 +71,14 @@ body .workspace-leaf-content[data-type="webnovel-workbench"][data-type="webnovel
 	margin: 0 0 10px 0;
 	padding-left: 0;
 	font-weight: 600;
-	font-size: var(--h2, 1.5em);
+	font-size: calc(var(--wn-font-base) + 8px);
 	color: var(--inline-title-color, var(--h2-color, var(--text-normal)));
 }
 
 
 .wn-corkboard-hint {
 	color: var(--text-muted);
-	font-size: 0.9em;
+	font-size: var(--wn-font-body);
 	margin: 0;
 	padding-left: 0;
 }
@@ -125,7 +158,7 @@ body .workspace-leaf-content[data-type="webnovel-workbench"][data-type="webnovel
 
 .wn-corkboard-card-title {
 	font-weight: 600;
-	font-size: 0.9em;
+	font-size: var(--wn-font-title);
 	color: var(--text-normal);
 	white-space: nowrap;
 	overflow: hidden;
@@ -160,7 +193,8 @@ body .workspace-leaf-content[data-type="webnovel-workbench"][data-type="webnovel
 
 
 .wn-corkboard-card-status {
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
+	line-height: 1;
 	padding: 2px 6px;
 	border-radius: 4px;
 	background-color: var(--background-modifier-hover);
@@ -175,7 +209,7 @@ body .wn-corkboard-card input.wn-corkboard-title-input {
 	background: transparent;
 	outline: none;
 	font-weight: 600;
-	font-size: 1.05em;
+	font-size: var(--wn-font-title);
 	color: var(--text-normal);
 	padding: 0;
 	width: 100%;
@@ -202,7 +236,7 @@ body .wn-corkboard-card input.wn-corkboard-title-input:disabled {
 .wn-corkboard-card-text {
 	color: var(--text-normal);
 	line-height: 1.5;
-	font-size: 0.85em;
+	font-size: var(--wn-font-body);
 	white-space: pre-wrap;
 	font-family: var(--font-text);
 }
@@ -230,7 +264,7 @@ body .wn-corkboard-card-content .wn-corkboard-textarea {
 	appearance: none;
 	resize: none;
 	font-family: var(--font-text);
-	font-size: 0.95em;
+	font-size: var(--wn-font-body);
 	line-height: 1.5;
 	color: var(--text-normal);
 	padding: 2px 4px;
@@ -251,7 +285,7 @@ body .wn-corkboard-card-content .wn-corkboard-textarea:focus {
 
 .wn-corkboard-card-footer {
 	padding: 8px 12px;
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	border-top: 1px dashed var(--background-modifier-border);
 	background-color: var(--background-primary);
@@ -298,11 +332,11 @@ body .wn-corkboard-card-content .wn-corkboard-textarea:focus {
 	background: transparent;
 	border: 1px solid transparent;
 	color: var(--text-muted);
-	padding: 4px 14px;
+	padding: 5px 14px;
 	cursor: pointer;
 	transition: all 0.2s ease;
 	font-family: var(--font-interface);
-	font-size: 0.9em;
+	font-size: var(--wn-font-heading);
 	border-radius: 6px;
 }
 

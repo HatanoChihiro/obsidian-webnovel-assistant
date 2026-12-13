@@ -4,13 +4,14 @@ import type { AccurateCountSettings } from '../types/settings';
 import type { LoreEntry } from '../services/CharacterManager';
 import { t } from '../i18n';
 import { LoreCardRenderer, type LoreCardRendererPlugin } from './components/LoreCardRenderer';
-import { LoreEditModal, type LoreEditPlugin } from './LoreEditModal';
+import { LoreEditModal, type LoreEditPlugin, type LoreEditTabId } from './LoreEditModal';
 
 export interface LoreHoverPopoverPlugin extends LoreCardRendererPlugin {
-	settings: Pick<AccurateCountSettings, 'enableLorePopover' | 'enableMobileLorePopover' | 'lorePopoverCollapse'>;
+	settings: Pick<AccurateCountSettings, 'enableLorePopover' | 'enableMobileLorePopover' | 'lorePopoverCollapse'> & Partial<AccurateCountSettings>;
 	characterManager: LoreCardRendererPlugin['characterManager'] & Partial<LoreEditPlugin['characterManager']> & {
 		isBorrowedLoreEntry?: (entry: LoreEntry, contextBookPath?: string) => boolean;
 		getBookPathForFile?: (file: TFile) => string | null;
+		isLorePath?: (bookPath: string, folderPath: string) => boolean;
 	};
 }
 
@@ -19,6 +20,10 @@ export interface LoreHoverPopoverOptions {
 	isTargetHovered?: () => boolean;
 	/** Invoked once when the popover disposes and cleans up resources */
 	onDispose?: () => void;
+	/** 显式关联的章节文件；仅在正文编辑器或章节卡片等章节上下文中传入，其余场景默认展示最新状态 */
+	chapterFile?: TFile | null;
+	/** 点击卡片编辑按钮且未指定具体标签页时的默认目标标签页 */
+	defaultEditTab?: LoreEditTabId;
 }
 
 export class LoreHoverPopover extends Component {
@@ -54,6 +59,8 @@ export class LoreHoverPopover extends Component {
 	private readonly ownerWindow: Window;
 	private isTargetHovered?: () => boolean;
 	private onDispose?: () => void;
+	private chapterFile?: TFile | null;
+	private defaultEditTab?: LoreEditTabId;
 	
 	constructor(
 		targetEl: HTMLElement,
@@ -71,6 +78,8 @@ export class LoreHoverPopover extends Component {
 		this.originatingBookPath = originatingBookPath;
 		this.isTargetHovered = options?.isTargetHovered;
 		this.onDispose = options?.onDispose;
+		this.chapterFile = options?.chapterFile ?? null;
+		this.defaultEditTab = options?.defaultEditTab;
 		this.ownerDocument = targetEl.ownerDocument;
 		this.ownerWindow = this.ownerDocument.defaultView ?? window;
 		const existing = LoreHoverPopover.activePopovers.get(targetEl);
@@ -294,11 +303,22 @@ export class LoreHoverPopover extends Component {
 					: false;
 				const canEdit = Boolean(this.plugin.characterManager?.updateLoreEntry && !isBorrowed);
 
+				const targetChapterFile = this.chapterFile ?? null;
+				const targetParentPath = targetChapterFile?.parent?.path ?? '';
+				const isChapterContext = Boolean(
+					targetChapterFile
+					&& targetChapterFile.extension === 'md'
+					&& !(this.originatingBookPath && this.plugin.characterManager?.isLorePath?.(this.originatingBookPath, targetParentPath))
+				);
+
 				await LoreCardRenderer.buildCardDOM(cardContainer, this.entry, this.plugin, this, {
 					hideEditButton: !canEdit,
 					hideImportanceButton: false,
+					evolutionMode: isChapterContext ? 'chapter' : 'latest',
+					chapterFile: isChapterContext ? targetChapterFile : null,
+					contextBookPath: this.originatingBookPath,
 					onTitleClick: () => this.hide(),
-					onEdit: canEdit ? () => this.openEditModal() : undefined
+					onEdit: canEdit ? (_entry, initialTab, focusStageTitle) => this.openEditModal(initialTab, focusStageTitle) : undefined
 				});
 			}
 		} catch (error) {
@@ -366,17 +386,19 @@ export class LoreHoverPopover extends Component {
 		this.popoverEl.setCssStyles({ top: `${top}px`, left: `${left}px`, maxHeight: `${finalMaxHeight}px` });
 	}
 
-	private openEditModal(): void {
+	private openEditModal(initialTab?: LoreEditTabId, focusStageTitle?: string): void {
 		if (this.closeTimeout !== null) {
 			this.ownerWindow.clearTimeout(this.closeTimeout);
 			this.closeTimeout = null;
 		}
 		this.hide();
+		const resolvedTab = initialTab ?? this.defaultEditTab;
 		new LoreEditModal(
 			this.plugin.app,
 			this.plugin,
 			this.entry,
-			this.originatingBookPath
+			this.originatingBookPath,
+			resolvedTab || focusStageTitle ? { initialTab: resolvedTab, focusStageTitle } : undefined
 		).open();
 	}
 }

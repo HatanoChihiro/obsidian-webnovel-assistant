@@ -85,7 +85,6 @@ body.is-phone .wn-snapshot-select-group label {
 	overflow-wrap: anywhere;
 }
 
-body.is-phone .wn-snapshot-toolbar select,
 body.is-phone .wn-snapshot-toolbar button,
 body.is-phone .wn-snapshot-replay-toolbar button {
 	height: auto;

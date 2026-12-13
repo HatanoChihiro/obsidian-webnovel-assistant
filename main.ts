@@ -241,7 +241,7 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 			return !!cache?.frontmatter?.homepage;
 		};
 
-		this.registerMarkdownCodeBlockProcessor('webnovel-homepage', async (source, el, ctx) => {
+		this.registerMarkdownCodeBlockProcessor('webnovel-homepage', async (_source, el, ctx) => {
 			if (this.isUnloading || !isHomepage(ctx)) return;
 
 			const child = new HomepageRenderChild(el, renderer, () => homepageManager.unregisterRenderChild(child));

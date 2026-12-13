@@ -28,19 +28,18 @@ import { TouchDragPolyfill } from '../utils/TouchDragPolyfill';
 import { TaskBoardRenderer, type TaskBoardPlugin, type TaskBoardManager } from './components/TaskBoardRenderer';
 import type { WorkbenchBoardId } from '../types/settings';
 import { ForeshadowingBoardRenderer, type ForeshadowingBoardPlugin, type ForeshadowingBoardStatusManager } from './components/ForeshadowingBoardRenderer';
+import { ForeshadowingEditModal } from './ForeshadowingEditModal';
 import { TaskAddModal } from './TaskModal';
 import { WritingJourneyBoardRenderer } from './components/WritingJourneyBoardRenderer';
 import type { WritingJourneyService } from '../services/WritingJourneyService';
 
 import {
 	WORKBENCH_BOARD_IDS,
-	WORKBENCH_BOARD_LABEL_KEYS,
 	getWorkbenchBoardLabel
 } from './workbenchBoards';
 
 export {
 	WORKBENCH_BOARD_IDS,
-	WORKBENCH_BOARD_LABEL_KEYS,
 	getWorkbenchBoardLabel
 };
 import { Logger } from '../utils/Logger';
@@ -51,8 +50,9 @@ import {
 	rememberWorkbenchSearchHistory,
 	normalizeWorkbenchSearchText
 } from '../services/WorkbenchFilterIndex';
-import { bindFilterInputEvents } from './components/FilterInputBinding';
+import { renderWorkbenchSearchBar } from './components/WorkbenchSearchBar';
 import { MultiSelectFilterRow } from './components/MultiSelectFilterRow';
+import { MultiSelectDropdownPopover } from './components/MultiSelectDropdown';
 import { resolveChapterTemplate, type ChapterTemplateSettings } from '../utils/template';
 import type { CacheManager } from '../services/CacheManager';
 import type { AdaptiveDebounceManager } from '../services/AdaptiveDebounceManager';
@@ -87,6 +87,7 @@ export type WorkbenchViewSettings = Pick<
 	| 'loreCardPreviewPersistent'
 	| 'loreCardPreviewMaxCount'
 	| 'loreBoardActiveFile'
+	| 'loreBoardState'
 	| 'immersive'
 	| 'homepagePath'
 	| 'loreTemplateHistory'
@@ -114,7 +115,8 @@ export type WorkbenchCharacterManager = LoreBoardCharacterManager &
 	Pick<CharacterManager, 'createLoreEntry' | 'getAvailableLoreCategories' | 'getLoreContent' | 'updateLoreContent'>;
 
 export type WorkbenchForeshadowingManager = ForeshadowingBoardStatusManager &
-	Pick<ForeshadowingManager, 'findForeshadowingFile' | 'parseEntries' | 'buildChapterForeshadowingMap'>;
+	Pick<ForeshadowingManager, 'findForeshadowingFile' | 'parseEntries' | 'buildChapterForeshadowingMap'> &
+	Partial<Pick<ForeshadowingManager, 'addPlannedForeshadowing'>>;
 
 export type WorkbenchTimelineManager = TimelineBoardTimelineManager;
 
@@ -174,7 +176,7 @@ class NewChapterModal extends Modal {
         private onSubmit: (title: string, templateContent: string) => void
     ) {
         super(app);
-        this.modalEl.addClass('wn-plugin-modal');
+        this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
     }
     onOpen() {
         const { contentEl } = this;
@@ -212,7 +214,7 @@ class NewChapterModal extends Modal {
 class ConfirmModal extends Modal {
     constructor(app: App, private message: string, private onConfirm: () => void) {
         super(app);
-        this.modalEl.addClass('wn-plugin-modal');
+        this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
     }
     onOpen() {
         const { contentEl } = this;
@@ -248,6 +250,10 @@ export class WorkbenchView extends ItemView {
     private container!: HTMLElement;
     private currentTimelineFilter: string[] = [];
     private currentTimelineLoreFilter: string[] = [];
+    private activeTimelineFilterDropdown: {
+        key: 'type' | 'lore';
+        popover: MultiSelectDropdownPopover;
+    } | null = null;
     private currentForeshadowingSelectedTags: string[] = [];
     private currentRenderId: number = 0;
     private draggableListCleanup: (() => void) | null = null;
@@ -387,6 +393,7 @@ export class WorkbenchView extends ItemView {
     private isDescending: boolean = false;
     private isChapterImportantOnly: boolean = false;
     private isForeshadowingImportantOnly: boolean = false;
+    private isLoreImportantOnly: boolean = false;
     private isTimelineUnscheduledDescending: boolean = false;
     private isJourneyDescending: boolean = true;
     private isTimelineSidebarCollapsed: boolean = false;
@@ -458,9 +465,12 @@ export class WorkbenchView extends ItemView {
         if (this.isLoreGraphMode() && this.currentBookPath) {
             this.loreGraphFilterCacheDirty = true;
             this.scheduleMountedLoreGraphRefresh();
-        } else {
-            void this.reloadBoard();
+            return;
         }
+        if (this.sortMode === 'task' || this.sortMode === 'foreshadowing' || this.sortMode === 'journey') {
+            return;
+        }
+        void this.reloadBoard();
     }
 
     private async refreshMountedLoreGraph(): Promise<void> {
@@ -515,13 +525,8 @@ export class WorkbenchView extends ItemView {
     constructor(leaf: WorkspaceLeaf, plugin: WorkbenchViewPlugin) {
         super(leaf);
         this.plugin = plugin;
+        this.isLoreImportantOnly = Boolean(plugin.settings.loreBoardState?.importantOnly);
         this.filterIndex = new WorkbenchFilterIndex(this.app);
-
-        // 监听 foreshadowing 筛选事件
-        this.registerEvent(this.app.workspace.on('foreshadowing-filter-changed', (selectedTags: string[]) => {
-            this.currentForeshadowingSelectedTags = [...selectedTags];
-            void this.reloadBoard();
-        }));
 
         // 监听文件或元数据变化以刷新视图
         this.registerEvent(this.app.vault.on('create', (file) => {
@@ -1428,8 +1433,46 @@ export class WorkbenchView extends ItemView {
         await this.renderBoard();
     }
 
+    private closeTimelineFilterDropdown(): void {
+        if (!this.activeTimelineFilterDropdown) return;
+        const active = this.activeTimelineFilterDropdown;
+        this.activeTimelineFilterDropdown = null;
+        active.popover.close();
+    }
+
+    private toggleTimelineFilterDropdown(
+        key: 'type' | 'lore',
+        anchorBtn: HTMLButtonElement,
+        config: {
+            allLabel: string;
+            options: readonly string[];
+            selected: readonly string[];
+            onChange: (next: string[]) => void;
+        }
+    ): void {
+        if (this.activeTimelineFilterDropdown?.key === key && this.activeTimelineFilterDropdown.popover.isDropdownOpen()) {
+            this.closeTimelineFilterDropdown();
+            return;
+        }
+        this.closeTimelineFilterDropdown();
+        const popover = new MultiSelectDropdownPopover();
+        this.activeTimelineFilterDropdown = { key, popover };
+        popover.open(anchorBtn, {
+            allLabel: config.allLabel,
+            options: config.options,
+            selected: config.selected,
+            onChange: config.onChange,
+            onClose: () => {
+                if (this.activeTimelineFilterDropdown?.popover === popover) {
+                    this.activeTimelineFilterDropdown = null;
+                }
+            }
+        });
+    }
+
     async onClose(): Promise<void> {
         this.isClosed = true;
+        this.closeTimelineFilterDropdown();
         this.contentEl.removeEventListener('wheel', this.scrollWorkbenchHorizontally);
         this.chapterMetadataSnapshots = new WeakMap();
         clearTrajectoryViewport(this.leaf);
@@ -1501,178 +1544,126 @@ export class WorkbenchView extends ItemView {
         matchedCount: number,
         totalCount: number
     ): void {
-        const query = this.getFilterDraft(mode);
-        const bar = container.createDiv('wn-workbench-filter-bar');
-
-        bar.createSpan({
-            cls: 'wn-workbench-filter-count',
-            text: t('corkboard.filter-result-count', {
-                matched: matchedCount.toString(),
-                total: totalCount.toString()
-            })
-        });
-
-        const inputWrapper = bar.createDiv('wn-workbench-filter-input-wrapper wn-workbench-filter-tag-search');
-        const searchIcon = inputWrapper.createSpan('wn-workbench-filter-icon');
-        setIcon(searchIcon, 'search');
-
-        const tags = this.getFilterTags(mode);
-        if (tags.length > 0) {
-            const tagsWrapper = inputWrapper.createSpan('wn-workbench-filter-tags');
-            tags.forEach((tag, index) => {
-                const tagEl = tagsWrapper.createSpan('wn-workbench-filter-tag');
-                tagEl.createSpan({ cls: 'wn-workbench-filter-tag-text', text: tag });
-                const removeBtn = tagEl.createEl('button', {
-                    type: 'button',
-                    cls: 'clickable-icon wn-workbench-filter-tag-remove'
-                });
-                removeBtn.setAttr('aria-label', t('corkboard.filter-tag-remove', { keyword: tag }));
-                setIcon(removeBtn, 'x');
-                removeBtn.onclick = (e) => {
-                    e?.stopPropagation?.();
-                    this.removeFilterTag(mode, index);
-                };
-            });
-        }
-
-        const input = inputWrapper.createEl('input', {
-            type: 'search',
-            cls: 'wn-workbench-filter-input'
-        });
-        input.value = query;
-        input.placeholder = mode === 'default'
+        const placeholder = mode === 'default'
             ? t('corkboard.filter-workbench-chapters-placeholder')
             : (mode === 'lore'
                 ? t('corkboard.filter-workbench-lore-placeholder')
                 : (mode === 'foreshadowing'
                     ? t('corkboard.filter-foreshadowing-placeholder')
                     : t('corkboard.filter-journey-placeholder')));
-        input.setAttr('aria-label', input.placeholder);
-        input.setAttr('autocomplete', 'off');
-        input.setAttr('data-filter-mode', mode);
-        input.spellcheck = false;
 
-        const clearButton = inputWrapper.createDiv('clickable-icon wn-workbench-filter-clear');
-        clearButton.setAttr('role', 'button');
-        clearButton.setAttr('tabindex', '0');
-        clearButton.setAttr('aria-label', t('corkboard.filter-clear'));
-        setIcon(clearButton, 'x');
+        const hasImportantToggle = mode === 'default' || mode === 'foreshadowing' || mode === 'lore';
+        const isImportantOnly = mode === 'default'
+            ? this.isChapterImportantOnly
+            : mode === 'foreshadowing'
+                ? this.isForeshadowingImportantOnly
+                : this.isLoreImportantOnly;
 
-        const filterActions = (mode === 'default' || mode === 'foreshadowing' || mode === 'journey')
-            ? bar.createDiv('wn-workbench-filter-actions')
-            : null;
-
-        if (mode === 'default' || mode === 'foreshadowing') {
-            const isImportantOnly = mode === 'default' ? this.isChapterImportantOnly : this.isForeshadowingImportantOnly;
-            const importantToggle = filterActions!.createEl('button', {
-                cls: `clickable-icon wn-workbench-sort-toggle wn-workbench-filter-important-toggle${isImportantOnly ? ' is-important' : ''}`
-            });
-            importantToggle.type = 'button';
-            importantToggle.setAttr('aria-pressed', isImportantOnly ? 'true' : 'false');
-            importantToggle.setAttr('aria-label', t('corkboard.filter-important-only'));
-            const importantIcon = importantToggle.createSpan({ cls: 'wn-card-importance-icon' });
-            importantIcon.setAttr('aria-hidden', 'true');
-            setIcon(importantIcon, 'star');
-
-            const toggleImportant = () => {
+        renderWorkbenchSearchBar({
+            container,
+            barCls: mode === 'lore' ? 'wn-workbench-filter-bar-lore' : undefined,
+            matchedCount,
+            totalCount,
+            query: this.getFilterDraft(mode),
+            tags: this.getFilterTags(mode),
+            placeholder,
+            filterModeAttr: mode,
+            importantOnly: isImportantOnly,
+            onToggleImportant: hasImportantToggle ? () => {
                 if (mode === 'default') {
                     this.isChapterImportantOnly = !this.isChapterImportantOnly;
-                } else {
+                } else if (mode === 'foreshadowing') {
                     this.isForeshadowingImportantOnly = !this.isForeshadowingImportantOnly;
-                }
-                this.currentRenderId++;
-                void this.reloadBoard();
-            };
-            importantToggle.onclick = toggleImportant;
-        }
-
-        if (mode === 'default' || mode === 'journey') {
-            const sortToggle = filterActions!.createDiv('clickable-icon wn-workbench-sort-toggle');
-            sortToggle.setAttr('role', 'button');
-            sortToggle.setAttr('tabindex', '0');
-            const isDesc = mode === 'journey' ? this.isJourneyDescending : this.isDescending;
-            const label = isDesc ? t('corkboard.sort-descending') : t('corkboard.sort-ascending');
-            sortToggle.setAttr('aria-label', label);
-            sortToggle.setAttr('aria-pressed', isDesc ? 'true' : 'false');
-            setIcon(sortToggle, isDesc ? 'arrow-down-narrow-wide' : 'arrow-up-wide-narrow');
-
-            const toggleSort = () => {
-                if (mode === 'journey') {
-                    this.isJourneyDescending = !this.isJourneyDescending;
                 } else {
-                    this.isDescending = !this.isDescending;
+                    this.isLoreImportantOnly = !this.isLoreImportantOnly;
+                    this.plugin.settings.loreBoardState = {
+                        ...this.plugin.settings.loreBoardState,
+                        importantOnly: this.isLoreImportantOnly
+                    };
+                    void this.plugin.saveSettings();
                 }
                 this.currentRenderId++;
                 void this.reloadBoard();
-            };
-            sortToggle.onclick = toggleSort;
-            sortToggle.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    toggleSort();
-                }
-            });
-        }
+            } : undefined,
+            onRenderActions: (mode === 'default' || mode === 'journey') ? (filterActions) => {
+                const sortToggle = filterActions.createDiv('clickable-icon wn-workbench-sort-toggle');
+                sortToggle.setAttr('role', 'button');
+                sortToggle.setAttr('tabindex', '0');
+                const isDesc = mode === 'journey' ? this.isJourneyDescending : this.isDescending;
+                const label = isDesc ? t('corkboard.sort-descending') : t('corkboard.sort-ascending');
+                sortToggle.setAttr('aria-label', label);
+                sortToggle.setAttr('aria-pressed', isDesc ? 'true' : 'false');
+                setIcon(sortToggle, isDesc ? 'arrow-down-narrow-wide' : 'arrow-up-wide-narrow');
 
-        if (mode === 'lore') {
-            bar.addClass('wn-workbench-filter-bar-lore');
-            const layoutSwitcher = bar.createDiv('wn-lore-board-layout-switcher');
-            const layoutMode = this.plugin.settings.loreBoardLayout || 'table';
-            const modes = [
-                { id: 'table', icon: 'list', label: t('lore.tab-table') },
-                { id: 'cards', icon: 'layout-grid', label: t('lore.tab-card') },
-                { id: 'graph', icon: 'network', label: t('lore.tab-graph') }
-            ] as const;
-
-            for (const m of modes) {
-                const isSelected = layoutMode === m.id;
-                const btn = layoutSwitcher.createDiv({
-                    cls: `wn-lore-board-switcher-btn ${isSelected ? 'is-active' : ''}`,
-                    attr: {
-                        role: 'button',
-                        tabindex: '0',
-                        'aria-pressed': String(isSelected)
+                const toggleSort = () => {
+                    if (mode === 'journey') {
+                        this.isJourneyDescending = !this.isJourneyDescending;
+                    } else {
+                        this.isDescending = !this.isDescending;
                     }
-                });
-                setIcon(btn, m.icon);
-                setTooltip(btn, m.label);
-                const activateMode = async () => {
-                    if (this.plugin.settings.loreBoardLayout === m.id) return;
-                    this.plugin.settings.loreBoardLayout = m.id;
-                    await this.plugin.saveSettings();
+                    this.currentRenderId++;
                     void this.reloadBoard();
                 };
-                btn.onclick = () => { void activateMode(); };
-                btn.addEventListener('keydown', (e: KeyboardEvent) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        void activateMode();
+                sortToggle.onclick = toggleSort;
+                sortToggle.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        toggleSort();
                     }
                 });
-            }
-        }
+            } : undefined,
+            onRenderTrailing: mode === 'lore' ? (bar) => {
+                const layoutSwitcher = bar.createDiv('wn-lore-board-layout-switcher');
+                const layoutMode = this.plugin.settings.loreBoardLayout || 'cards';
+                const modes = [
+                    { id: 'cards', icon: 'layout-grid', label: t('lore.tab-card') },
+                    { id: 'table', icon: 'bar-chart-2', label: t('lore.tab-table') },
+                    { id: 'graph', icon: 'network', label: t('lore.tab-graph') }
+                ] as const;
 
-        bindFilterInputEvents({
-            input,
-            inputWrapper,
-            clearButton,
-            hasActiveTags: () => this.getFilterTags(mode).length > 0,
-            onEnter: (draft) => {
-                const trimmed = draft.trim();
-                if (trimmed) {
-                    this.addFilterTag(mode, trimmed);
+                for (const m of modes) {
+                    const isSelected = layoutMode === m.id;
+                    const btn = layoutSwitcher.createDiv({
+                        cls: `wn-lore-board-switcher-btn ${isSelected ? 'is-active' : ''}`,
+                        attr: {
+                            role: 'button',
+                            tabindex: '0',
+                            'aria-pressed': String(isSelected),
+                            'aria-label': m.label
+                        }
+                    });
+                    setIcon(btn, m.icon);
+                    setTooltip(btn, m.label);
+                    const activateMode = async () => {
+                        if ((this.plugin.settings.loreBoardLayout || 'cards') === m.id) return;
+                        this.plugin.settings.loreBoardLayout = m.id;
+                        await this.plugin.saveSettings();
+                        void this.reloadBoard();
+                    };
+                    btn.onclick = () => { void activateMode(); };
+                    btn.addEventListener('keydown', (e: KeyboardEvent) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            void activateMode();
+                        }
+                    });
                 }
-                input.value = '';
+            } : undefined,
+            onAddTag: (trimmed) => {
+                this.addFilterTag(mode, trimmed);
                 this.setFilterDraft(mode, '');
-                this.scheduleFilterRefresh(mode, input, true);
             },
-            onClear: () => {
+            onRemoveTag: (index) => {
+                this.removeFilterTag(mode, index);
+            },
+            onClearAll: () => {
                 this.clearFilterForMode(mode);
             },
-            onEscape: () => {
+            onEscapeClearTags: () => {
                 if (this.getFilterTags(mode).length > 0) {
                     this.setFilterTags(mode, []);
-                    this.scheduleFilterRefresh(mode, input, true);
+                    const input = container.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
+                    if (input) this.scheduleFilterRefresh(mode, input, true);
                     return true;
                 }
                 return false;
@@ -1682,50 +1673,27 @@ export class WorkbenchView extends ItemView {
                 this.currentRenderId++;
                 this.clearFilterTimer();
             },
-            onRefresh: (immediate) => {
+            onRefresh: (input, immediate) => {
                 this.scheduleFilterRefresh(mode, input, immediate);
-            }
-        });
-
-        const historyList = this.plugin.settings.workbenchSearchHistory ?? [];
-        if (historyList.length > 0) {
-            const historyBar = container.createDiv('wn-workbench-filter-history');
-            historyBar.createSpan({
-                cls: 'wn-workbench-filter-history-label',
-                text: t('corkboard.filter-history-label')
-            });
-            const itemsContainer = historyBar.createDiv('wn-workbench-filter-history-items');
-            for (const item of historyList) {
-                const btn = itemsContainer.createEl('button', {
-                    type: 'button',
-                    cls: 'wn-workbench-filter-history-item',
-                    text: item
-                });
-                btn.setAttr('aria-label', item);
-                btn.onclick = () => {
-                    this.addFilterTag(mode, item);
-                    this.pendingFilterFocus = {
-                        mode,
-                        start: this.getFilterDraft(mode).length,
-                        end: this.getFilterDraft(mode).length
-                    };
-                    this.currentRenderId++;
-                    void this.reloadBoard();
+            },
+            historyList: this.plugin.settings.workbenchSearchHistory ?? [],
+            onSelectHistory: (item) => {
+                this.addFilterTag(mode, item);
+                this.pendingFilterFocus = {
+                    mode,
+                    start: this.getFilterDraft(mode).length,
+                    end: this.getFilterDraft(mode).length
                 };
-            }
-            const clearHistoryBtn = historyBar.createEl('button', {
-                type: 'button',
-                cls: 'wn-workbench-filter-history-clear',
-                text: t('corkboard.filter-history-clear')
-            });
-            clearHistoryBtn.setAttr('aria-label', t('corkboard.filter-history-clear'));
-            clearHistoryBtn.onclick = async () => {
+                this.currentRenderId++;
+                void this.reloadBoard();
+            },
+            onClearHistory: async () => {
                 this.plugin.settings.workbenchSearchHistory = [];
                 await this.saveSearchHistory();
                 this.currentRenderId++;
                 void this.reloadBoard();
-            };
-        }
+            }
+        });
     }
 
     private scheduleFilterRefresh(mode: 'default' | 'lore' | 'foreshadowing' | 'journey', input: HTMLInputElement, immediate: boolean = false): void {
@@ -1860,7 +1828,8 @@ export class WorkbenchView extends ItemView {
                     this.pendingTimelineQuickAddFocus = true;
                 }
             } else {
-                defaultScrollTop = this.container.scrollTop;
+                const bodyScroll = this.container.querySelector<HTMLElement>('.wn-workbench-body-scroll');
+                defaultScrollTop = bodyScroll ? bodyScroll.scrollTop : this.container.scrollTop;
             }
 
             if (this.currentBookPath) {
@@ -1910,7 +1879,9 @@ export class WorkbenchView extends ItemView {
                     });
                 });
             } else {
-                this.container.scrollTop = defaultScrollTop;
+                const bodyScroll = this.container.querySelector<HTMLElement>('.wn-workbench-body-scroll');
+                if (bodyScroll) bodyScroll.scrollTop = defaultScrollTop;
+                else this.container.scrollTop = defaultScrollTop;
             }
         } finally {
             this.isReloadingBoard = false;
@@ -1938,13 +1909,21 @@ export class WorkbenchView extends ItemView {
             }
         }
         const entries = this.plugin.characterManager.getLoreEntriesInFileOrder(bookPath || '/');
+        const candidateEntries = this.isLoreImportantOnly
+            ? entries.filter(entry => Boolean(entry.important))
+            : entries;
         const tokens = this.getEffectiveTokens('lore');
-        const matchedLoreHeadings = tokens.length > 0 ? await this.filterIndex.filterLoreEntries(
-            entries,
-            getLoreAliasesForBook(this.plugin.characterManager, bookPath || '/'),
-            tokens,
-            isStale
-        ) : undefined;
+        let matchedLoreHeadings: ReadonlySet<string> | undefined;
+        if (tokens.length > 0) {
+            matchedLoreHeadings = await this.filterIndex.filterLoreEntries(
+                candidateEntries,
+                getLoreAliasesForBook(this.plugin.characterManager, bookPath || '/'),
+                tokens,
+                isStale
+            );
+        } else if (this.isLoreImportantOnly) {
+            matchedLoreHeadings = new Set(candidateEntries.map(entry => entry.heading));
+        }
         return { matchedLoreHeadings, totalCount: entries.length };
     }
 
@@ -1971,6 +1950,20 @@ export class WorkbenchView extends ItemView {
             while (buffer.firstChild) fragment.appendChild(buffer.firstChild);
             this.container.empty();
             this.container.appendChild(fragment);
+            if (this.sortMode !== 'timeline') {
+                this.closeTimelineFilterDropdown();
+            } else if (this.activeTimelineFilterDropdown?.popover.isDropdownOpen()) {
+                const activeKey = this.activeTimelineFilterDropdown.key;
+                const nextAnchor = this.container.querySelector<HTMLElement>(`.wn-timeline-mobile-filter-btn[data-timeline-filter-dropdown="${activeKey}"]`);
+                if (nextAnchor) {
+                    const nextSelected = activeKey === 'type'
+                        ? this.currentTimelineFilter
+                        : this.currentTimelineLoreFilter;
+                    this.activeTimelineFilterDropdown.popover.reanchor(nextAnchor, nextSelected);
+                } else {
+                    this.closeTimelineFilterDropdown();
+                }
+            }
             this.currentBoardComponent = null;
             prevComponent?.unload();
             return;
@@ -2009,7 +2002,7 @@ export class WorkbenchView extends ItemView {
 
         const capturedSortMode = this.sortMode;
         const capturedTrajectoryMode = this.isTimelineTrajectoryMode;
-        const capturedLoreLayout = this.plugin.settings.loreBoardLayout || 'table';
+        const capturedLoreLayout = this.plugin.settings.loreBoardLayout || 'cards';
         const capturedBookPath = this.currentBookPath;
         const capturedRenderId = renderId;
 
@@ -2019,10 +2012,10 @@ export class WorkbenchView extends ItemView {
             this.currentBookPath !== capturedBookPath ||
             this.sortMode !== capturedSortMode ||
             this.isTimelineTrajectoryMode !== capturedTrajectoryMode ||
-            (this.plugin.settings.loreBoardLayout || 'table') !== capturedLoreLayout
+            (this.plugin.settings.loreBoardLayout || 'cards') !== capturedLoreLayout
         );
 
-        const loreLayout = this.plugin.settings.loreBoardLayout || 'table';
+        const loreLayout = this.plugin.settings.loreBoardLayout || 'cards';
         const isTrajectory = this.sortMode === 'timeline' && this.isTimelineTrajectoryMode;
 
         let needsChapters = false;
@@ -2084,18 +2077,7 @@ export class WorkbenchView extends ItemView {
 
         // 头部按钮容器（样式由 .wn-corkboard-header-buttons 管理）
         const buttonsContainer = header.createDiv('wn-corkboard-header-buttons');
-
-        if (this.sortMode === 'default') {
-            const bookFolderPath = this.currentBookPath === '/' ? '/' : (this.currentBookPath || '');
-            const bookFolder = this.app.vault.getAbstractFileByPath(bookFolderPath || '/');
-            if (bookFolder instanceof TFolder) {
-                const mergeChaptersBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-merge-chapters-btn' });
-                mergeChaptersBtn.textContent = t('menu.merge-chapters');
-                mergeChaptersBtn.onclick = () => {
-                    void this.plugin.menuManager.openChapterMerge(bookFolder).catch(console.error);
-                };
-            }
-        }
+        let triggerTimelineAddNode: (() => Promise<void>) | null = null;
 
         const infoFile = this.plugin.homepageManager?.findNovelInfoFile(this.currentBookPath || '');
         if (infoFile) {
@@ -2154,12 +2136,74 @@ export class WorkbenchView extends ItemView {
             };
         }
 
+        if (this.sortMode === 'default') {
+            const bookFolderPath = this.currentBookPath === '/' ? '/' : (this.currentBookPath || '');
+            const bookFolder = this.app.vault.getAbstractFileByPath(bookFolderPath || '/');
+            if (bookFolder instanceof TFolder) {
+                const mergeChaptersBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-merge-chapters-btn' });
+                mergeChaptersBtn.textContent = t('menu.merge-chapters');
+                mergeChaptersBtn.onclick = () => {
+                    void this.plugin.menuManager.openChapterMerge(bookFolder).catch(console.error);
+                };
+            }
+        }
+
+        if (this.sortMode === 'timeline') {
+            const newTimelineNodeBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-timeline-node-btn' });
+            newTimelineNodeBtn.textContent = t('corkboard.new-timeline-node');
+            newTimelineNodeBtn.onclick = () => {
+                void triggerTimelineAddNode?.();
+            };
+        }
+
         if (this.sortMode === 'lore') {
             const newLoreBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-lore-btn' });
             newLoreBtn.textContent = t('modal.add-new-lore');
             newLoreBtn.onclick = () => {
                 new AddLoreModal(this.app, this.plugin, '', this.currentBookPath || '').open();
             };
+        } else if (this.sortMode === 'foreshadowing') {
+            if (typeof this.plugin.foreshadowingManager?.addPlannedForeshadowing === 'function') {
+                const newForeshadowingBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-foreshadowing-btn' });
+                newForeshadowingBtn.textContent = t('modal.add-foreshadowing');
+                newForeshadowingBtn.onclick = () => {
+                    const fm = this.plugin.foreshadowingManager;
+                    if (!fm?.addPlannedForeshadowing) return;
+                    const bookFolder = this.currentBookPath === '/' ? '' : (this.currentBookPath || '');
+                    void (async () => {
+                        let extraTags: string[] = [];
+                        try {
+                            if (fm.getExistingTagsByFolder) {
+                                extraTags = await fm.getExistingTagsByFolder(bookFolder);
+                            }
+                        } catch {
+                            // Graceful fallback
+                        }
+                        new ForeshadowingEditModal({
+                            app: this.app,
+                            plugin: this.plugin,
+                            folderPath: bookFolder,
+                            mode: 'create',
+                            extraTags,
+                            onSubmit: async (data) => {
+                                const res = await fm.addPlannedForeshadowing!(bookFolder, {
+                                    description: data.description,
+                                    tags: data.tags,
+                                    expectedRecovery: data.expectedRecovery
+                                });
+                                if (!res.created) {
+                                    showPluginNotice(t('notice.foreshadowing-duplicate'));
+                                    return false;
+                                }
+                                showPluginNotice(t('notice.foreshadowing-added'));
+                                this.invalidateForeshadowingCache();
+                                void this.reloadBoard();
+                                return true;
+                            }
+                        }).open();
+                    })();
+                };
+            }
         } else if (this.sortMode === 'task') {
             const newTaskBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-task-btn mod-cta' });
             newTaskBtn.textContent = t('modal.new-task') || '添加任务';
@@ -2186,8 +2230,8 @@ export class WorkbenchView extends ItemView {
                     bookFolder
                 ).open();
             };
-        } else if (this.sortMode !== null && !(this.sortMode === 'timeline' && this.isTimelineTrajectoryMode)) {
-            // 右上角：新增章节按钮
+        } else if (this.sortMode === 'default' || (this.sortMode === 'timeline' && !this.isTimelineTrajectoryMode)) {
+            // 右上角：新增章节按钮（仅全章节看板与时间线瀑布流显示）
             const newChapterBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-chapter-btn' });
             newChapterBtn.textContent = t('corkboard.new-chapter');
             newChapterBtn.onclick = () => {
@@ -2371,6 +2415,99 @@ export class WorkbenchView extends ItemView {
                 });
             }
 
+            if (typeOptions.length > 0 || loreOptions.length > 0) {
+                const mobileFilters = filterContainer.createDiv('wn-timeline-mobile-filters');
+                const formatCompactFilterText = (selected: string[], allLabel: string): string => {
+                    if (selected.length === 0) return allLabel;
+                    if (selected.length === 1) return selected[0];
+                    return `${selected[0]} +${selected.length - 1}`;
+                };
+
+                if (typeOptions.length > 0) {
+                    const typeSelected = this.currentTimelineFilter.filter(v => typeOptions.includes(v));
+                    const isTypeDropdownOpen = this.activeTimelineFilterDropdown?.key === 'type'
+                        && this.activeTimelineFilterDropdown.popover.isDropdownOpen();
+                    const typeBtn = mobileFilters.createEl('button', {
+                        type: 'button',
+                        cls: typeSelected.length > 0
+                            ? 'wn-timeline-mobile-filter-btn is-active'
+                            : 'wn-timeline-mobile-filter-btn'
+                    });
+                    typeBtn.setAttr('data-timeline-filter-dropdown', 'type');
+                    typeBtn.setAttr('aria-haspopup', 'listbox');
+                    typeBtn.setAttr('aria-expanded', isTypeDropdownOpen ? 'true' : 'false');
+                    typeBtn.setAttr('aria-pressed', typeSelected.length > 0 ? 'true' : 'false');
+                    typeBtn.createSpan({
+                        cls: 'wn-timeline-mobile-filter-label',
+                        text: formatCompactFilterText(typeSelected, t('common.all-types'))
+                    });
+                    const chevron = typeBtn.createSpan({ cls: 'wn-timeline-mobile-filter-icon' });
+                    chevron.setAttr('aria-hidden', 'true');
+                    setIcon(chevron, 'chevron-down');
+                    typeBtn.addEventListener('click', () => {
+                        this.toggleTimelineFilterDropdown('type', typeBtn, {
+                            allLabel: t('common.all-types'),
+                            options: typeOptions,
+                            selected: this.currentTimelineFilter.filter(v => typeOptions.includes(v)),
+                            onChange: (nextSelected) => {
+                                this.currentTimelineFilter = nextSelected;
+                                void this.reloadBoard();
+                            }
+                        });
+                    });
+                }
+
+                if (loreOptions.length > 0) {
+                    const loreSelected = this.currentTimelineLoreFilter.filter(v => loreOptions.includes(v));
+                    const isLoreDropdownOpen = this.activeTimelineFilterDropdown?.key === 'lore'
+                        && this.activeTimelineFilterDropdown.popover.isDropdownOpen();
+                    const loreBtn = mobileFilters.createEl('button', {
+                        type: 'button',
+                        cls: loreSelected.length > 0
+                            ? 'wn-timeline-mobile-filter-btn is-active'
+                            : 'wn-timeline-mobile-filter-btn'
+                    });
+                    loreBtn.setAttr('data-timeline-filter-dropdown', 'lore');
+                    loreBtn.setAttr('aria-haspopup', 'listbox');
+                    loreBtn.setAttr('aria-expanded', isLoreDropdownOpen ? 'true' : 'false');
+                    loreBtn.setAttr('aria-pressed', loreSelected.length > 0 ? 'true' : 'false');
+                    loreBtn.createSpan({
+                        cls: 'wn-timeline-mobile-filter-label',
+                        text: formatCompactFilterText(loreSelected, t('common.all-lore'))
+                    });
+                    const chevron = loreBtn.createSpan({ cls: 'wn-timeline-mobile-filter-icon' });
+                    chevron.setAttr('aria-hidden', 'true');
+                    setIcon(chevron, 'chevron-down');
+                    loreBtn.addEventListener('click', () => {
+                        this.toggleTimelineFilterDropdown('lore', loreBtn, {
+                            allLabel: t('common.all-lore'),
+                            options: loreOptions,
+                            selected: this.currentTimelineLoreFilter.filter(v => loreOptions.includes(v)),
+                            onChange: (nextSelected) => {
+                                this.currentTimelineLoreFilter = nextSelected;
+                                void this.reloadBoard();
+                            }
+                        });
+                    });
+                }
+
+                if (this.currentTimelineFilter.length > 0 || this.currentTimelineLoreFilter.length > 0) {
+                    const clearBtn = mobileFilters.createEl('button', {
+                        type: 'button',
+                        cls: 'wn-timeline-mobile-filter-clear'
+                    });
+                    clearBtn.setAttr('aria-label', t('corkboard.filter-clear'));
+                    setTooltip(clearBtn, t('corkboard.filter-clear'));
+                    setIcon(clearBtn, 'x');
+                    clearBtn.addEventListener('click', () => {
+                        this.closeTimelineFilterDropdown();
+                        this.currentTimelineFilter = [];
+                        this.currentTimelineLoreFilter = [];
+                        void this.reloadBoard();
+                    });
+                }
+            }
+
             const layoutSwitcher = bar.createDiv('wn-lore-board-layout-switcher');
             const modes = [
                 { trajectory: false, icon: 'list', label: t('trajectory.tab-waterfall') },
@@ -2536,58 +2673,74 @@ export class WorkbenchView extends ItemView {
                     },
                     onRequestPendingInputFocus: () => {
                         this.pendingTimelineQuickAddFocus = true;
+                    },
+                    onRegisterAddNodeAction: (handler) => {
+                        triggerTimelineAddNode = handler;
                     }
                 });
-            } else if (this.sortMode === 'lore') {
-                refreshLoreGraph = await LoreBoardRenderer.render({
-                    ownerComponent: renderComponent,
-                    app: this.app,
-                    plugin: this.plugin,
-                    container: buffer,
-                    files,
-                    currentBookPath: this.currentBookPath || '',
-                    matchedLoreHeadings,
-                    reloadBoard: () => { void this.reloadBoard(); }
-                });
-            } else if (this.sortMode === 'foreshadowing') {
-                await ForeshadowingBoardRenderer.render({
-                    app: this.app,
-                    plugin: this.plugin,
-                    ownerComponent: renderComponent,
-                    container: buffer,
-                    entries: foreshadowingEntriesList,
-                    foreshadowingFile: foreshadowingFileObj,
-                    query: this.getEffectiveTokens('foreshadowing'),
-                    selectedTags: this.currentForeshadowingSelectedTags,
-                    onlyImportant: this.isForeshadowingImportantOnly,
-                    currentBookPath: this.currentBookPath || '',
-                    reloadBoard: () => { void this.reloadBoard(); }
-                });
-            } else if (this.sortMode === 'task') {
-                await TaskBoardRenderer.render({
-                    app: this.app,
-                    plugin: this.plugin,
-                    container: buffer,
-                    currentBookPath: this.currentBookPath || '',
-                    reloadBoard: () => { void this.reloadBoard(); }
-                });
-            } else if (this.sortMode === 'journey') {
-                await WritingJourneyBoardRenderer.render({
-                    app: this.app,
-                    plugin: this.plugin,
-                    container: buffer,
-                    currentBookPath: this.currentBookPath || '',
-                    query: this.getEffectiveTokens('journey'),
-                    isDescending: this.isJourneyDescending
-                });
-            } else if (this.sortMode === 'default') {
-                if (filteredChapterFiles.length === 0 && (this.hasActiveFilter('default') || this.isChapterImportantOnly)) {
-                    buffer.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.filter-no-results') });
-                } else {
-                    this.renderOrderedBoard(buffer, filteredChapterFiles, foreshadowingMap);
-                }
             } else {
-                buffer.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.no-boards-enabled') });
+                const bodyScroll = buffer.createDiv(
+                    this.sortMode === 'lore' && loreLayout === 'graph'
+                        ? 'wn-workbench-body-scroll is-graph-mode'
+                        : 'wn-workbench-body-scroll'
+                );
+                if (this.sortMode === 'lore') {
+                    refreshLoreGraph = await LoreBoardRenderer.render({
+                        ownerComponent: renderComponent,
+                        app: this.app,
+                        plugin: this.plugin,
+                        container: bodyScroll,
+                        files,
+                        getChapterFiles: () => this.getEligibleChapterFiles(),
+                        currentBookPath: this.currentBookPath || '',
+                        matchedLoreHeadings,
+                        reloadBoard: () => { void this.reloadBoard(); }
+                    });
+                } else if (this.sortMode === 'foreshadowing') {
+                    await ForeshadowingBoardRenderer.render({
+                        app: this.app,
+                        plugin: this.plugin,
+                        ownerComponent: renderComponent,
+                        container: bodyScroll,
+                        entries: foreshadowingEntriesList,
+                        foreshadowingFile: foreshadowingFileObj,
+                        query: this.getEffectiveTokens('foreshadowing'),
+                        selectedTags: this.currentForeshadowingSelectedTags,
+                        onlyImportant: this.isForeshadowingImportantOnly,
+                        currentBookPath: this.currentBookPath || '',
+                        reloadBoard: () => { void this.reloadBoard(); },
+                        onSelectedTagsChange: (nextTags: string[]) => {
+                            this.currentForeshadowingSelectedTags = [...nextTags];
+                            this.currentRenderId++;
+                            void this.reloadBoard();
+                        }
+                    });
+                } else if (this.sortMode === 'task') {
+                    await TaskBoardRenderer.render({
+                        app: this.app,
+                        plugin: this.plugin,
+                        container: bodyScroll,
+                        currentBookPath: this.currentBookPath || '',
+                        reloadBoard: () => { void this.reloadBoard(); }
+                    });
+                } else if (this.sortMode === 'journey') {
+                    await WritingJourneyBoardRenderer.render({
+                        app: this.app,
+                        plugin: this.plugin,
+                        container: bodyScroll,
+                        currentBookPath: this.currentBookPath || '',
+                        query: this.getEffectiveTokens('journey'),
+                        isDescending: this.isJourneyDescending
+                    });
+                } else if (this.sortMode === 'default') {
+                    if (filteredChapterFiles.length === 0 && (this.hasActiveFilter('default') || this.isChapterImportantOnly)) {
+                        bodyScroll.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.filter-no-results') });
+                    } else {
+                        this.renderOrderedBoard(bodyScroll, filteredChapterFiles, foreshadowingMap);
+                    }
+                } else {
+                    bodyScroll.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.no-boards-enabled') });
+                }
             }
 
             if (isRenderStale()) {
@@ -2618,7 +2771,22 @@ export class WorkbenchView extends ItemView {
                     || activeElement.classList.contains('wn-timeline-sidebar-expand-handle'));
             this.container.empty();
             this.container.toggleClass('is-timeline-mode', this.sortMode === 'timeline');
+            this.container.toggleClass('is-graph-mode', this.sortMode === 'lore' && loreLayout === 'graph');
             this.container.appendChild(fragment);
+            if (this.sortMode !== 'timeline') {
+                this.closeTimelineFilterDropdown();
+            } else if (this.activeTimelineFilterDropdown?.popover.isDropdownOpen()) {
+                const activeKey = this.activeTimelineFilterDropdown.key;
+                const nextAnchor = this.container.querySelector<HTMLElement>(`.wn-timeline-mobile-filter-btn[data-timeline-filter-dropdown="${activeKey}"]`);
+                if (nextAnchor) {
+                    const nextSelected = activeKey === 'type'
+                        ? this.currentTimelineFilter
+                        : this.currentTimelineLoreFilter;
+                    this.activeTimelineFilterDropdown.popover.reanchor(nextAnchor, nextSelected);
+                } else {
+                    this.closeTimelineFilterDropdown();
+                }
+            }
             this.currentBoardComponent = renderComponent;
             this.mountedLoreGraph = refreshLoreGraph ? {
                 bookPath: capturedBookPath,

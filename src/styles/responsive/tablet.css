@@ -28,6 +28,10 @@ body.is-tablet .wn-lore-card-wrapper {
 	height: 100%;
 }
 
+body.is-tablet .wn-lore-card-wrapper[hidden] {
+	display: none;
+}
+
 body.is-tablet .wn-lore-hover-popover .wn-lore-card,
 body.is-tablet .webnovel-lore-popover .wn-lore-card {
 	width: 100%;
@@ -63,9 +67,9 @@ body.is-tablet .wn-mobile-floating-stats.is-docked-right {
 	transform: translateX(calc(100% - 48px));
 }
 
-/* 触控平板没有稳定的 hover，事件删除按钮需要常驻可见。 */
-body.is-tablet .wn-timeline-item-delete-btn {
-	opacity: 0.65;
+/* 触控平板没有稳定的 hover，事件操作按钮需要常驻可见。 */
+body.is-tablet .wn-timeline-item-actions button.wn-timeline-item-more-btn {
+	opacity: 0.72;
 }
 
 body.is-tablet .wn-timeline-item-actions {
@@ -81,16 +85,6 @@ body.is-tablet .workspace-leaf-content[data-type="webnovel-workbench"] .wn-corkb
 body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-header {
 	margin-bottom: 8px;
 	padding-bottom: 8px;
-}
-
-body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-container:not(.is-timeline-mode) > .wn-corkboard-header {
-	top: calc(-1 * var(--wn-workbench-top-inset));
-	margin-top: calc(-1 * var(--wn-workbench-top-inset));
-	padding-top: var(--wn-workbench-top-inset);
-}
-
-body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-container:not(.is-timeline-mode) .wn-corkboard-header-buttons {
-	top: var(--wn-workbench-top-inset);
 }
 
 body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-title {
@@ -131,13 +125,17 @@ body.is-tablet .modal-container.wn-corner-modal-container .modal.wn-corner-modal
 }
 
 /* ========== Tablet History Stats Charts ========== */
+body.is-tablet .wn-history-stats-modal .wn-stats-heat-date-label {
+	font-size: var(--wn-font-body);
+}
+
 body.is-tablet .wn-history-stats-modal .wn-stats-heat-date-input,
 body.is-tablet .wn-history-stats-modal .wn-stats-heat-today-btn {
-	height: var(--input-height, 32px);
+	height: 2.2em;
 	min-height: 0;
-	padding: 0 10px;
-	font-size: 0.85em;
-	line-height: 1.2;
+	padding: 0.25em 0.7em;
+	font-size: var(--wn-font-body);
+	line-height: 1.3;
 	display: inline-flex;
 	align-items: center;
 	box-sizing: border-box;
@@ -152,38 +150,20 @@ body.is-tablet .wn-history-stats-modal .wn-stats-chart-scroll-wrapper {
 	overflow-x: auto;
 }
 
-body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) {
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode {
 	min-width: max-content;
 	gap: 6px;
 }
 
-body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-col {
-	flex: 0 0 48px;
-	width: 48px;
-	min-width: 48px;
-	max-width: 48px;
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode .wn-stats-large-col {
+	flex: 0 0 50px;
+	width: 50px;
+	min-width: 50px;
+	max-width: 50px;
 }
 
-body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode:not(.is-compact-bars) .wn-stats-large-bar {
+body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode .wn-stats-large-bar {
 	width: 24px;
 	min-width: 24px;
 	max-width: 24px;
-}
-
-body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars {
-	gap: 3px;
-	padding: 6px 4px;
-}
-
-body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-col {
-	min-width: 10px;
-	max-width: none;
-	flex: 1 1 0;
-}
-
-body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-bar-mode.is-compact-bars .wn-stats-large-bar {
-	width: 78%;
-	min-width: 8px;
-	max-width: 28px;
-	border-radius: 3px 3px 0 0;
 }

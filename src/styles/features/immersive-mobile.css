@@ -333,7 +333,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	touch-action: auto;
 }
 
-.wn-immersive-mobile-aux-header select.wn-immersive-mobile-aux-select {
+.wn-immersive-mobile-aux-header button.wn-immersive-mobile-aux-select {
 	flex: 0 1 110px;
 	width: 110px;
 	max-width: 45%;
@@ -341,6 +341,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	min-height: 0;
 	overflow: hidden;
 	height: 24px;
+	padding: 0 6px;
 	font-size: var(--font-ui-smaller);
 }
 
@@ -557,14 +558,16 @@ body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-au
 	padding: 6px;
 }
 
-.wn-immersive-mobile-outline-item {
+button.wn-immersive-mobile-outline-item {
 	display: block;
 	width: 100%;
+	height: auto;
 	text-align: left;
 	padding: 6px 8px;
 	border: none;
 	border-radius: var(--radius-s);
 	background-color: transparent;
+	box-shadow: none;
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
 	cursor: pointer;
@@ -573,8 +576,9 @@ body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-au
 	white-space: nowrap;
 }
 
-.wn-immersive-mobile-outline-item:hover {
+button.wn-immersive-mobile-outline-item:hover {
 	background-color: var(--background-modifier-hover);
+	box-shadow: none;
 }
 
 .wn-immersive-mobile-outline-level-2 {

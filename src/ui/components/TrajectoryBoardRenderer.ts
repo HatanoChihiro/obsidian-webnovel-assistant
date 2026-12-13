@@ -18,13 +18,14 @@ import {
 	resolveSpanVisibleRange,
 	resolveVisibleRangeFromIndices
 } from './timeline/TimelineSpanLayout';
-import { getTimelineTypeColor } from '../../utils/timelineColors';
+import { getTimelineEvolutionColor, getTimelineTypeColor } from '../../utils/timelineColors';
 import { applyLoreBadgeColor, renderLoreBadges, type LoreBadgePlugin } from '../../utils/badge';
 import { TimelineLorePickerModal, TimelineTypePickerModal } from '../TimelineTypePickerModal';
 import { t } from '../../i18n';
 import { setupStickyNoteParagraphEditor, teardownStickyNoteParagraphEditor, getStickyNoteEditorContent, setStickyNoteEditorContent } from './StickyNoteParagraphEditor';
 import { openFileAndFocus, getLeafForFileNavigation } from '../../utils/leaf';
 import { Logger } from '../../utils/Logger';
+import type { TimelineEvolutionCard } from '../../services/lore/LoreEvolutionService';
 
 export type TrajectoryLaneMode = 'lore' | 'type';
 
@@ -83,6 +84,8 @@ export interface TrajectoryModeOptions {
 	onToggleChapterSummary?: () => void;
 	spans?: TimelineSpan[];
 	onEditSpan?: (span: TimelineSpan) => void;
+	evolutionCardsByNodeIdx?: Map<number, TimelineEvolutionCard[]>;
+	onOpenEvolutionCard?: (card: TimelineEvolutionCard) => void;
 }
 
 class TrajectoryFullscreenModal extends Modal {
@@ -291,7 +294,9 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		showChapterSummary = false,
 		onToggleChapterSummary,
 		spans = [],
-		onEditSpan
+		onEditSpan,
+		evolutionCardsByNodeIdx,
+		onOpenEvolutionCard
 	} = options;
 
 	const layout = container.createDiv('wn-timeline-trajectory-layout');
@@ -462,12 +467,12 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 
 		if (e.pointerType === 'mouse') {
-			if (target?.closest?.('button, .wn-trajectory-node, .wn-trajectory-span-bar, .wn-trajectory-event-text, .wn-trajectory-chapter-marker, .wn-trajectory-chapter-summary, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
+			if (target?.closest?.('button, .wn-trajectory-node, .wn-trajectory-span-bar, .wn-trajectory-event.is-lore-evolution, .wn-trajectory-event-text, .wn-trajectory-chapter-marker, .wn-trajectory-chapter-summary, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
 				return;
 			}
 		}
 
-		if (target?.closest?.('button, .wn-trajectory-span-bar, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
+		if (target?.closest?.('button, .wn-trajectory-span-bar, .wn-trajectory-event.is-lore-evolution, .wn-trajectory-expand-btn, .wn-trajectory-summary-toggle-btn, .wn-trajectory-lane-toggle-btn, .wn-trajectory-exit-btn, .wn-badge')) {
 			return;
 		}
 
@@ -742,9 +747,18 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 	}
 
-	const lores = [...new Set(
-		columns.flatMap(col => col.items.flatMap(itemRef => getTimelineItemLores(itemRef.item, itemRef.entry)))
-	)];
+	const evoLoresInLoreMode: string[] = [];
+	if (laneMode === 'lore' && evolutionCardsByNodeIdx && evolutionCardsByNodeIdx.size > 0) {
+		for (const cards of evolutionCardsByNodeIdx.values()) {
+			for (const c of cards) {
+				if (c.loreName) evoLoresInLoreMode.push(c.loreName);
+			}
+		}
+	}
+	const lores = [...new Set([
+		...columns.flatMap(col => col.items.flatMap(itemRef => getTimelineItemLores(itemRef.item, itemRef.entry))),
+		...evoLoresInLoreMode
+	])];
 	grid = layout.createDiv('wn-trajectory-grid');
 	updateTransform();
 	grid.setCssStyles({ gridTemplateColumns: `max-content repeat(${columns.length}, 14rem)` });
@@ -1540,13 +1554,87 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		};
 	};
 
+	const renderEvolutionCard = (
+		cell: HTMLElement,
+		evoCard: TimelineEvolutionCard,
+		cardOptions?: { isSpanning?: boolean; clippedStart?: boolean; clippedEnd?: boolean }
+	): void => {
+		const isExitEvo = evoCard.targetTab === 'base';
+		const isRelationEvo = evoCard.targetTab === 'relations';
+		const evoTypeCls = isExitEvo
+			? 'is-exit-evo'
+			: (isRelationEvo ? 'is-relation-evo' : 'is-state-evo');
+		const eventCls = [
+			'wn-trajectory-event',
+			'is-lore-evolution',
+			'has-type-color',
+			evoTypeCls,
+			evoCard.important ? 'is-important' : '',
+			cardOptions?.isSpanning ? 'is-spanning' : '',
+			cardOptions?.clippedStart ? 'is-clipped-start' : '',
+			cardOptions?.clippedEnd ? 'is-clipped-end' : ''
+		].filter(Boolean).join(' ');
+		const event = cell.createDiv(eventCls);
+		if (!isExitEvo) {
+			event.setCssProps({
+				'--wn-trajectory-type-color': getTimelineEvolutionColor(isRelationEvo ? 'relation' : 'state')
+			});
+		}
+		event.setAttribute('role', 'button');
+		event.setAttribute('tabindex', '0');
+
+		const metaBar = event.createDiv('wn-trajectory-event-meta is-evo-top');
+		const evoBadgeBtn = metaBar.createEl('button', {
+			type: 'button',
+			cls: `wn-trajectory-type-badge wn-trajectory-evo-badge ${evoTypeCls}`,
+			text: isExitEvo
+				? t('timeline.lore-evolution-exit-badge')
+				: (isRelationEvo
+					? t('timeline.lore-evolution-relation-badge')
+					: t('timeline.lore-evolution-state-badge'))
+		});
+		if (onOpenEvolutionCard) {
+			evoBadgeBtn.addEventListener('click', (e) => {
+				e.stopPropagation();
+				onOpenEvolutionCard(evoCard);
+			});
+		}
+
+		if (evoCard.changes.length > 0) {
+			const textDiv = event.createDiv({ cls: 'wn-trajectory-event-text is-lore-evolution' });
+			const chipsWrap = textDiv.createDiv({ cls: 'wn-trajectory-evo-chips' });
+			for (const ch of evoCard.changes) {
+				const isRemoved = ch.kind === 'attr_remove' || ch.kind === 'rel_remove';
+				chipsWrap.createSpan({
+					cls: `wn-trajectory-evo-chip${isRemoved ? ' is-removed' : ''}`,
+					text: ch.summary.replace(/^~~|~~$/g, '')
+				});
+			}
+		}
+
+		if (onOpenEvolutionCard) {
+			const openHandler = (e: Event) => {
+				e.stopPropagation();
+				onOpenEvolutionCard(evoCard);
+			};
+			event.addEventListener('click', openHandler);
+			event.addEventListener('keydown', (e: KeyboardEvent) => {
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					openHandler(e);
+				}
+			});
+		}
+	};
+
 	const renderSwimlane = (
 		label: string,
 		occupiedColsMap: Map<number, TrajectoryItemRef[]>,
-		laneOptions?: { isUnassociated?: boolean; laneTypeColor?: string }
+		laneOptions?: { isUnassociated?: boolean; laneTypeColor?: string; evolutionCards?: TimelineEvolutionCard[] }
 	): void => {
 		const isUnassociated = Boolean(laneOptions?.isUnassociated);
 		const laneTypeColor = laneOptions?.laneTypeColor || '';
+		const laneEvoCards = laneOptions?.evolutionCards ?? [];
 		const headerCls = [
 			'wn-trajectory-lane-header',
 			'is-lore',
@@ -1554,13 +1642,31 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			laneTypeColor ? 'has-type-color' : ''
 		].filter(Boolean).join(' ');
 
+		type SwimlaneSpanData =
+			| { kind: 'event'; itemRef: TrajectoryItemRef; clippedStart: boolean; clippedEnd: boolean }
+			| { kind: 'evolution'; evoCard: TimelineEvolutionCard; clippedStart: boolean; clippedEnd: boolean };
+
 		const spanningIntervals: Array<{
 			start: number;
 			end: number;
-			data: { itemRef: TrajectoryItemRef; clippedStart: boolean; clippedEnd: boolean };
+			data: SwimlaneSpanData;
 		}> = [];
-		const pointColsMap = new Map<number, TrajectoryItemRef[]>();
+		const pointColsMap = new Map<number, Array<{ kind: 'event'; itemRef: TrajectoryItemRef } | { kind: 'evolution'; evoCard: TimelineEvolutionCard }>>();
 
+		// 1. Place lane evolution cards at their start node column only (no cross-column spanning)
+		for (const evoCard of laneEvoCards) {
+			const startCol = colIndexByOrigEntryIndex.get(evoCard.startNodeIndex);
+			if (startCol !== undefined) {
+				let list = pointColsMap.get(startCol);
+				if (!list) {
+					list = [];
+					pointColsMap.set(startCol, list);
+				}
+				list.push({ kind: 'evolution', evoCard });
+			}
+		}
+
+		// 2. Place regular timeline events
 		occupiedColsMap.forEach((matchingItems, colIndex) => {
 			for (const itemRef of matchingItems) {
 				const endRef = itemRef.item.endNode?.trim();
@@ -1573,7 +1679,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 							spanningIntervals.push({
 								start: range.startPos,
 								end: range.endPos,
-								data: { itemRef, clippedStart: range.clippedStart, clippedEnd: range.clippedEnd }
+								data: { kind: 'event', itemRef, clippedStart: range.clippedStart, clippedEnd: range.clippedEnd }
 							});
 							placedAsSpan = true;
 						}
@@ -1585,7 +1691,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 						list = [];
 						pointColsMap.set(colIndex, list);
 					}
-					list.push(itemRef);
+					list.push({ kind: 'event', itemRef });
 				}
 			}
 		});
@@ -1606,7 +1712,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 
 		const pointPlacements: Array<{
 			colIndex: number;
-			matchingItems: TrajectoryItemRef[];
+			matchingItems: Array<{ kind: 'event'; itemRef: TrajectoryItemRef } | { kind: 'evolution'; evoCard: TimelineEvolutionCard }>;
 			startTrack: number;
 			nextOccupiedTrack: number | null;
 		}> = [];
@@ -1651,11 +1757,19 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		for (const packedItem of packedSpansInLane.items) {
 			const cell = grid.createDiv('wn-trajectory-cell is-lore is-spanning');
 			place(cell, row + packedItem.track, packedItem.start + 2, packedItem.end - packedItem.start + 1);
-			renderEventCard(cell, packedItem.data.itemRef, {
-				isSpanning: true,
-				clippedStart: packedItem.data.clippedStart,
-				clippedEnd: packedItem.data.clippedEnd
-			});
+			if (packedItem.data.kind === 'evolution') {
+				renderEvolutionCard(cell, packedItem.data.evoCard, {
+					isSpanning: true,
+					clippedStart: packedItem.data.clippedStart,
+					clippedEnd: packedItem.data.clippedEnd
+				});
+			} else {
+				renderEventCard(cell, packedItem.data.itemRef, {
+					isSpanning: true,
+					clippedStart: packedItem.data.clippedStart,
+					clippedEnd: packedItem.data.clippedEnd
+				});
+			}
 		}
 
 		for (const { colIndex, matchingItems, startTrack, nextOccupiedTrack } of pointPlacements) {
@@ -1665,7 +1779,35 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 				: totalLaneRows - startTrack;
 			place(cell, row + startTrack, colIndex + 2, 1, rowSpan);
 
-			for (const itemRef of matchingItems) {
+			const eventEntries = matchingItems.filter(
+				(e): e is { kind: 'event'; itemRef: TrajectoryItemRef } => e.kind === 'event'
+			);
+			const evoEntries = matchingItems.filter(
+				(e): e is { kind: 'evolution'; evoCard: TimelineEvolutionCard } => e.kind === 'evolution'
+			);
+			const presentItemIndices = new Set(eventEntries.map(e => e.itemRef.itemIndex));
+			const topEvos: TimelineEvolutionCard[] = [];
+			const beforeEventEvos = new Map<number, TimelineEvolutionCard[]>();
+			for (const { evoCard } of evoEntries) {
+				if (evoCard.beforeItemIndex !== undefined && presentItemIndices.has(evoCard.beforeItemIndex)) {
+					const list = beforeEventEvos.get(evoCard.beforeItemIndex) || [];
+					list.push(evoCard);
+					beforeEventEvos.set(evoCard.beforeItemIndex, list);
+				} else {
+					topEvos.push(evoCard);
+				}
+			}
+
+			for (const evoCard of topEvos) {
+				renderEvolutionCard(cell, evoCard);
+			}
+			for (const { itemRef } of eventEntries) {
+				const anchored = beforeEventEvos.get(itemRef.itemIndex);
+				if (anchored) {
+					for (const evoCard of anchored) {
+						renderEvolutionCard(cell, evoCard);
+					}
+				}
 				renderEventCard(cell, itemRef);
 			}
 		}
@@ -1751,12 +1893,23 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			}
 		});
 
+		const evoCardsByLore = new Map<string, TimelineEvolutionCard[]>();
+		if (evolutionCardsByNodeIdx && evolutionCardsByNodeIdx.size > 0) {
+			for (const cards of evolutionCardsByNodeIdx.values()) {
+				for (const card of cards) {
+					const list = evoCardsByLore.get(card.loreName) || [];
+					list.push(card);
+					evoCardsByLore.set(card.loreName, list);
+				}
+			}
+		}
+
 		if (hasUnassociated) {
 			renderSwimlane(t('trajectory.unassociated'), unassociatedColsMap, { isUnassociated: true });
 		}
 		for (const lore of lores) {
 			const colMap = loreColsMap.get(lore) ?? new Map<number, TrajectoryItemRef[]>();
-			renderSwimlane(lore, colMap);
+			renderSwimlane(lore, colMap, { evolutionCards: evoCardsByLore.get(lore) });
 		}
 	}
 }

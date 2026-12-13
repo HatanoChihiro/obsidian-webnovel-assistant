@@ -184,21 +184,6 @@ export class GraphRenderer {
 				}
 			}
 
-			const bidiEdges: GraphEdge[] = [];
-			const fwdEdges: GraphEdge[] = [];
-			const bwdEdges: GraphEdge[] = [];
-
-			for (const e of forwards) {
-				const k = `${e.label}|${e.type}`;
-				if (bidirectionalKeys.has(k)) bidiEdges.push(e);
-				else fwdEdges.push(e);
-			}
-			for (const e of backwards) {
-				const k = `${e.label}|${e.type}`;
-				if (bidirectionalKeys.has(k)) bidiEdges.push(e);
-				else bwdEdges.push(e);
-			}
-
 			const addVisualLine = (group: GraphEdge[], mode: 'bidirectional' | 'normal') => {
 				if (group.length === 0) return;
 
@@ -221,9 +206,24 @@ export class GraphRenderer {
 				visualLines.push(primary);
 			};
 
-			addVisualLine(bidiEdges, 'bidirectional');
-			addVisualLine(fwdEdges, 'normal');
-			addVisualLine(bwdEdges, 'normal');
+			// 每组不同的关系（双向同名、正向、反向）各自绘制一条独立关系线，不合并为 label1|label2
+			for (const k of bidirectionalKeys) {
+				const group = [
+					...(forwardLabels.get(k) || []),
+					...(backwardLabels.get(k) || []),
+				];
+				addVisualLine(group, 'bidirectional');
+			}
+			for (const [k, group] of forwardLabels.entries()) {
+				if (!bidirectionalKeys.has(k)) {
+					addVisualLine(group, 'normal');
+				}
+			}
+			for (const [k, group] of backwardLabels.entries()) {
+				if (!bidirectionalKeys.has(k)) {
+					addVisualLine(group, 'normal');
+				}
+			}
 
 			if (visualLines.length === 1) {
 				state.edgeOffsetMap.set(visualLines[0], 0);
@@ -268,7 +268,7 @@ export class GraphRenderer {
 		state.graphData = layout;
 
 		const edgeTasks = GraphRenderer.renderEdges(ctx, colors, state);
-		GraphRenderer.drawNodes(ctx, layout, colors, edgeTasks, state);
+		GraphRenderer.drawNodes(ctx, colors, edgeTasks, state);
 
 		ctx.restore();
 	}
@@ -355,7 +355,16 @@ export class GraphRenderer {
 		};
 	}
 
-	private static readonly colorProbes = new WeakMap<HTMLElement, HTMLElement>();
+	private static colorProbes = new WeakMap<HTMLElement, HTMLElement>();
+	private static readonly colorProbeNodes = new Set<HTMLElement>();
+
+	static cleanupColorProbes(): void {
+		for (const probe of GraphRenderer.colorProbeNodes) {
+			probe.remove();
+		}
+		GraphRenderer.colorProbeNodes.clear();
+		GraphRenderer.colorProbes = new WeakMap<HTMLElement, HTMLElement>();
+	}
 
 	/**
 	 * 将任意 CSS 颜色表达式（包括 var(--xxx)、color-mix(...)、HEX、RGB、HSL）通过 DOM 引擎安全解析为具体的 rgb/rgba 字符串
@@ -382,9 +391,13 @@ export class GraphRenderer {
 			let probe = GraphRenderer.colorProbes.get(parent);
 
 			if (!probe || !probe.isConnected) {
-				probe?.remove();
+				if (probe) {
+					GraphRenderer.colorProbeNodes.delete(probe);
+					probe.remove();
+				}
 				probe = parent.createDiv({ cls: 'wn-graph-color-probe' });
 				GraphRenderer.colorProbes.set(parent, probe);
+				GraphRenderer.colorProbeNodes.add(probe);
 			} else if (probe.parentElement !== parent && parent) {
 				parent.appendChild(probe);
 			}
@@ -405,10 +418,12 @@ export class GraphRenderer {
 
 	static getThemeColors(el?: HTMLElement | null): ThemeColors {
 		const doc = el?.ownerDocument || (typeof activeDocument !== 'undefined' ? activeDocument : null);
-		const isDark = doc?.body ? doc.body.classList.contains('theme-dark') : true;
+		const isDark = doc?.body?.classList?.contains?.('theme-dark') ?? true;
 
 		const targetEl = (el && el.isConnected) ? el : (doc?.body || doc?.documentElement || null);
-		const rootStyle = targetEl ? getComputedStyle(targetEl) : null;
+		const computedStyleFn = doc?.defaultView?.getComputedStyle
+			?? (typeof getComputedStyle === 'function' ? getComputedStyle : null);
+		const rootStyle = targetEl && computedStyleFn ? computedStyleFn(targetEl) : null;
 
 		const parseNumber = (prop: string, fallback: number): number => {
 			if (!rootStyle) return fallback;
@@ -804,7 +819,7 @@ export class GraphRenderer {
 		return edgeTasks;
 	}
 
-	static drawNodes(ctx: CanvasRenderingContext2D, layout: GraphData, colors: ThemeColors, edgeTasks: EdgeRenderTask[], state: GraphRenderState): void {
+	static drawNodes(ctx: CanvasRenderingContext2D, colors: ThemeColors, edgeTasks: EdgeRenderTask[], state: GraphRenderState): void {
 		const indexNeighbors = (focusId: string | undefined): Map<string, boolean> => {
 			const neighbors = new Map<string, boolean>();
 			if (focusId === undefined) return neighbors;

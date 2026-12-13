@@ -119,6 +119,12 @@ export class MenuManager {
 				});
 
 				menu.addItem((item) => {
+					item.setTitle(t('menu.recover-foreshadowing-here')).setIcon('bookmark-check').setSection('webnovel-assistant').onClick(() => {
+						this.plugin.app.commands.executeCommandById('web-novel-assistant:recover-foreshadowing-here');
+					});
+				});
+
+				menu.addItem((item) => {
 					item.setTitle(t('menu.add-to-timeline')).setIcon('calendar-clock').setSection('webnovel-assistant').onClick(() => {
 						(async () => {
 							const selectedText = editor.getSelection();

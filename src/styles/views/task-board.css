@@ -66,7 +66,7 @@
 
 .wn-task-card-period {
 	font-weight: 700;
-	font-size: 0.9em;
+	font-size: var(--wn-font-title);
 	color: var(--text-normal);
 	flex-shrink: 0;
 	margin-right: 6px;
@@ -82,11 +82,11 @@
 
 
 .wn-task-card-status {
-	font-size: 0.75em;
-	padding: 2px 6px;
-	border-radius: 12px;
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+	padding: 3px 8px;
+	border-radius: 999px;
 	font-weight: 600;
-	line-height: 1.3;
 	white-space: nowrap;
 	flex-shrink: 0;
 }
@@ -100,16 +100,16 @@
 
 
 .wn-task-status-done {
-	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 15%, transparent);
-	color: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-success, var(--interactive-accent)) 70%);
-	border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 40%, transparent);
+	background: var(--wn-status-done-light);
+	color: var(--wn-status-done);
+	border: 1px solid color-mix(in srgb, var(--wn-status-done) 35%, transparent);
 }
 
 
 .wn-task-status-failed {
-	background: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 15%, transparent);
-	color: color-mix(in srgb, var(--interactive-accent) 20%, var(--text-error, var(--interactive-accent)) 80%);
-	border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 40%, transparent);
+	background: var(--wn-status-failed-light);
+	color: var(--wn-status-failed);
+	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 35%, transparent);
 }
 
 
@@ -124,7 +124,7 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	color: var(--text-muted);
 	flex-wrap: nowrap;
@@ -145,7 +145,7 @@
 
 
 .wn-task-card-cycle-row {
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
 	color: var(--text-faint);
 	margin-bottom: 10px;
 }
@@ -159,7 +159,7 @@
 .wn-task-progress-label {
 	display: flex;
 	justify-content: space-between;
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-bottom: 4px;
 }
@@ -175,7 +175,7 @@
 .wn-task-card-footer {
 	display: flex;
 	justify-content: space-between;
-	font-size: 0.75em;
+	font-size: var(--wn-font-badge);
 	margin-top: 6px;
 }
 
@@ -200,13 +200,13 @@
 	margin-top: 8px;
 	padding-top: 8px;
 	border-top: 1px dashed var(--background-modifier-border);
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 }
 
 
 .wn-task-view-hint {
-	font-size: 0.8em;
+	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-top: 4px;
 }
@@ -233,7 +233,7 @@
 	line-height: 1;
 	padding: 0 8px;
 	font-family: var(--font-interface);
-	font-size: 0.75em;
+	font-size: var(--wn-font-body);
 	font-weight: 500;
 	border: 1px solid transparent;
 	border-radius: 4px;

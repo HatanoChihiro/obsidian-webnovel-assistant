@@ -34,7 +34,7 @@ export class ImmersiveManuscriptQuickModal extends Modal {
 		private options?: ImmersiveManuscriptQuickModalOptions
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
 	}
 
 	onOpen(): void {

@@ -8,6 +8,8 @@
  */
 
 body.is-phone {
+	/* 统一 UI 单基准字号在手机端整体上调 1px，5 档自动同步放大 */
+	--wn-font-base: 13px;
 	/* Obsidian mobile text size is the only base; the semantic scale follows it. */
 	--wn-phone-ui-font-size: var(--font-text-size, var(--font-ui-medium));
 	--wn-phone-font-display: calc(var(--wn-phone-ui-font-size) * 1.2);
@@ -31,6 +33,7 @@ body.is-phone .modal.wn-modal-content-heading > .modal-header {
 	display: none;
 }
 
-body.is-phone .modal.wn-modal-content-heading > .modal-content > .setting-item.setting-item-heading:first-child {
+body.is-phone .modal.wn-modal-content-heading > .modal-content > .setting-item.setting-item-heading:first-child,
+body.is-phone .modal.wn-modal-content-heading > .modal-content .wn-timeline-edit-form > .setting-item.setting-item-heading:first-child {
 	padding-inline-end: var(--touch-size-m, 40px);
 }

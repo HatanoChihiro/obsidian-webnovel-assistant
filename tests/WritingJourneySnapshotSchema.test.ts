@@ -62,8 +62,70 @@ describe('Writing Journey Snapshot Schema & Compatibility Regressions', () => {
 		expect(result.log?.version).toBe(2);
 		const ev = result.log?.events[0] as ChapterStatusChangedEvent;
 		expect(ev.snapshot).toBeDefined();
-		expect(ev.snapshot?.key).toBe(42);
+		expect(ev.snapshot?.provider).toBe('file-recovery');
+		expect(ev.snapshot?.provider === 'file-recovery' ? ev.snapshot.key : undefined).toBe(42);
 		expect(ev.snapshot?.digest).toBe('a'.repeat(64));
+	});
+
+	it('should accept valid version 2 fast-note-sync snapshot references with or without historyId', () => {
+		const rawCloud = {
+			version: 2,
+			events: [
+				{
+					id: 'ev-cloud-1',
+					type: 'chapter.status_changed',
+					timestamp: '2026-12-06T08:00:00.000Z',
+					path: 'Novel/Chapter1.md',
+					chapterTitle: 'Chapter1',
+					fromStatus: 'draft',
+					toStatus: 'revising',
+					snapshot: {
+						provider: 'fast-note-sync',
+						vault: 'MyCloudVault',
+						path: 'Novel/Chapter1.md',
+						ts: 1733472000000,
+						digest: 'b'.repeat(64)
+					}
+				},
+				{
+					id: 'ev-cloud-2',
+					type: 'chapter.status_changed',
+					timestamp: '2026-12-06T09:00:00.000Z',
+					path: 'Novel/Chapter1.md',
+					chapterTitle: 'Chapter1',
+					fromStatus: 'revising',
+					toStatus: 'final',
+					snapshot: {
+						provider: 'fast-note-sync',
+						vault: 'MyCloudVault',
+						path: 'Novel/Chapter1.md',
+						ts: 1733475600000,
+						digest: 'c'.repeat(64),
+						historyId: 321
+					}
+				}
+			]
+		};
+
+		const parsed = parseWritingJourneyLog(rawCloud);
+		expect(parsed.status).toBe('valid');
+		const first = parsed.log?.events[0] as ChapterStatusChangedEvent;
+		const second = parsed.log?.events[1] as ChapterStatusChangedEvent;
+		expect(first.snapshot).toEqual({
+			provider: 'fast-note-sync',
+			vault: 'MyCloudVault',
+			path: 'Novel/Chapter1.md',
+			ts: 1733472000000,
+			digest: 'b'.repeat(64)
+		});
+		expect(second.snapshot).toEqual({
+			provider: 'fast-note-sync',
+			vault: 'MyCloudVault',
+			path: 'Novel/Chapter1.md',
+			ts: 1733475600000,
+			digest: 'c'.repeat(64),
+			historyId: 321
+		});
 	});
 
 	it('should safely reject unknown future versions (e.g. version 3)', () => {

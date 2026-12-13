@@ -11,7 +11,7 @@ export type DailyStatsAction =
 class ConfirmDailyStatsClearAllModal extends Modal {
 	constructor(app: App, private onConfirm: () => void) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 	}
 
 	onOpen(): void {
@@ -48,7 +48,7 @@ export class DailyStatsActionModal extends Modal {
 		private onAction: (action: DailyStatsAction) => void
 	) {
 		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
+		this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading', 'wn-modal-pinned-shell');
 		this.correctedWords = String(currentWords);
 	}
 
@@ -60,7 +60,9 @@ export class DailyStatsActionModal extends Modal {
 			.setDesc(t('command.reset-daily-stats-desc'))
 			.setHeading();
 
-		new Setting(contentEl)
+		const body = contentEl.createDiv({ cls: 'wn-modal-scroll-body' });
+
+		new Setting(body)
 			.setName(t('command.daily-stats-clear-all'))
 			.setDesc(t('command.daily-stats-clear-all-desc'))
 			.addButton(button => button
@@ -68,14 +70,14 @@ export class DailyStatsActionModal extends Modal {
 				.then(applyDestructiveButtonStyle)
 				.onClick(() => this.submit({ type: 'reset-all' })));
 
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('command.daily-stats-clear-words'))
 			.setDesc(t('command.daily-stats-clear-words-desc'))
 			.addButton(button => button
 				.setButtonText(t('command.daily-stats-clear-words-action'))
 				.onClick(() => this.submit({ type: 'reset-words' })));
 
-		new Setting(contentEl)
+		new Setting(body)
 			.setName(t('command.daily-stats-correct-words'))
 			.setDesc(t('command.daily-stats-correct-words-desc'))
 			.addText(text => {
@@ -90,7 +92,8 @@ export class DailyStatsActionModal extends Modal {
 				.setCta()
 				.onClick(() => this.submitCorrection()));
 
-		new Setting(contentEl)
+		const footer = contentEl.createDiv({ cls: 'wn-modal-pinned-footer' });
+		new Setting(footer)
 			.addButton(button => button
 				.setButtonText(t('common.cancel'))
 				.onClick(() => this.close()));

@@ -297,7 +297,8 @@ describe('LoreHoverPopover lifecycle', () => {
 			plugin.app,
 			plugin,
 			mockEntry,
-			'Book1'
+			'Book1',
+			undefined
 		);
 	});
 
@@ -576,6 +577,72 @@ describe('LoreHoverPopover lifecycle', () => {
 		expect(popover.isActive()).toBe(false);
 		expect(onDispose).toHaveBeenCalledOnce();
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('uses latest evolution mode by default even when a chapter is open in background, and uses chapter mode only when chapterFile is explicitly provided', async () => {
+		const backgroundChapter = { path: 'Book1/第1章.md', extension: 'md', parent: { path: 'Book1' } };
+		const cardChapter = { path: 'Book1/第5章.md', extension: 'md', parent: { path: 'Book1' } };
+		const loreDocFile = { path: 'Book1/设定/人物.md', extension: 'md', parent: { path: 'Book1/设定' } };
+		const plugin = {
+			app: {
+				workspace: {
+					getActiveFile: vi.fn(() => backgroundChapter)
+				}
+			},
+			settings: { enableLorePopover: true },
+			characterManager: {
+				isLorePath: vi.fn((_book: string, folderPath: string) => folderPath === 'Book1/设定')
+			}
+		};
+		const entry = { file: loreDocFile, heading: '主角' };
+
+		// 1. Non-chapter workbench hover (no chapterFile): must ignore backgroundChapter and use latest
+		new LoreHoverPopover(target, entry as never, plugin as never, true, 'Book1');
+		await Promise.resolve();
+		expect(buildCardDOM).toHaveBeenLastCalledWith(
+			expect.anything(),
+			entry,
+			plugin,
+			expect.anything(),
+			expect.objectContaining({
+				evolutionMode: 'latest',
+				chapterFile: null
+			})
+		);
+		LoreHoverPopover.closeAll();
+
+		// 2. Chapter card / editor hover (explicit chapterFile): must use that exact chapter, not backgroundChapter
+		new LoreHoverPopover(target, entry as never, plugin as never, true, 'Book1', {
+			chapterFile: cardChapter as never
+		});
+		await Promise.resolve();
+		expect(buildCardDOM).toHaveBeenLastCalledWith(
+			expect.anything(),
+			entry,
+			plugin,
+			expect.anything(),
+			expect.objectContaining({
+				evolutionMode: 'chapter',
+				chapterFile: cardChapter
+			})
+		);
+		LoreHoverPopover.closeAll();
+
+		// 3. Explicit file inside lore folder: must fall back to latest
+		new LoreHoverPopover(target, entry as never, plugin as never, true, 'Book1', {
+			chapterFile: loreDocFile as never
+		});
+		await Promise.resolve();
+		expect(buildCardDOM).toHaveBeenLastCalledWith(
+			expect.anything(),
+			entry,
+			plugin,
+			expect.anything(),
+			expect.objectContaining({
+				evolutionMode: 'latest',
+				chapterFile: null
+			})
+		);
 	});
 });
 

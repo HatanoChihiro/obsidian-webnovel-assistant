@@ -20,6 +20,8 @@ import { RelationGraphManager, type GraphData, type GraphNode } from '../src/ser
 import { getLatestChapterFolderPath } from '../src/utils/path';
 import { LoreBoardRenderer } from '../src/ui/components/LoreBoardRenderer';
 import { LoreCardRenderer } from '../src/ui/components/LoreCardRenderer';
+import { LoreEditModal } from '../src/ui/LoreEditModal';
+import * as leafUtils from '../src/utils/leaf';
 import { LoreHoverPopover } from '../src/ui/LoreHoverPopover';
 import { AdaptiveDebounceManager } from '../src/services/AdaptiveDebounceManager';
 import { GraphRenderer } from '../src/ui/components/GraphRenderer';
@@ -2865,7 +2867,7 @@ describe('WorkbenchView', () => {
 			await view.onClose();
 		});
 
-		it('lazy create finds last chapter when clicked in layouts that skipped chapter enumeration', async () => {
+		it('hides new chapter button on foreshadowing and journey boards without enumerating chapters', async () => {
 			const v1 = new MockTFolder('NovelA', 'NovelA');
 			const c1 = new MockTFile('第1章.md', 'NovelA/第1章.md', v1);
 			const c2 = new MockTFile('第2章.md', 'NovelA/第2章.md', v1);
@@ -2879,17 +2881,13 @@ describe('WorkbenchView', () => {
 			await (view as unknown as { renderBoard: () => Promise<void> }).renderBoard();
 
 			expect(plugin.getTrackedMarkdownFiles).not.toHaveBeenCalled();
+			expect(view.contentEl.querySelector('.wn-corkboard-new-chapter-btn')).toBeNull();
 
-			const newChapterBtn = view.contentEl.querySelector('.wn-corkboard-new-chapter-btn') as HTMLElement;
-			expect(newChapterBtn).toBeDefined();
+			(view as unknown as { sortMode: string }).sortMode = 'journey';
+			await (view as unknown as { renderBoard: () => Promise<void> }).renderBoard();
 
-			mockModalInstances.length = 0;
-			newChapterBtn.click();
-
-			expect(plugin.getTrackedMarkdownFiles).toHaveBeenCalled();
-			expect(mockModalInstances.length).toBe(1);
-			const modal = mockModalInstances[0] as { defaultPrefix?: string };
-			expect(modal.defaultPrefix).toBe('第3章 ');
+			expect(plugin.getTrackedMarkdownFiles).not.toHaveBeenCalled();
+			expect(view.contentEl.querySelector('.wn-corkboard-new-chapter-btn')).toBeNull();
 
 			await view.onClose();
 		});
@@ -3999,19 +3997,381 @@ describe('WorkbenchView', () => {
 			expect(closed).toBe(true);
 		});
 
-		it('keeps the top-right New Chapter action in timeline waterfall mode', async () => {
+		it('renders New Timeline Node before New Chapter in timeline waterfall mode and keeps New Timeline Node in trajectory mode', async () => {
 			const view = new WorkbenchView(mockLeaf as unknown as import('obsidian').WorkspaceLeaf, plugin);
 			view.currentBookPath = 'NovelA';
 			(view as unknown as { container: unknown }).container = view.contentEl;
 			(view as unknown as { sortMode: string }).sortMode = 'timeline';
 			await (view as unknown as { renderBoard: () => Promise<void> }).renderBoard();
 
+			const headerButtons = view.contentEl.querySelector('.wn-corkboard-header-buttons') as HTMLElement;
+			const btnClasses = Array.from(headerButtons.children).map(el => el.className);
+			const nodeBtnIdx = btnClasses.indexOf('wn-corkboard-new-timeline-node-btn');
+			const chapterBtnIdx = btnClasses.indexOf('wn-corkboard-new-chapter-btn');
+			expect(nodeBtnIdx).toBeGreaterThanOrEqual(0);
+			expect(chapterBtnIdx).toBeGreaterThan(nodeBtnIdx);
+			expect(view.contentEl.querySelector('.wn-corkboard-new-timeline-node-btn')?.textContent).toBe('corkboard.new-timeline-node');
 			expect(view.contentEl.querySelector('.wn-corkboard-new-chapter-btn')?.textContent).toBe('corkboard.new-chapter');
-			expect(view.contentEl.querySelector('.wn-corkboard-new-timeline-event-btn')).toBeNull();
 
 			(view as unknown as { isTimelineTrajectoryMode: boolean }).isTimelineTrajectoryMode = true;
 			await (view as unknown as { renderBoard: () => Promise<void> }).renderBoard();
+			expect(view.contentEl.querySelector('.wn-corkboard-new-timeline-node-btn')?.textContent).toBe('corkboard.new-timeline-node');
 			expect(view.contentEl.querySelector('.wn-corkboard-new-chapter-btn')).toBeNull();
+		});
+
+		it('persists and restores lore board important-only toggle across WorkbenchView instances', async () => {
+			plugin.settings.corkboardSortMode = 'lore';
+			plugin.settings.loreBoardLayout = 'cards';
+			const view1 = new WorkbenchView(mockLeaf as unknown as import('obsidian').WorkspaceLeaf, plugin);
+			view1.currentBookPath = 'NovelA';
+			(view1 as unknown as { container: unknown }).container = view1.contentEl;
+			(view1 as unknown as { sortMode: string }).sortMode = 'lore';
+			await (view1 as unknown as { renderBoard: () => Promise<void> }).renderBoard();
+
+			const importantBtn1 = view1.contentEl.querySelector('.wn-workbench-filter-important-toggle') as HTMLElement | null;
+			expect(importantBtn1).not.toBeNull();
+			expect(importantBtn1?.getAttribute('aria-pressed')).toBe('false');
+
+			importantBtn1?.click();
+			await new Promise(r => setTimeout(r, 10));
+			expect(plugin.settings.loreBoardState?.importantOnly).toBe(true);
+			expect(plugin.saveSettings).toHaveBeenCalled();
+
+			// Reopen a fresh WorkbenchView instance and verify persisted toggle is restored
+			const view2 = new WorkbenchView(mockLeaf as unknown as import('obsidian').WorkspaceLeaf, plugin);
+			view2.currentBookPath = 'NovelA';
+			(view2 as unknown as { container: unknown }).container = view2.contentEl;
+			(view2 as unknown as { sortMode: string }).sortMode = 'lore';
+			await (view2 as unknown as { renderBoard: () => Promise<void> }).renderBoard();
+
+			const importantBtn2 = view2.contentEl.querySelector('.wn-workbench-filter-important-toggle') as HTMLElement | null;
+			expect(importantBtn2?.getAttribute('aria-pressed')).toBe('true');
+			expect(importantBtn2?.classList.contains('is-important')).toBe(true);
+		});
+
+		it('persists and restores lore cards sort state across re-renders and falls back on invalid values', async () => {
+			const loreFile = { path: 'NovelA/设定/人物.md', basename: '人物', name: '人物.md', parent: null } as unknown as TFile;
+			const ch1 = { path: 'NovelA/第1章.md', basename: '第1章', name: '第1章.md' } as unknown as TFile;
+			const ch2 = { path: 'NovelA/第2章.md', basename: '第2章', name: '第2章.md' } as unknown as TFile;
+			const entries = [
+				{ heading: '角色甲', file: loreFile, line: 0, important: false },
+				{ heading: '角色乙', file: loreFile, line: 10, important: true }
+			];
+			const lorePlugin = {
+				characterManager: {
+					ensureInitialized: vi.fn().mockResolvedValue(undefined),
+					getCharactersForBook: vi.fn().mockReturnValue(['角色甲', '角色乙']),
+					getLoreEntriesInFileOrder: vi.fn().mockReturnValue(entries),
+					findLoreFolder: vi.fn().mockReturnValue({ name: '设定', path: 'NovelA/设定' }),
+					getCharacterFile: vi.fn().mockImplementation((_book: string, name: string) => entries.find(e => e.heading === name) ?? null),
+					moveLoreItem: vi.fn(),
+					rebuildCache: vi.fn(),
+					getBookPathForFile: vi.fn().mockReturnValue('NovelA'),
+					getEffectiveLoreFiles: vi.fn().mockReturnValue([loreFile]),
+					getLoreContent: vi.fn().mockResolvedValue('')
+				},
+				relationGraphManager: { buildGraphData: vi.fn() },
+				settings: {
+					loreBoardLayout: 'cards' as const,
+					loreBoardActiveFile: '',
+					lorePopoverCollapse: false,
+					loreCardPreviewEnabled: false,
+					loreCardHoverPreview: false,
+					loreCardPreviewPersistent: false,
+					loreCardPreviewMaxCount: 3,
+					enableSmartChapterSort: true,
+					customSortOrder: {},
+					loreBoardState: undefined as Record<string, unknown> | undefined
+				},
+				saveSettings: vi.fn().mockResolvedValue(undefined)
+			};
+			const mockApp = {
+				vault: {
+					cachedRead: vi.fn().mockResolvedValue('## 角色甲\n\n## 角色乙\n')
+				},
+				metadataCache: {
+					getFileCache: vi.fn().mockImplementation((f: TFile) => {
+						if (f === ch1) return { frontmatter: { lore: ['角色乙×5', '角色甲×1'] } };
+						if (f === ch2) return { frontmatter: { lore: ['角色乙×3'] } };
+						return {
+							headings: [
+								{ level: 2, heading: '角色甲', position: { start: { line: 0 }, end: { line: 0 } } },
+								{ level: 2, heading: '角色乙', position: { start: { line: 2 }, end: { line: 2 } } }
+							]
+						};
+					})
+				}
+			} as unknown as import('obsidian').App;
+			const ownerComponent = {
+				addChild: vi.fn(),
+				register: vi.fn(),
+				registerEvent: vi.fn()
+			} as unknown as import('obsidian').Component;
+
+			const container1 = new MockElement('div') as unknown as HTMLElement;
+			await LoreBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: lorePlugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+				container: container1,
+				files: [ch1, ch2],
+				getChapterFiles: () => [ch1, ch2],
+				currentBookPath: 'NovelA'
+			});
+
+			// Click "totalMentions" sort pill (index 1, after "default"), then click again to flip to asc
+			const sortButtons1 = Array.from(container1.querySelectorAll('.wn-lore-appearance-sort-btn')) as unknown as MockElement[];
+			expect(sortButtons1.length).toBeGreaterThanOrEqual(2);
+			sortButtons1[1].dispatchEvent('click', {});
+			expect(lorePlugin.settings.loreBoardState).toMatchObject({
+				cardSortKey: 'totalMentions',
+				cardSortDir: 'desc'
+			});
+			const sortButtonsAfterFirst = Array.from(container1.querySelectorAll('.wn-lore-appearance-sort-btn')) as unknown as MockElement[];
+			sortButtonsAfterFirst[1].dispatchEvent('click', {});
+			expect(lorePlugin.settings.loreBoardState).toMatchObject({
+				cardSortKey: 'totalMentions',
+				cardSortDir: 'asc'
+			});
+			expect(lorePlugin.saveSettings).toHaveBeenCalledTimes(2);
+
+			// Re-render into a fresh container and verify sort key + asc order is preserved (角色甲 has fewer mentions than 角色乙)
+			const container2 = new MockElement('div') as unknown as HTMLElement;
+			await LoreBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: lorePlugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+				container: container2,
+				files: [ch1, ch2],
+				getChapterFiles: () => [ch1, ch2],
+				currentBookPath: 'NovelA'
+			});
+			const sortButtons2 = Array.from(container2.querySelectorAll('.wn-lore-appearance-sort-btn')) as HTMLElement[];
+			expect(sortButtons2[1].classList.contains('is-active')).toBe(true);
+			const cardHeadings2 = Array.from(container2.querySelectorAll('.wn-lore-card')).map(el => el.getAttribute('data-lore-heading'));
+			expect(cardHeadings2).toEqual(['角色甲', '角色乙']);
+
+			// Invalid persisted values fall back cleanly to default
+			lorePlugin.settings.loreBoardState = { cardSortKey: 'invalid-key', cardSortDir: 'invalid-dir' };
+			const container3 = new MockElement('div') as unknown as HTMLElement;
+			await LoreBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: lorePlugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+				container: container3,
+				files: [ch1, ch2],
+				getChapterFiles: () => [ch1, ch2],
+				currentBookPath: 'NovelA'
+			});
+			const sortButtons3 = Array.from(container3.querySelectorAll('.wn-lore-appearance-sort-btn')) as HTMLElement[];
+			expect(sortButtons3[0].classList.contains('is-active')).toBe(true);
+		});
+
+		it('persists and restores lore appearance table sort and includeZeroAppearance across re-renders', async () => {
+			const loreFile = { path: 'NovelA/设定/人物.md', basename: '人物', name: '人物.md', parent: null } as unknown as TFile;
+			const ch1 = { path: 'NovelA/第1章.md', basename: '第1章', name: '第1章.md' } as unknown as TFile;
+			const entries = [
+				{ heading: '角色甲', file: loreFile, line: 0, important: false },
+				{ heading: '未出场角色', file: loreFile, line: 10, important: false }
+			];
+			const lorePlugin = {
+				characterManager: {
+					ensureInitialized: vi.fn().mockResolvedValue(undefined),
+					getCharactersForBook: vi.fn().mockReturnValue(['角色甲', '未出场角色']),
+					getLoreEntriesInFileOrder: vi.fn().mockReturnValue(entries),
+					findLoreFolder: vi.fn().mockReturnValue({ name: '设定', path: 'NovelA/设定' }),
+					getCharacterFile: vi.fn().mockImplementation((_book: string, name: string) => entries.find(e => e.heading === name) ?? null),
+					moveLoreItem: vi.fn(),
+					rebuildCache: vi.fn(),
+					getBookPathForFile: vi.fn().mockReturnValue('NovelA'),
+					getEffectiveLoreFiles: vi.fn().mockReturnValue([loreFile])
+				},
+				relationGraphManager: { buildGraphData: vi.fn() },
+				settings: {
+					loreBoardLayout: 'table' as const,
+					loreBoardActiveFile: '',
+					lorePopoverCollapse: false,
+					loreCardPreviewEnabled: false,
+					loreCardHoverPreview: false,
+					loreCardPreviewPersistent: false,
+					loreCardPreviewMaxCount: 3,
+					enableSmartChapterSort: true,
+					customSortOrder: {},
+					loreBoardState: undefined as Record<string, unknown> | undefined
+				},
+				saveSettings: vi.fn().mockResolvedValue(undefined)
+			};
+			const mockApp = {
+				vault: {
+					cachedRead: vi.fn().mockResolvedValue('## 角色甲\n\n## 未出场角色\n')
+				},
+				metadataCache: {
+					getFileCache: vi.fn().mockImplementation((f: TFile) => {
+						if (f === ch1) return { frontmatter: { lore: ['角色甲×2'] } };
+						return {
+							headings: [
+								{ level: 2, heading: '角色甲', position: { start: { line: 0 }, end: { line: 0 } } },
+								{ level: 2, heading: '角色乙', position: { start: { line: 2 }, end: { line: 2 } } }
+							]
+						};
+					})
+				}
+			} as unknown as import('obsidian').App;
+			const ownerComponent = {
+				addChild: vi.fn(),
+				register: vi.fn(),
+				registerEvent: vi.fn()
+			} as unknown as import('obsidian').Component;
+
+			const originalGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+			(globalThis as Record<string, unknown>).getComputedStyle = () => ({ getPropertyValue: () => '' });
+			try {
+				const container1 = new MockElement('div') as unknown as HTMLElement;
+				await LoreBoardRenderer.render({
+					ownerComponent,
+					app: mockApp,
+					plugin: lorePlugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+					container: container1,
+					files: [ch1],
+					currentBookPath: 'NovelA'
+				});
+
+				// Switch appearance sort to chapterCount (index 1) and uncheck includeZeroAppearance
+				const sortButtons1 = Array.from(container1.querySelectorAll('.wn-lore-appearance-sort-btn')) as unknown as MockElement[];
+				sortButtons1[1].dispatchEvent('click', {});
+				expect(lorePlugin.settings.loreBoardState).toMatchObject({
+					appearanceSortKey: 'chapterCount',
+					appearanceSortDir: 'desc'
+				});
+
+				const zeroCheckbox1 = container1.querySelector('.wn-lore-appearance-zero-checkbox') as unknown as (MockElement & { checked: boolean }) | null;
+				expect(zeroCheckbox1?.checked).toBe(true);
+				if (zeroCheckbox1) {
+					zeroCheckbox1.checked = false;
+					zeroCheckbox1.dispatchEvent('change', {});
+				}
+				expect(lorePlugin.settings.loreBoardState).toMatchObject({
+					appearanceSortKey: 'chapterCount',
+					appearanceSortDir: 'desc',
+					includeZeroAppearance: false
+				});
+
+				// Re-render into a fresh container and verify both sort and includeZeroAppearance=false are restored
+				const container2 = new MockElement('div') as unknown as HTMLElement;
+				await LoreBoardRenderer.render({
+					ownerComponent,
+					app: mockApp,
+					plugin: lorePlugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+					container: container2,
+					files: [ch1],
+					currentBookPath: 'NovelA'
+				});
+
+				const sortButtons2 = Array.from(container2.querySelectorAll('.wn-lore-appearance-sort-btn')) as HTMLElement[];
+				expect(sortButtons2[1].classList.contains('is-active')).toBe(true);
+				const zeroCheckbox2 = container2.querySelector('.wn-lore-appearance-zero-checkbox') as HTMLInputElement | null;
+				expect(zeroCheckbox2?.checked).toBe(false);
+				// Only 角色甲 should be rendered when includeZeroAppearance is false
+				expect(container2.querySelectorAll('.wn-lore-appearance-item')).toHaveLength(1);
+			} finally {
+				if (originalGetComputedStyle === undefined) {
+					delete (globalThis as Record<string, unknown>).getComputedStyle;
+				} else {
+					(globalThis as Record<string, unknown>).getComputedStyle = originalGetComputedStyle;
+				}
+			}
+		});
+
+		it('opens LoreEditModal for local lore and falls back to source file for borrowed lore when clicking name in appearance table', async () => {
+			const localLoreFile = { path: 'NovelA/设定/人物.md', basename: '人物', name: '人物.md', parent: null } as unknown as TFile;
+			const borrowedLoreFile = { path: 'NovelB/设定/世界观.md', basename: '世界观', name: '世界观.md', parent: null } as unknown as TFile;
+			const ch1 = { path: 'NovelA/第1章.md', basename: '第1章', name: '第1章.md' } as unknown as TFile;
+			const localEntry = { heading: '本地角色', file: localLoreFile, line: 0, important: false };
+			const borrowedEntry = { heading: '借用设定', file: borrowedLoreFile, line: 0, important: false };
+			const entries = [localEntry, borrowedEntry];
+			const lorePlugin = {
+				characterManager: {
+					ensureInitialized: vi.fn().mockResolvedValue(undefined),
+					getCharactersForBook: vi.fn().mockReturnValue(['本地角色', '借用设定']),
+					getLoreEntriesInFileOrder: vi.fn().mockReturnValue(entries),
+					findLoreFolder: vi.fn().mockReturnValue({ name: '设定', path: 'NovelA/设定' }),
+					getCharacterFile: vi.fn().mockImplementation((_book: string, name: string) => entries.find(e => e.heading === name) ?? null),
+					moveLoreItem: vi.fn(),
+					rebuildCache: vi.fn(),
+					getBookPathForFile: vi.fn().mockImplementation((f: TFile) => (f === borrowedLoreFile ? 'NovelB' : 'NovelA')),
+					getEffectiveLoreFiles: vi.fn().mockReturnValue([localLoreFile, borrowedLoreFile])
+				},
+				relationGraphManager: { buildGraphData: vi.fn() },
+				settings: {
+					loreBoardLayout: 'table' as const,
+					loreBoardActiveFile: '',
+					lorePopoverCollapse: false,
+					loreCardPreviewEnabled: false,
+					loreCardHoverPreview: false,
+					loreCardPreviewPersistent: false,
+					loreCardPreviewMaxCount: 3,
+					enableSmartChapterSort: true,
+					customSortOrder: {}
+				},
+				saveSettings: vi.fn().mockResolvedValue(undefined)
+			};
+			const mockApp = {
+				vault: {
+					cachedRead: vi.fn().mockResolvedValue('## 本地角色\n\n## 借用设定\n')
+				},
+				metadataCache: {
+					getFileCache: vi.fn().mockImplementation((f: TFile) => {
+						if (f === ch1) return { frontmatter: { lore: ['本地角色×2', '借用设定×1'] } };
+						if (f === borrowedLoreFile) {
+							return { headings: [{ level: 2, heading: '借用设定', position: { start: { line: 0 }, end: { line: 0 } } }] };
+						}
+						return { headings: [{ level: 2, heading: '本地角色', position: { start: { line: 0 }, end: { line: 0 } } }] };
+					})
+				}
+			} as unknown as import('obsidian').App;
+			const ownerComponent = {
+				addChild: vi.fn(),
+				register: vi.fn(),
+				registerEvent: vi.fn()
+			} as unknown as import('obsidian').Component;
+
+			const openModalSpy = vi.spyOn(LoreEditModal.prototype, 'open').mockImplementation(() => {});
+			const locateSpy = vi.spyOn(leafUtils, 'smartLocateAndHighlight').mockResolvedValue(true);
+			const originalGetComputedStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+			(globalThis as Record<string, unknown>).getComputedStyle = () => ({ getPropertyValue: () => '' });
+			try {
+				const container = new MockElement('div') as unknown as HTMLElement;
+				await LoreBoardRenderer.render({
+					ownerComponent,
+					app: mockApp,
+					plugin: lorePlugin as unknown as import('../src/ui/components/LoreBoardRenderer').LoreBoardPlugin,
+					container,
+					files: [ch1],
+					currentBookPath: 'NovelA'
+				});
+
+				const nameBtns = Array.from(container.querySelectorAll('.wn-lore-appearance-name-btn')) as unknown as MockElement[];
+				const localBtn = nameBtns.find(btn => btn.textContent === '本地角色');
+				const borrowedBtn = nameBtns.find(btn => btn.textContent === '借用设定');
+				expect(localBtn).toBeDefined();
+				expect(borrowedBtn).toBeDefined();
+
+				localBtn!.dispatchEvent('click', { stopPropagation: vi.fn() });
+				expect(openModalSpy).toHaveBeenCalledTimes(1);
+				expect(locateSpy).not.toHaveBeenCalled();
+
+				borrowedBtn!.dispatchEvent('click', { stopPropagation: vi.fn() });
+				expect(openModalSpy).toHaveBeenCalledTimes(1);
+				expect(locateSpy).toHaveBeenCalledTimes(1);
+			} finally {
+				openModalSpy.mockRestore();
+				locateSpy.mockRestore();
+				if (originalGetComputedStyle === undefined) {
+					delete (globalThis as Record<string, unknown>).getComputedStyle;
+				} else {
+					(globalThis as Record<string, unknown>).getComputedStyle = originalGetComputedStyle;
+				}
+			}
 		});
 	});
 });

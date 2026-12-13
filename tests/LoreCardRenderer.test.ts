@@ -536,6 +536,40 @@ type: 主要角色
 			expect(await LoreCardRenderer.resolveLoreBody({ file, heading: 'A' }, mockApp, reads)).toEqual({ chunk: 'First', aliases: [] });
 		});
 
+		it('parses H2 sections directly from content even when metadataCache headings are null or stale and ignores fenced headings', async () => {
+			const file = { basename: '人物', path: '设定/人物.md', stat: { mtime: 10 } } as TFile;
+			mockApp.vault.cachedRead.mockResolvedValue([
+				'---',
+				'tags: [lore]',
+				'---',
+				'## 角色甲',
+				'第一段描述',
+				'```md',
+				'## 代码块中的伪标题',
+				'```',
+				'## 角色乙',
+				'角色乙的新内容'
+			].join('\n'));
+			// Simulate stale metadataCache lagging behind vault.cachedRead right after a save
+			mockApp.metadataCache.getFileCache.mockReturnValue({
+				headings: [
+					{ heading: '角色甲', level: 2, position: { start: { line: 0 }, end: { line: 0 } } }
+				]
+			});
+
+			const resA = await LoreCardRenderer.resolveLoreBody({ file, heading: '角色甲' }, mockApp);
+			const resB = await LoreCardRenderer.resolveLoreBody({ file, heading: '角色乙' }, mockApp);
+			expect(resA.chunk).toContain('第一段描述');
+			expect(resA.chunk).toContain('## 代码块中的伪标题');
+			expect(resB.chunk).toBe('角色乙的新内容');
+
+			// Also verify when metadataCache is completely null
+			LoreCardRenderer.clearLoreBodyCache(file);
+			mockApp.metadataCache.getFileCache.mockReturnValue(null);
+			const resNull = await LoreCardRenderer.resolveLoreBody({ file, heading: '角色乙' }, mockApp);
+			expect(resNull.chunk).toBe('角色乙的新内容');
+		});
+
 		it('should slice the H2 section and strip the alias declaration line', async () => {
 			const mockFile = { basename: '人物', path: '设定/人物.md' };
 			const entry = { file: mockFile as any, heading: '女主角' };

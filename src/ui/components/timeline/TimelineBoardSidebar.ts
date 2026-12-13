@@ -1,10 +1,11 @@
 import type { App, TFile } from 'obsidian';
-import { setIcon, setTooltip } from 'obsidian';
+import { Menu, setIcon, setTooltip } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../../../types/foreshadowing';
 import { showPluginNotice } from '../../../services/PluginNoticeService';
 import {
 	deepClonePendingEvent,
 	parseTimelineChapterList,
+	serializeTimelineChapterList,
 	type PendingTimelineEvent,
 	type TimelineItem
 } from '../../../services/TimelineManager';
@@ -16,27 +17,25 @@ import { Logger } from '../../../utils/Logger';
 import { t } from '../../../i18n';
 import {
 	TimelineEventMetaModal,
-	TimelineLorePickerModal,
-	TimelineTypePickerModal,
 	type TimelineEndNodeOption
 } from '../../TimelineTypePickerModal';
 import { TimelineEndNodePickerModal } from '../../TimelineSpanModal';
 import { CorkboardGridRenderer } from '../CorkboardGridRenderer';
 import { createCardImportanceButton } from '../CardImportanceButton';
-import {
-	setupStickyNoteParagraphEditor,
-	teardownStickyNoteParagraphEditor,
-	setStickyNoteEditorContent
-} from '../StickyNoteParagraphEditor';
+import { setStickyNoteEditorContent } from '../StickyNoteParagraphEditor';
 import type { TimelineBoardDragController } from './TimelineBoardDragController';
 import {
 	ConfirmDeleteEventModal,
 	DRAG_MIME_PENDING_ID,
-	focusTimelineDescriptionEnd,
-	getPlaintextContent,
 	type TimelineBoardPlugin,
 	type TimelineBoardTimelineManager
 } from './TimelineBoardTypes';
+import {
+	bindTimelineInlineDescriptionEditor,
+	openTimelineChapterPickerModal,
+	openTimelineLorePickerModal,
+	openTimelineTypePickerModal
+} from './TimelineEventCardActions';
 
 export interface TimelineBoardSidebarParams {
 	app: App;
@@ -47,6 +46,8 @@ export interface TimelineBoardSidebarParams {
 	sideCol: HTMLElement;
 	bookFolder: string;
 	currentBookPath: string;
+	allChapters?: TFile[];
+	timelineFilePath?: string;
 	unscheduled: TFile[];
 	pendingEvents: PendingTimelineEvent[];
 	foreshadowingMap: Map<string, ParsedForeshadowingEntry[]>;
@@ -79,6 +80,8 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 		sideCol,
 		bookFolder,
 		currentBookPath,
+		allChapters = [],
+		timelineFilePath,
 		unscheduled,
 		pendingEvents,
 		foreshadowingMap,
@@ -271,61 +274,111 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 				card.setCssProps({ '--wn-timeline-type-color': pendingColor });
 			}
 
-			const openPendingTypePicker = (e: MouseEvent) => {
-				e.stopPropagation();
-				new TimelineTypePickerModal(app, {
-					title: t('timeline.change-event-type'),
+			const openPendingTypePicker = (e?: MouseEvent) => {
+				e?.stopPropagation();
+				openTimelineTypePickerModal({
+					app,
 					typeOptions: allTypeOptions,
 					currentType: pendingType || undefined,
-					onSelect: async (nextType) => {
-						if (pendingInlineSaves.size > 0 && !await awaitPendingInlineSaves()) {
-							return;
-						}
-						if (!timelineManager.updatePendingEvent) return;
-						onSaveStateChange(true);
-						try {
-							await timelineManager.updatePendingEvent(
+					pendingInlineSaves,
+					awaitPendingInlineSaves,
+					onSaveStateChange,
+					reloadBoard,
+					errorMessage: '[TimelineBoard] 更新待排事件类型失败:',
+					onSave: (nextType) => {
+						if (!timelineManager.updatePendingEvent) return null;
+						return {
+							promise: timelineManager.updatePendingEvent(
 								pendingEvent.id,
 								{ type: nextType || '' },
 								bookFolder,
 								deepClonePendingEvent(pendingEvent)
-							);
-							pendingEvent.type = nextType;
-						} catch (err) {
-							Logger.error('[TimelineBoard] 更新待排事件类型失败:', err);
-						} finally {
-							onSaveStateChange(false);
-							reloadBoard();
-						}
+							),
+							onCommitted: () => { pendingEvent.type = nextType; }
+						};
 					}
-				}).open();
+				});
 			};
 
-			const openPendingLorePicker = (e: MouseEvent) => {
-				e.stopPropagation();
-				new TimelineLorePickerModal(app, {
-					title: t('timeline.edit-event-lore'),
+			const openPendingLorePicker = (e?: MouseEvent) => {
+				e?.stopPropagation();
+				openTimelineLorePickerModal({
+					app,
 					loreOptions: allLoreOptions,
 					selectedLores: pendingLores,
-					onConfirm: async (nextLores) => {
-						if (pendingInlineSaves.size > 0 && !await awaitPendingInlineSaves()) {
-							return;
-						}
-						if (!timelineManager.updatePendingEvent) return;
-						onSaveStateChange(true);
-						try {
-							await timelineManager.updatePendingEvent(
+					pendingInlineSaves,
+					awaitPendingInlineSaves,
+					onSaveStateChange,
+					reloadBoard,
+					errorMessage: '[TimelineBoard] 更新待排事件设定失败:',
+					onSave: (nextLores) => {
+						if (!timelineManager.updatePendingEvent) return null;
+						return {
+							promise: timelineManager.updatePendingEvent(
 								pendingEvent.id,
 								{ lores: nextLores },
 								bookFolder,
 								deepClonePendingEvent(pendingEvent)
+							),
+							onCommitted: () => {
+								pendingEvent.lores = nextLores.length > 0 ? nextLores : undefined;
+							}
+						};
+					}
+				});
+			};
+
+			const openPendingChapterPicker = () => {
+				openTimelineChapterPickerModal({
+					app,
+					plugin,
+					bookFolder,
+					chapterFiles: allChapters,
+					currentChapterValue: pendingEvent.chapter,
+					timelineFilePath,
+					pendingInlineSaves,
+					awaitPendingInlineSaves,
+					onSaveStateChange,
+					reloadBoard,
+					errorMessage: '[TimelineBoard] 更新待排事件关联章节失败:',
+					onSave: (selectedLinkTexts) => {
+						if (!timelineManager.updatePendingEvent) return null;
+						const nextChapterStr = serializeTimelineChapterList(selectedLinkTexts);
+						return {
+							promise: timelineManager.updatePendingEvent(
+								pendingEvent.id,
+								{ chapter: nextChapterStr },
+								bookFolder,
+								deepClonePendingEvent(pendingEvent)
+							),
+							onCommitted: () => { pendingEvent.chapter = nextChapterStr; }
+						};
+					}
+				});
+			};
+
+			const openPendingEndNodePicker = () => {
+				if (!timelineManager.updatePendingEvent) return;
+				const expectedSnapshot = deepClonePendingEvent(pendingEvent);
+				new TimelineEndNodePickerModal(app, {
+					title: t('timeline.edit-end-node'),
+					nodeOptions: endNodeOptions || [],
+					currentEndNode: pendingEvent.endNode?.trim(),
+					onSelect: async (nextEndNode) => {
+						if (pendingInlineSaves.size > 0 && !await awaitPendingInlineSaves()) return;
+						onSaveStateChange(true);
+						try {
+							await timelineManager.updatePendingEvent!(
+								pendingEvent.id,
+								{ endNode: nextEndNode },
+								bookFolder,
+								expectedSnapshot
 							);
-							pendingEvent.lores = nextLores.length > 0 ? nextLores : undefined;
+							reloadBoard();
 						} catch (err) {
-							Logger.error('[TimelineBoard] 更新待排事件设定失败:', err);
+							Logger.error('[TimelineBoard] 更新待排事件结束节点失败:', err);
 						} finally {
 							onSaveStateChange(false);
-							reloadBoard();
 						}
 					}
 				}).open();
@@ -352,86 +405,41 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 				pendingDescEl.setText(t('modal.describe-event-placeholder'));
 			}
 
-			pendingDescEl.onclick = (e: MouseEvent) => {
-				e.stopPropagation();
-				if (pendingDescEl.hasClass('is-editing') || pendingDescEl.getAttribute('contenteditable') === 'plaintext-only') return;
-				const currentDesc = pendingEvent.description || '';
-				pendingDescEl.empty();
-				pendingDescEl.removeClass('is-empty');
-				pendingDescEl.addClass('is-editing');
-				setupStickyNoteParagraphEditor(pendingDescEl, currentDesc);
-				focusTimelineDescriptionEnd(pendingDescEl);
-
-				let currentSavePromise: Promise<boolean> | null = null;
-				const savePendingDesc = (): Promise<boolean> => {
-					if (currentSavePromise) return currentSavePromise;
-					const savePromise = (async (): Promise<boolean> => {
-						const newVal = getPlaintextContent(pendingDescEl).trim();
-						if (newVal === currentDesc) {
-							teardownStickyNoteParagraphEditor(pendingDescEl);
-							pendingDescEl.removeClass('is-editing');
-							if (!currentDesc) pendingDescEl.addClass('is-empty');
-							return true;
-						}
-						if (!timelineManager.updatePendingEvent) return false;
-						onSaveStateChange(true);
-						try {
-							await timelineManager.updatePendingEvent(
-								pendingEvent.id,
-								{ description: newVal },
-								bookFolder,
-								deepClonePendingEvent(pendingEvent)
-							);
-							pendingEvent.description = newVal;
-							teardownStickyNoteParagraphEditor(pendingDescEl);
-							pendingDescEl.removeClass('is-editing');
-							if (!newVal) pendingDescEl.addClass('is-empty');
-							return true;
-						} catch (err) {
-							currentSavePromise = null;
-							Logger.error('[TimelineBoard] updatePendingEvent 失败:', err);
-							return false;
-						} finally {
-							onSaveStateChange(false);
-						}
-					})();
-
-					const tracked: Promise<boolean> = savePromise.finally(() => {
-						if (currentSavePromise === tracked) currentSavePromise = null;
-					});
-					currentSavePromise = tracked;
-					registerPendingInlineSave(tracked);
-					void tracked.then((ok) => {
-						if (ok) reloadBoard();
-					});
-					return tracked;
-				};
-
-				pendingDescEl.onblur = () => savePendingDesc();
-			};
-
-			const pendingTypeRow = card.createDiv('wn-timeline-item-type-row');
-			if (pendingType) {
-				const pendingTypeBadge = pendingTypeRow.createEl('button', {
-					type: 'button',
-					cls: 'wn-timeline-type-badge wn-timeline-pending-type-badge',
-					text: pendingType
-				});
-				pendingTypeBadge.setAttr('aria-label', t('timeline.change-event-type'));
-				setTooltip(pendingTypeBadge, t('timeline.change-event-type'));
-				pendingTypeBadge.onclick = openPendingTypePicker;
-			}
-			if (pendingLores.length > 0) {
-				renderLoreBadges(pendingTypeRow, pendingLores, bookFolder, plugin, true, 0, { colorizeByName: true });
-			}
-			const editPendingLoreBtn = pendingTypeRow.createEl('button', {
-				type: 'button',
-				cls: 'clickable-icon wn-timeline-item-lore-btn'
+			bindTimelineInlineDescriptionEditor({
+				descEl: pendingDescEl,
+				getCurrentDescription: () => pendingEvent.description || '',
+				errorMessage: '[TimelineBoard] updatePendingEvent 失败:',
+				onSaveStateChange,
+				registerPendingInlineSave,
+				reloadBoard,
+				canSave: () => Boolean(timelineManager.updatePendingEvent),
+				saveDescription: async (newVal) => {
+					await timelineManager.updatePendingEvent!(
+						pendingEvent.id,
+						{ description: newVal },
+						bookFolder,
+						deepClonePendingEvent(pendingEvent)
+					);
+					pendingEvent.description = newVal;
+				}
 			});
-			editPendingLoreBtn.setAttr('aria-label', t('timeline.edit-event-lore'));
-			setTooltip(editPendingLoreBtn, t('timeline.edit-event-lore'));
-			setIcon(editPendingLoreBtn, 'book-open');
-			editPendingLoreBtn.onclick = openPendingLorePicker;
+
+			if (pendingType || pendingLores.length > 0) {
+				const pendingTypeRow = card.createDiv('wn-timeline-item-type-row');
+				if (pendingType) {
+					const pendingTypeBadge = pendingTypeRow.createEl('button', {
+						type: 'button',
+						cls: 'wn-timeline-type-badge wn-timeline-pending-type-badge',
+						text: pendingType
+					});
+					pendingTypeBadge.setAttr('aria-label', t('timeline.change-event-type'));
+					setTooltip(pendingTypeBadge, t('timeline.change-event-type'));
+					pendingTypeBadge.onclick = openPendingTypePicker;
+				}
+				if (pendingLores.length > 0) {
+					renderLoreBadges(pendingTypeRow, pendingLores, bookFolder, plugin, true, 0, { colorizeByName: true });
+				}
+			}
 
 			if (pendingEvent.chapter) {
 				const chapters = parseTimelineChapterList(pendingEvent.chapter);
@@ -463,44 +471,78 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 				});
 				continuesPendingBtn.onclick = (e: MouseEvent) => {
 					e.stopPropagation();
-					if (!timelineManager.updatePendingEvent) return;
-					const expectedSnapshot = deepClonePendingEvent(pendingEvent);
-					new TimelineEndNodePickerModal(app, {
-						title: t('timeline.edit-end-node'),
-						nodeOptions: endNodeOptions || [],
-						currentEndNode: pendingEndNode,
-						onSelect: async (nextEndNode) => {
-							if (pendingInlineSaves.size > 0 && !await awaitPendingInlineSaves()) return;
-							onSaveStateChange(true);
-							try {
-								await timelineManager.updatePendingEvent!(
-									pendingEvent.id,
-									{ endNode: nextEndNode },
-									bookFolder,
-									expectedSnapshot
-								);
-								reloadBoard();
-							} catch (err) {
-								Logger.error('[TimelineBoard] 更新待排事件结束节点失败:', err);
-							} finally {
-								onSaveStateChange(false);
-							}
-						}
-					}).open();
+					openPendingEndNodePicker();
 				};
 			}
 
-			const actions = card.createDiv('wn-timeline-item-actions');
-			if (!pendingType) {
-				const setPendingTypeBtn = actions.createEl('button', {
-					type: 'button',
-					cls: 'clickable-icon wn-timeline-item-type-btn'
+			const openPendingDeleteConfirm = () => {
+				new ConfirmDeleteEventModal(app, t('modal.confirm-delete-event'), () => {
+					void (async () => {
+						if (!timelineManager.deletePendingEvent) return;
+						if (pendingInlineSaves.size > 0) {
+							const inlineSaveOk = await awaitPendingInlineSaves();
+							if (!inlineSaveOk) return;
+						}
+						onSaveStateChange(true);
+						try {
+							await timelineManager.deletePendingEvent(
+								pendingEvent.id,
+								bookFolder,
+								deepClonePendingEvent(pendingEvent)
+							);
+						} catch (err) {
+							Logger.error('[TimelineBoard] deletePendingEvent 失败:', err);
+						} finally {
+							onSaveStateChange(false);
+							reloadBoard();
+						}
+					})();
+				}).open();
+			};
+
+			const buildPendingActionsMenu = (): Menu => {
+				const menu = new Menu();
+				menu.addItem((item) => {
+					item.setTitle(t('timeline.link-chapters'))
+						.setIcon('file-text')
+						.onClick(() => {
+							openPendingChapterPicker();
+						});
 				});
-				setPendingTypeBtn.setAttr('aria-label', t('timeline.set-event-type'));
-				setTooltip(setPendingTypeBtn, t('timeline.set-event-type'));
-				setIcon(setPendingTypeBtn, 'tag');
-				setPendingTypeBtn.onclick = openPendingTypePicker;
-			}
+				menu.addItem((item) => {
+					item.setTitle(t('timeline.edit-event-lore'))
+						.setIcon('book-open')
+						.onClick(() => {
+							openPendingLorePicker();
+						});
+				});
+				menu.addItem((item) => {
+					item.setTitle(pendingType ? t('timeline.change-event-type') : t('timeline.set-event-type'))
+						.setIcon('tag')
+						.onClick(() => {
+							openPendingTypePicker();
+						});
+				});
+				menu.addItem((item) => {
+					item.setTitle(t('timeline.edit-end-node'))
+						.setIcon('arrow-right-from-line')
+						.onClick(() => {
+							openPendingEndNodePicker();
+						});
+				});
+				menu.addSeparator();
+				menu.addItem((item) => {
+					item.setTitle(t('common.delete'))
+						.setIcon('trash')
+						.setWarning(true)
+						.onClick(() => {
+							openPendingDeleteConfirm();
+						});
+				});
+				return menu;
+			};
+
+			const actions = card.createDiv('wn-timeline-item-actions');
 			createCardImportanceButton({
 				container: actions,
 				isImportant: Boolean(pendingEvent.important),
@@ -530,40 +572,39 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 				}
 			});
 
-			const deletePendingBtn = actions.createEl('button', {
-				cls: 'clickable-icon wn-timeline-item-delete-btn',
-				attr: { type: 'button', 'aria-label': t('common.delete'), draggable: 'false' }
+			const morePendingBtn = actions.createEl('button', {
+				type: 'button',
+				cls: 'clickable-icon wn-timeline-item-more-btn',
+				attr: {
+					'aria-label': t('timeline.event-actions'),
+					draggable: 'false'
+				}
 			});
-			setIcon(deletePendingBtn, 'trash');
-			deletePendingBtn.addEventListener('dragstart', (e) => {
+			setTooltip(morePendingBtn, t('timeline.event-actions'));
+			setIcon(morePendingBtn, 'more-horizontal');
+			morePendingBtn.addEventListener('dragstart', (e) => {
 				e.preventDefault();
 				e.stopPropagation();
 			});
-			deletePendingBtn.onclick = (e: MouseEvent) => {
+			morePendingBtn.addEventListener('keydown', (e: KeyboardEvent) => {
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.stopPropagation();
+				}
+			});
+			morePendingBtn.onclick = (e: MouseEvent) => {
 				e.stopPropagation();
-				new ConfirmDeleteEventModal(app, t('modal.confirm-delete-event'), () => {
-					void (async () => {
-						if (!timelineManager.deletePendingEvent) return;
-						if (pendingInlineSaves.size > 0) {
-							const inlineSaveOk = await awaitPendingInlineSaves();
-							if (!inlineSaveOk) return;
-						}
-						onSaveStateChange(true);
-						try {
-							await timelineManager.deletePendingEvent(
-								pendingEvent.id,
-								bookFolder,
-								deepClonePendingEvent(pendingEvent)
-							);
-						} catch (err) {
-							Logger.error('[TimelineBoard] deletePendingEvent 失败:', err);
-						} finally {
-							onSaveStateChange(false);
-							reloadBoard();
-						}
-					})();
-				}).open();
+				const menu = buildPendingActionsMenu();
+				const rect = morePendingBtn.getBoundingClientRect();
+				menu.showAtPosition({ x: rect.left, y: rect.bottom }, morePendingBtn.ownerDocument);
 			};
+
+			card.addEventListener('contextmenu', (e: MouseEvent) => {
+				if (pendingDescEl.hasClass('is-editing')) return;
+				e.preventDefault();
+				e.stopPropagation();
+				const menu = buildPendingActionsMenu();
+				menu.showAtMouseEvent(e);
+			});
 		}
 	}
 

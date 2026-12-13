@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	TIMELINE_LORE_THEME_COLORS,
 	TIMELINE_TYPE_THEME_COLORS,
+	getTimelineEvolutionColor,
 	getTimelineLoreColor,
 	getTimelineLoreThemeColors,
 	getTimelineTypeColor,
@@ -84,6 +85,9 @@ describe('timelineColors relative oklch compatibility', () => {
 		}
 		expect(new Set(typeColors.slice(1)).size).toBe(typeColors.length - 1);
 		expect(getTimelineLoreColor('主角A')).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+		expect(getTimelineEvolutionColor('state')).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+		expect(getTimelineEvolutionColor('relation')).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+		expect(getTimelineEvolutionColor('state')).not.toBe(getTimelineEvolutionColor('relation'));
 
 		// Switching theme accent color invalidates the cache and recalculates palette
 		const beforeSecond = typeColors[1];
@@ -109,5 +113,7 @@ describe('timelineColors relative oklch compatibility', () => {
 		expect(loreColors[0]).toBe('var(--color-blue)');
 		expect(typeColors.every(c => !c.includes('oklch('))).toBe(true);
 		expect(loreColors.every(c => !c.includes('oklch('))).toBe(true);
+		expect(getTimelineEvolutionColor('state')).toBe('var(--color-green)');
+		expect(getTimelineEvolutionColor('relation')).toBe('var(--color-purple)');
 	});
 });
