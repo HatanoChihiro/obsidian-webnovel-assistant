@@ -739,9 +739,9 @@ describe('QuickMergeSelectors', () => {
 			const portaled = dom.body.children.find(el => el.hasClass('wn-searchable-select-dropdown'));
 			expect(portaled).toBeDefined();
 			expect(portaled!.hasClass('is-portal')).toBe(true);
+			expect(portaled!.hasClass('is-dropup')).toBe(false);
 			expect(portaled!.hidden).toBe(false);
-			expect(portaled!.style.top).toBe('214px');
-			expect(portaled!.style.bottom).toBe('auto');
+			expect(portaled!.style['--wn-select-top']).toBe('214px');
 			expect((select.rootEl as unknown as { hasClass: (c: string) => boolean }).hasClass('is-dropup')).toBe(false);
 
 			// Simulating mobile keyboard inset pushing bottom space below threshold flips to dropup
@@ -749,13 +749,14 @@ describe('QuickMergeSelectors', () => {
 			(dom.body.style as unknown as { getPropertyValue: (name: string) => string }).getPropertyValue =
 				(name: string) => dom.body.style[name] ?? '';
 			win.dispatchEvent('resize');
-			expect(portaled!.style.top).toBe('auto');
-			expect(portaled!.style.bottom).toBe('590px');
+			expect(portaled!.hasClass('is-dropup')).toBe(true);
+			expect(portaled!.style['--wn-select-bottom']).toBe('590px');
 			expect((select.rootEl as unknown as { hasClass: (c: string) => boolean }).hasClass('is-dropup')).toBe(true);
 
 			// Closing via closeAll restores dropdown back into rootEl and unregisters listeners
 			SearchableSelect.closeAll();
 			expect(portaled!.hasClass('is-portal')).toBe(false);
+			expect(portaled!.hasClass('is-dropup')).toBe(false);
 			expect(portaled!.hidden).toBe(true);
 			expect(dom.body.children.some(el => el.hasClass('wn-searchable-select-dropdown'))).toBe(false);
 			expect((select.rootEl as unknown as { children: unknown[] }).children).toContain(portaled);

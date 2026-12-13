@@ -378,14 +378,19 @@ export class SearchableSelect {
 			Math.min(rect.left, win.innerWidth - width - viewportPadding)
 		);
 
-		this.dropdownEl.setCssProps({
-			left: `${Math.round(left)}px`,
-			'min-width': `${Math.round(width)}px`,
-			'max-width': `${Math.round(maxWidth)}px`,
-			'max-height': `${Math.round(availableHeight)}px`,
-			top: openBelow ? `${Math.round(rect.bottom + gap)}px` : 'auto',
-			bottom: openBelow ? 'auto' : `${Math.round(win.innerHeight - rect.top + gap)}px`
-		});
+		const props: Record<string, string> = {
+			'--wn-select-left': `${Math.round(left)}px`,
+			'--wn-select-min-width': `${Math.round(width)}px`,
+			'--wn-select-max-width': `${Math.round(maxWidth)}px`,
+			'--wn-select-max-height': `${Math.round(availableHeight)}px`
+		};
+		if (openBelow) {
+			props['--wn-select-top'] = `${Math.round(rect.bottom + gap)}px`;
+		} else {
+			props['--wn-select-bottom'] = `${Math.round(win.innerHeight - rect.top + gap)}px`;
+		}
+		this.dropdownEl.setCssProps(props);
+		setClassState(this.dropdownEl, 'is-dropup', !openBelow);
 		setClassState(this.rootEl, 'is-dropup', !openBelow);
 	}
 
@@ -489,14 +494,7 @@ export class SearchableSelect {
 		if (!this.isPortaled) return;
 		this.isPortaled = false;
 		this.dropdownEl.removeClass('is-portal');
-		this.dropdownEl.setCssProps({
-			left: '',
-			top: '',
-			bottom: '',
-			'min-width': '',
-			'max-width': '',
-			'max-height': ''
-		});
+		this.dropdownEl.removeClass('is-dropup');
 		if (this.rootEl.isConnected !== false) {
 			this.rootEl.appendChild(this.dropdownEl);
 		} else {

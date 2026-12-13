@@ -767,7 +767,7 @@ export class FloatingStickyNote extends Component {
 	}
 
 	updateVisuals() {
-		this.containerEl.setCssProps({ top: this.state.top, left: this.state.left, width: this.state.width, height: this.state.height, resize: this.state.isPinned ? 'none' : 'both' });
+		this.containerEl.setCssProps({ top: this.state.top, left: this.state.left, width: this.state.width, height: this.state.height });
 
 		const bgWithAlpha = hexToRgba(this.state.color, this.plugin.settings.noteOpacity);
 		const configuredFontSize = this.plugin.settings.immersive.immersiveNoteFontSize;

@@ -3,6 +3,12 @@
 .wn-multiselect-popover {
 	position: fixed;
 	z-index: calc(var(--layer-menu, 65) + 5);
+	left: var(--wn-popover-left, 0);
+	top: var(--wn-popover-top, 0);
+	bottom: auto;
+	min-width: var(--wn-popover-min-width, 168px);
+	max-width: var(--wn-popover-max-width, 280px);
+	max-height: var(--wn-popover-max-height, 280px);
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
@@ -12,6 +18,11 @@
 	box-shadow: var(--shadow-s);
 	font-family: var(--font-interface);
 	box-sizing: border-box;
+}
+
+.wn-multiselect-popover.is-dropup {
+	top: auto;
+	bottom: var(--wn-popover-bottom, 0);
 }
 
 .wn-multiselect-popover-search-wrap {

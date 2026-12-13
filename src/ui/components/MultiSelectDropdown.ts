@@ -166,14 +166,19 @@ export function positionAnchoredPopover(anchorEl: HTMLElement, popoverEl: HTMLEl
 	const openBelow = spaceBelow >= 160 || spaceBelow >= spaceAbove;
 	const availableHeight = Math.max(120, Math.min(280, openBelow ? spaceBelow : spaceAbove));
 
-	popoverEl.setCssProps({
-		left: `${Math.round(left)}px`,
-		'min-width': `${Math.round(width)}px`,
-		'max-width': `${Math.round(maxWidth)}px`,
-		'max-height': `${Math.round(availableHeight)}px`,
-		top: openBelow ? `${Math.round(rect.bottom + gap)}px` : 'auto',
-		bottom: openBelow ? 'auto' : `${Math.round(win.innerHeight - rect.top + gap)}px`
-	});
+	const props: Record<string, string> = {
+		'--wn-popover-left': `${Math.round(left)}px`,
+		'--wn-popover-min-width': `${Math.round(width)}px`,
+		'--wn-popover-max-width': `${Math.round(maxWidth)}px`,
+		'--wn-popover-max-height': `${Math.round(availableHeight)}px`
+	};
+	if (openBelow) {
+		props['--wn-popover-top'] = `${Math.round(rect.bottom + gap)}px`;
+	} else {
+		props['--wn-popover-bottom'] = `${Math.round(win.innerHeight - rect.top + gap)}px`;
+	}
+	popoverEl.toggleClass('is-dropup', !openBelow);
+	popoverEl.setCssProps(props);
 }
 
 function normalizeOptions(options: readonly (string | MultiSelectDropdownOption)[]): MultiSelectDropdownOption[] {

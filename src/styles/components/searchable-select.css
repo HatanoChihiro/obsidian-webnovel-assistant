@@ -132,7 +132,17 @@ body.is-phone .setting-item-control > .wn-searchable-select {
 .wn-searchable-select-dropdown.is-portal {
 	position: fixed;
 	z-index: calc(var(--layer-menu, 65) + 5);
-	min-width: 0;
+	left: var(--wn-select-left, 0);
+	top: var(--wn-select-top, 0);
+	bottom: auto;
+	min-width: var(--wn-select-min-width, 160px);
+	max-width: var(--wn-select-max-width, 380px);
+	max-height: var(--wn-select-max-height, 240px);
+}
+
+.wn-searchable-select-dropdown.is-portal.is-dropup {
+	top: auto;
+	bottom: var(--wn-select-bottom, 0);
 }
 
 .wn-searchable-select.is-dropup .wn-searchable-select-dropdown {

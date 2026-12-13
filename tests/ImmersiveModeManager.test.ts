@@ -1742,7 +1742,7 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
         const mockChild0 = {
             containerEl: {
                 style: { width: '300px', height: '300px', flex: '0 0 auto' },
-                setCssProps: vi.fn((props: Record<string, string>) => {
+                setCssStyles: vi.fn((props: Record<string, string>) => {
                     Object.assign(mockChild0.containerEl.style, props);
                 })
             },
@@ -1752,7 +1752,7 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
         const mockChild1 = {
             containerEl: {
                 style: { width: '700px', height: '700px', flex: '0 0 auto' },
-                setCssProps: vi.fn((props: Record<string, string>) => {
+                setCssStyles: vi.fn((props: Record<string, string>) => {
                     Object.assign(mockChild1.containerEl.style, props);
                 })
             },
@@ -1775,11 +1775,11 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
 
         await manager['applySplitSizes']([{ split: mockSplit, sizes: [30, 70] }]);
 
-        // 1. 验证调用 Obsidian 的 unsetElSize 与 setCssProps 清理临时尺寸
+        // 1. 验证调用 Obsidian 的 unsetElSize 与 setCssStyles 清理临时尺寸
         expect(mockSplit.unsetElSize).toHaveBeenCalledWith(mockChild0.containerEl);
         expect(mockSplit.unsetElSize).toHaveBeenCalledWith(mockChild1.containerEl);
-        expect(mockChild0.containerEl.setCssProps).toHaveBeenCalledWith({ width: '', height: '', flex: '' });
-        expect(mockChild1.containerEl.setCssProps).toHaveBeenCalledWith({ width: '', height: '', flex: '' });
+        expect(mockChild0.containerEl.setCssStyles).toHaveBeenCalledWith({ width: '', height: '', flex: '' });
+        expect(mockChild1.containerEl.setCssStyles).toHaveBeenCalledWith({ width: '', height: '', flex: '' });
 
         // 2. 验证清除元素上的固定像素与 flex
         expect(mockChild0.containerEl.style.width).toBe('');
@@ -1801,7 +1801,7 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
         const mockChild0 = {
             containerEl: {
                 style: { width: '', height: '', flex: '' },
-                setCssProps: vi.fn((props: Record<string, string>) => {
+                setCssStyles: vi.fn((props: Record<string, string>) => {
                     Object.assign(mockChild0.containerEl.style, props);
                 })
             },
@@ -1811,7 +1811,7 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
         const mockChild1 = {
             containerEl: {
                 style: { width: '', height: '', flex: '' },
-                setCssProps: vi.fn((props: Record<string, string>) => {
+                setCssStyles: vi.fn((props: Record<string, string>) => {
                     Object.assign(mockChild1.containerEl.style, props);
                 })
             },

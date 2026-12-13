@@ -1906,8 +1906,8 @@ export class ImmersiveModeManager {
 					if (typeof split.unsetElSize === 'function') {
 						split.unsetElSize(childEl);
 					}
-					if (typeof childEl.setCssProps === 'function') {
-						childEl.setCssProps({ width: '', height: '', flex: '' });
+					if (typeof childEl.setCssStyles === 'function') {
+						childEl.setCssStyles({ width: '', height: '', flex: '' });
 					}
 				}
 

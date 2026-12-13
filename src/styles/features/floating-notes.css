@@ -29,6 +29,11 @@ body .wn-my-floating-sticky-note {
 	overflow: hidden;
 	transition: background-color 0.2s ease, box-shadow 0.3s ease;
 	background-color: var(--note-bg-color-alpha, transparent);
+	resize: both;
+}
+
+body .wn-my-floating-sticky-note.is-pinned {
+	resize: none;
 }
 
 body .wn-my-floating-sticky-note:hover {

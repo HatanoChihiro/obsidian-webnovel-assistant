@@ -45,6 +45,37 @@ function getElementAccessStringKey(elemAccess: ElementAccessExpression): string 
 	return null;
 }
 
+function hasStaticStyleLiteral(node: Node): boolean {
+	if (Node.isParenthesizedExpression(node)) {
+		return hasStaticStyleLiteral(node.getExpression());
+	}
+	if (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node)) {
+		return true;
+	}
+	if (Node.isConditionalExpression(node)) {
+		return hasStaticStyleLiteral(node.getWhenTrue()) || hasStaticStyleLiteral(node.getWhenFalse());
+	}
+	return false;
+}
+
+function getObjectPropertyKeyName(prop: Node): string | null {
+	if (!Node.isPropertyAssignment(prop)) return null;
+	const nameNode = prop.getNameNode();
+	if (Node.isIdentifier(nameNode)) {
+		return nameNode.getText();
+	}
+	if (Node.isStringLiteral(nameNode) || Node.isNoSubstitutionTemplateLiteral(nameNode)) {
+		return nameNode.getLiteralValue();
+	}
+	if (Node.isComputedPropertyName(nameNode)) {
+		const inner = nameNode.getExpression();
+		if (Node.isStringLiteral(inner) || Node.isNoSubstitutionTemplateLiteral(inner)) {
+			return inner.getLiteralValue();
+		}
+	}
+	return null;
+}
+
 function isApprovedStickyNoteExecCommand(filePath: string, node: Node): boolean {
 	if (path.resolve(filePath) !== path.resolve(__dirname, '../src/ui/components/StickyNoteParagraphEditor.ts')) return false;
 	const enclosingFn = node.getFirstAncestorByKind(SyntaxKind.FunctionDeclaration);
@@ -146,6 +177,26 @@ project.getSourceFiles().forEach(sourceFile => {
 					if (binaryExpr.getOperatorToken().getKind() === SyntaxKind.EqualsToken) {
 						console.error(`❌ [Error] Direct style assignment found (use setCssStyles instead) in ${filePath}:${propAccess.getStartLineNumber()}`);
 						hasErrors = true;
+					}
+				}
+			}
+		}
+
+		// 2b. Check for static non-custom properties in setCssProps({...})
+		// Official Obsidian review flags static literals (e.g. 'auto', '') in conditional branches or clearing calls.
+		if (propAccess.getName() === 'setCssProps') {
+			const callExpr = propAccess.getParent();
+			if (callExpr && Node.isCallExpression(callExpr) && callExpr.getExpression() === propAccess) {
+				const firstArg = callExpr.getArguments()[0];
+				if (firstArg && Node.isObjectLiteralExpression(firstArg)) {
+					for (const prop of firstArg.getProperties()) {
+						const keyName = getObjectPropertyKeyName(prop);
+						if (!keyName || keyName.startsWith('--') || !Node.isPropertyAssignment(prop)) continue;
+						const init = prop.getInitializer();
+						if (init && hasStaticStyleLiteral(init)) {
+							console.error(`❌ [Error] Static non-custom CSS property '${keyName}' in setCssProps(...) in ${filePath}:${prop.getStartLineNumber()}. Use CSS classes or '--*' custom properties instead.`);
+							hasErrors = true;
+						}
 					}
 				}
 			}

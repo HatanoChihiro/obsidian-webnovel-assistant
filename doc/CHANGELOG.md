@@ -1,3 +1,15 @@
+## 🛠 v4.3.1
+
+### Bug 修复
+
+- 修复 Obsidian 社区插件市场静态样式审查报错，将悬浮下拉面板与便签的静态样式切换迁移为 CSS 类与自定义属性实现。
+
+### English Changelog
+
+#### Bug Fixes
+
+- Fixed Obsidian Community Plugin Review static-style errors by moving static style toggles for floating dropdowns, searchable selects, and floating sticky notes to CSS classes and custom properties.
+
 ## 🚀 v4.3.0
 
 ### 新增功能
