@@ -45,9 +45,12 @@
 	gap: 12px;
 	padding: 10px 14px;
 	border-radius: 6px;
-	background: var(--background-secondary);
-	border: 1px solid var(--background-modifier-border);
-	transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+	background: var(--wn-glass-card-bg);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+	border: none;
+	box-shadow: var(--wn-glass-card-shadow);
+	transition: background-color 0.15s ease, box-shadow 0.15s ease;
 	box-sizing: border-box;
 }
 
@@ -57,7 +60,7 @@
 
 .wn-writing-journey-item.wn-clickable:hover {
 	background: var(--background-modifier-hover);
-	border-color: var(--interactive-accent);
+	box-shadow: var(--wn-glass-card-shadow-hover);
 }
 
 .wn-writing-journey-item.is-deleted {

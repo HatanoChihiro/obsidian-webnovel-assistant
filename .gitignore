@@ -16,6 +16,7 @@ yarn-error.log*
 coverage/
 .nyc_output/
 .cache/
+.eslintcache
 dist/
 
 # 本机环境与凭据
@@ -63,3 +64,4 @@ desktop.ini
 CODE_*.md
 release_note.md
 AGENTS.md
+.agents/

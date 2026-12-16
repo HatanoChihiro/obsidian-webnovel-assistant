@@ -2822,4 +2822,210 @@ describe('TypewriterExtension - Focus Loss & Offscreen Coordinate Guards', () =>
 			expect(env.mockWindow.listeners.get('blur') ?? []).toHaveLength(0);
 		});
 	});
+
+	describe('File Switch Title Stability', () => {
+		it('releases stale frozenScrollTop and suppresses unfocused re-freeze on file-open', () => {
+			const workspaceListeners = new Map<string, Array<(arg: unknown) => void>>();
+			const mockLeafContainer = {
+				classList: {
+					contains: vi.fn((cls: string) => cls === 'mod-active')
+				},
+				contains: vi.fn(() => false)
+			};
+			const mockApp = {
+				workspace: {
+					on: vi.fn((event: string, handler: (arg: unknown) => void) => {
+						const list = workspaceListeners.get(event) ?? [];
+						list.push(handler);
+						workspaceListeners.set(event, list);
+						return { event, handler };
+					}),
+					offref: vi.fn((ref: { event: string; handler: (arg: unknown) => void }) => {
+						const list = workspaceListeners.get(ref.event) ?? [];
+						const idx = list.indexOf(ref.handler);
+						if (idx !== -1) list.splice(idx, 1);
+					}),
+					getMostRecentLeaf: vi.fn(() => ({ containerEl: mockLeafContainer }))
+				}
+			};
+			env.mockPlugin.app = mockApp as unknown as typeof env.mockPlugin.app;
+
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(100, true, null, null, true);
+			(view.dom as unknown as { closest: (sel: string) => unknown }).closest = vi.fn((sel: string) =>
+				sel === '.workspace-leaf' ? mockLeafContainer : null
+			);
+
+			const pluginInstance = (extension as unknown as { create: (v: EditorView) => { update: (u: ViewUpdate) => void; destroy: () => void } }).create(view);
+
+			// Old file scrolled down, then user clicks sidebar file explorer -> focusout freezes old scrollTop
+			env.mockScroller.scrollTop = 600;
+			(view as unknown as { hasFocus: boolean }).hasFocus = false;
+			mockLeafContainer.classList.contains.mockReturnValue(false);
+			env.mockScroller.dispatchEvent('focusout', { relatedTarget: null });
+
+			// Switching file fires file-open before editor regains focus
+			const fileOpenHandlers = workspaceListeners.get('file-open') ?? [];
+			expect(fileOpenHandlers.length).toBeGreaterThan(0);
+			for (const handler of fileOpenHandlers) {
+				handler({ path: 'Chapter 2.md' });
+			}
+
+			// New file resets scrollTop to 0 and dispatches unfocused doc update + scroll
+			env.mockScroller.scrollTop = 0;
+			env.mockScroller.dispatchEvent('scroll');
+			pluginInstance.update({ view, state: view.state, docChanged: true, selectionSet: false } as unknown as ViewUpdate);
+			env.mockWindow.flushRaf();
+			expect(env.mockScroller.scrollTop).toBe(0);
+
+			// Further scroll while still loading new file (e.g. restoring target scroll position) must not be yanked back to 0
+			env.mockScroller.scrollTop = 120;
+			env.mockScroller.dispatchEvent('scroll');
+			pluginInstance.update({ view, state: view.state, docChanged: false, selectionSet: false, geometryChanged: true } as unknown as ViewUpdate);
+			env.mockWindow.flushRaf();
+			expect(env.mockScroller.scrollTop).toBe(120);
+
+			// Once user focuses the new file, normal focus-loss viewport freeze works again
+			(view as unknown as { hasFocus: boolean }).hasFocus = true;
+			mockLeafContainer.classList.contains.mockReturnValue(true);
+			env.mockScroller.dispatchEvent('focusin', { target: view.contentDOM });
+			env.mockScroller.scrollTop = 320;
+			(view as unknown as { hasFocus: boolean }).hasFocus = false;
+			mockLeafContainer.classList.contains.mockReturnValue(false);
+			env.mockScroller.dispatchEvent('focusout', { relatedTarget: null });
+			env.mockScroller.scrollTop = 50;
+			env.mockScroller.dispatchEvent('scroll');
+			expect(env.mockScroller.scrollTop).toBe(320);
+
+			pluginInstance.destroy();
+			expect(mockApp.workspace.offref).toHaveBeenCalledTimes(2);
+		});
+
+		it('falls back to ancestor leaf height on first sync when scroller clientHeight is temporarily zero', () => {
+			env.mockScroller.clientHeight = 0;
+			(env.mockScroller as unknown as { closest?: (sel: string) => unknown }).closest = vi.fn((sel: string) => {
+				if (sel === '.view-content') return { clientHeight: 800 };
+				return null;
+			});
+
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(100, true, null, null, true);
+			const pluginInstance = (extension as unknown as { create: (v: EditorView) => { update: (u: ViewUpdate) => void; destroy: () => void } }).create(view);
+
+			expect(view.dom.style.getPropertyValue('--wn-typewriter-padding-top')).toBe('400px');
+			expect(env.mockSizer.style.paddingTop).toBe('400px');
+
+			pluginInstance.destroy();
+		});
+
+		it('measures exact first-line offset from scroller top so opening line starts at user target with zero scrollTop jump', () => {
+			env.mockPlugin.settings.immersive.typewriterCenterOffset = 0; // 800 * 0.5 = 400px
+			const scrollerTop = 40;
+			const scrollerPaddingTop = 32;
+			const headerHeight = 84;
+			const firstLineExtraTop = 24;
+
+			env.mockScroller.getBoundingClientRect = () => ({
+				top: scrollerTop,
+				bottom: scrollerTop + 800,
+				left: 0,
+				right: 800,
+				width: 800,
+				height: 800
+			});
+			(env.mockSizer as unknown as { getBoundingClientRect: () => { top: number; height: number } }).getBoundingClientRect = () => ({
+				top: scrollerTop - env.mockScroller.scrollTop + scrollerPaddingTop,
+				height: 900
+			});
+
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(0, true, null, null, true);
+
+			const mockFirstLine = {
+				getBoundingClientRect: () => {
+					const currentPaddingTop = Number.parseFloat(env.mockSizer.style.paddingTop || '0') || 0;
+					return {
+						top: scrollerTop - env.mockScroller.scrollTop + scrollerPaddingTop + currentPaddingTop + headerHeight,
+						height: 52
+					};
+				}
+			};
+			(view.contentDOM as unknown as {
+				getBoundingClientRect: () => { top: number; height: number };
+				querySelector?: (sel: string) => unknown;
+			}).getBoundingClientRect = () => {
+				const currentPaddingTop = Number.parseFloat(env.mockSizer.style.paddingTop || '0') || 0;
+				return {
+					top: scrollerTop - env.mockScroller.scrollTop + scrollerPaddingTop + currentPaddingTop + headerHeight,
+					height: 500
+				};
+			};
+			(view.contentDOM as unknown as { querySelector?: (sel: string) => unknown }).querySelector = (sel: string) =>
+				sel === '.cm-line' ? mockFirstLine : null;
+			(env.mockWindow as unknown as { getComputedStyle?: (el: unknown) => { paddingTop: string } }).getComputedStyle = vi.fn((el: unknown) => {
+				if (el === env.mockSizer) return { paddingTop: env.mockSizer.style.paddingTop || '0px' };
+				if (el === mockFirstLine) return { paddingTop: `${firstLineExtraTop}px` };
+				return { paddingTop: '0px' };
+			});
+
+			const pluginInstance = (extension as unknown as { create: (v: EditorView) => { update: (u: ViewUpdate) => void; destroy: () => void } }).create(view);
+
+			// targetCenterPx (400) - (scrollerPaddingTop 32 + headerHeight 84 + firstLineExtraTop 24) = 260px
+			expect(view.dom.style.getPropertyValue('--wn-typewriter-padding-top')).toBe('260px');
+			expect(env.mockSizer.style.paddingTop).toBe('260px');
+			// bottomPadding remains viewportHeight - targetCenterPx = 400px
+			expect(view.dom.style.getPropertyValue('--wn-typewriter-padding-bottom')).toBe('400px');
+			expect(env.mockSizer.style.paddingBottom).toBe('400px');
+
+			// Idempotent across subsequent geometry updates and scrolling
+			env.mockScroller.scrollTop = 360;
+			pluginInstance.update({ view, state: view.state, docChanged: false, selectionSet: false, geometryChanged: true } as unknown as ViewUpdate);
+			expect(view.dom.style.getPropertyValue('--wn-typewriter-padding-top')).toBe('260px');
+			expect(env.mockSizer.style.paddingTop).toBe('260px');
+
+			// Negative offset (-30% => target 160px) clamps topPadding at 0 when total offset exceeds target
+			env.mockPlugin.settings.immersive.typewriterCenterOffset = -30;
+			mockFirstLine.getBoundingClientRect = () => {
+				const currentPaddingTop = Number.parseFloat(env.mockSizer.style.paddingTop || '0') || 0;
+				return {
+					top: scrollerTop - env.mockScroller.scrollTop + scrollerPaddingTop + currentPaddingTop + 220,
+					height: 28
+				};
+			};
+			pluginInstance.update({ view, state: view.state, docChanged: false, selectionSet: false } as unknown as ViewUpdate);
+			expect(view.dom.style.getPropertyValue('--wn-typewriter-padding-top')).toBe('0px');
+			expect(env.mockSizer.style.paddingTop).toBe('0px');
+			expect(env.mockSizer.style.paddingBottom).toBe('640px');
+
+			pluginInstance.destroy();
+		});
+
+		it('synchronously adjusts scroller.scrollTop in rAF during single-editor newline centering to prevent 1-frame jump', () => {
+			env.mockPlugin.settings.immersive.typewriterCenterOffset = 0; // 800 * 0.5 = 400px
+			env.mockScroller.scrollTop = 100;
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(
+				100,
+				true,
+				() => ({ top: 455, bottom: 483, left: 0, right: 0 })
+			);
+			// Simulate real CodeMirror async dispatch (scrollIntoView effect waits for next measure frame)
+			(view as unknown as { dispatch: ReturnType<typeof vi.fn> }).dispatch = vi.fn();
+			const pluginInstance = (extension as unknown as { create: (v: EditorView) => { update: (u: ViewUpdate) => void; destroy: () => void } }).create(view);
+
+			pluginInstance.update({
+				view,
+				state: view.state,
+				docChanged: true,
+				selectionSet: true,
+				transactions: [{ annotation: () => 'input.type' }]
+			} as unknown as ViewUpdate);
+			env.mockWindow.flushRaf();
+
+			// delta = (455 - 0) - 400 = +55 => scrollTop synchronously becomes 155 before paint
+			expect(env.mockScroller.scrollTop).toBe(155);
+
+			pluginInstance.destroy();
+		});
+	});
 });

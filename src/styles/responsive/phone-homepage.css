@@ -201,6 +201,15 @@ body.is-phone .wn-homepage-grid-cell .wn-stats-heatmap-grid {
 	scrollbar-width: none;
 }
 
+body.is-phone .wn-homepage-heatmap-card .wn-stats-heatmap-months {
+	height: 1.1em;
+	margin-bottom: 2px;
+}
+
+body.is-phone .wn-homepage-heatmap-card .wn-stats-heatmap-month-label {
+	font-size: var(--wn-phone-font-caption);
+}
+
 body.is-phone .wn-history-stats-modal .wn-stats-heatmap-grid {
 	gap: 1px;
 	overflow-x: visible;

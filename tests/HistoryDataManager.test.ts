@@ -253,4 +253,20 @@ describe('HistoryDataManager persistence', () => {
 			expect(manager.getWordRevision()).toBe(6);
 		});
 	});
+
+	it('reloads canonical history from settings without marking dirty or writing to disk', async () => {
+		plugin.settings.historyData = { '2026-08-12': stat(100) };
+		const manager = new HistoryDataManager(plugin as never);
+		await manager.loadHistory();
+		const revBefore = manager.getWordRevision();
+
+		plugin.settings.historyData = { '2026-08-12': stat(450), '2026-08-13': stat(200) };
+		const reloaded = manager.reloadFromSettings();
+
+		expect(reloaded).toEqual({ '2026-08-12': stat(450), '2026-08-13': stat(200) });
+		expect(manager.getHistory()).toEqual(reloaded);
+		expect(manager.getWordRevision()).toBe(revBefore + 1);
+		expect(manager.isDirty()).toBe(false);
+		expect(plugin.settingsManager.saveSettings).not.toHaveBeenCalled();
+	});
 });

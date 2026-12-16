@@ -321,54 +321,62 @@ class MockElement {
 	}
 }
 
-let lastOpenedModal: { contentEl: MockElement; open: () => void; close: () => void } | null = null;
-const menuInstances: Array<{
-	items: Array<{
-		title: string;
-		icon: string | null;
-		warning: boolean;
-		callback?: (evt?: unknown) => void;
-	}>;
+interface MockMenuItemRecord {
+	title: string;
+	icon: string | null;
+	warning: boolean;
+	checked: boolean;
+	disabled: boolean;
+	callback?: (evt?: unknown) => void;
+	submenu?: MockMenuInstance;
+}
+
+interface MockMenuInstance {
+	items: MockMenuItemRecord[];
 	showAtMouseEvent: ReturnType<typeof vi.fn>;
 	showAtPosition: ReturnType<typeof vi.fn>;
-}> = [];
+}
 
-vi.mock('obsidian', () => ({
-	setIcon: vi.fn((el: unknown, iconId: string) => {
-		(el as MockElement)?.setAttr?.('data-icon', iconId);
-	}),
-	requireApiVersion: vi.fn(() => false),
-	setTooltip: vi.fn(),
-	Platform: { isMobile: false },
-	Notice: vi.fn(),
-	Menu: class {
-		items: Array<{
-			title: string;
-			icon: string | null;
-			warning: boolean;
-			callback?: (evt?: unknown) => void;
-		}> = [];
+let lastOpenedModal: { contentEl: MockElement; open: () => void; close: () => void } | null = null;
+const menuInstances: MockMenuInstance[] = [];
+
+vi.mock('obsidian', () => {
+	class MockMenu implements MockMenuInstance {
+		items: MockMenuItemRecord[] = [];
 		showAtMouseEvent = vi.fn().mockReturnThis();
 		showAtPosition = vi.fn().mockReturnThis();
-		constructor() {
-			menuInstances.push(this);
+		constructor(register = true) {
+			if (register) {
+				menuInstances.push(this);
+			}
 		}
 		addItem(cb: (item: {
 			setTitle: (title: string) => unknown;
 			setIcon: (icon: string | null) => unknown;
 			setWarning: (isWarning: boolean) => unknown;
+			setChecked: (checked: boolean | null) => unknown;
+			setDisabled: (disabled: boolean) => unknown;
+			setSubmenu: () => MockMenu;
 			onClick: (callback: (evt?: unknown) => void) => unknown;
 		}) => void) {
-			const record: {
-				title: string;
-				icon: string | null;
-				warning: boolean;
-				callback?: (evt?: unknown) => void;
-			} = { title: '', icon: null, warning: false };
+			const record: MockMenuItemRecord = {
+				title: '',
+				icon: null,
+				warning: false,
+				checked: false,
+				disabled: false
+			};
 			const item = {
 				setTitle: (title: string) => { record.title = title; return item; },
 				setIcon: (icon: string | null) => { record.icon = icon; return item; },
 				setWarning: (isWarning: boolean) => { record.warning = isWarning; return item; },
+				setChecked: (checked: boolean | null) => { record.checked = Boolean(checked); return item; },
+				setDisabled: (disabled: boolean) => { record.disabled = disabled; return item; },
+				setSubmenu: () => {
+					const sub = new MockMenu(false);
+					record.submenu = sub;
+					return sub;
+				},
 				onClick: (callback: (evt?: unknown) => void) => { record.callback = callback; return item; }
 			};
 			cb(item);
@@ -378,7 +386,16 @@ vi.mock('obsidian', () => ({
 		addSeparator() {
 			return this;
 		}
-	},
+	}
+	return {
+		setIcon: vi.fn((el: unknown, iconId: string) => {
+			(el as MockElement)?.setAttr?.('data-icon', iconId);
+		}),
+		requireApiVersion: vi.fn(() => false),
+		setTooltip: vi.fn(),
+		Platform: { isMobile: false },
+		Notice: vi.fn(),
+		Menu: MockMenu,
 	Setting: class {
 		settingEl: MockElement | null = null;
 		constructor(containerEl?: unknown) {
@@ -441,7 +458,8 @@ vi.mock('obsidian', () => ({
 	TFile: MockFile,
 	TFolder: class {},
 	normalizePath: (path: string) => path ? path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '') : ''
-}));
+	};
+});
 
 vi.mock('../src/i18n', () => ({
 	t: (key: string, params?: Record<string, string | number>) =>
@@ -3992,6 +4010,180 @@ describe('TimelineBoardRenderer', () => {
 			);
 			expect(row.hasClass('drag-over-chapter-append')).toBe(false);
 			expect(row.getAttribute('data-append-hint')).toBeNull();
+		});
+
+		it('adds "Move to" submenu on scheduled event card menu to migrate event to another node or pending', async () => {
+			const moveEventItemSpy = vi.fn().mockResolvedValue('updated');
+			const moveEventToPendingSpy = vi.fn().mockResolvedValue('updated');
+			const reloadBoardSpy = vi.fn();
+
+			const entries: TimelineEntry[] = [
+				{
+					time: '第1天',
+					description: '事件甲',
+					chapter: '[[第1章]]',
+					rawBlock: '',
+					items: [{ description: '事件甲', chapter: '[[第1章]]' }]
+				},
+				{
+					time: '第2天',
+					description: '事件乙',
+					chapter: '[[第2章]]',
+					rawBlock: '',
+					items: [{ description: '事件乙', chapter: '[[第2章]]' }]
+				},
+				{
+					time: '',
+					timePending: true,
+					description: '事件丙',
+					chapter: '',
+					rawBlock: '',
+					items: [{ description: '事件丙', chapter: '' }]
+				}
+			];
+
+			await TimelineBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: {
+					...mockPlugin,
+					timelineManager: {
+						...mockPlugin.timelineManager,
+						moveEventItem: moveEventItemSpy,
+						moveEventToPending: moveEventToPendingSpy
+					}
+				},
+				container: container as unknown as HTMLElement,
+				files: [],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: entries,
+				loadedPendingEvents: [],
+				isDescending: true,
+				onSaveStateChange: vi.fn(),
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			} as TimelineBoardOptions);
+
+			// First visible node under isDescending=true is index 2 (timePending), last is index 0 (第1天)
+			const itemRows = container.querySelectorAll('.wn-timeline-item-row');
+			expect(itemRows).toHaveLength(3);
+			const targetMoreBtn = itemRows[2].querySelector('.wn-timeline-item-more-btn') as unknown as MockElement;
+			targetMoreBtn.onclick?.({ stopPropagation: vi.fn() });
+
+			const menu = menuInstances[menuInstances.length - 1];
+			const moveItem = menu.items.find(i => i.title === 'timeline.move-to');
+			expect(moveItem).toBeDefined();
+			expect(moveItem?.submenu).toBeDefined();
+
+			const subItems = moveItem!.submenu!.items;
+			// Descending order: #3 (timePending), 第2天, 第1天, plus pending-events
+			expect(subItems.map(i => i.title)).toEqual([
+				'timeline.time-pending (#3)',
+				'第2天',
+				'第1天',
+				'timeline.pending-events'
+			]);
+
+			// Current node (index 0: 第1天) is checked & disabled
+			expect(subItems[2].checked).toBe(true);
+			expect(subItems[2].disabled).toBe(true);
+			expect(subItems[1].checked).toBe(false);
+			expect(subItems[1].disabled).toBe(false);
+
+			// Click 第2天 (index 1)
+			subItems[1].callback?.();
+			await vi.waitFor(() => expect(reloadBoardSpy).toHaveBeenCalledTimes(1));
+			expect(moveEventItemSpy).toHaveBeenCalledTimes(1);
+			expect(moveEventItemSpy).toHaveBeenCalledWith(
+				0,
+				0,
+				1,
+				undefined,
+				'FictionalBook',
+				expect.objectContaining({ description: '事件甲', chapter: '[[第1章]]' }),
+				expect.objectContaining({ time: '第1天' }),
+				expect.objectContaining({ time: '第2天' })
+			);
+
+			// Click "待排事件"
+			subItems[3].callback?.();
+			await vi.waitFor(() => expect(reloadBoardSpy).toHaveBeenCalledTimes(2));
+			expect(moveEventToPendingSpy).toHaveBeenCalledTimes(1);
+			expect(moveEventToPendingSpy).toHaveBeenCalledWith(
+				0,
+				0,
+				'FictionalBook',
+				expect.objectContaining({ description: '事件甲', chapter: '[[第1章]]' }),
+				expect.objectContaining({ time: '第1天' })
+			);
+		});
+
+		it('adds "Move to" submenu on pending event card menu to schedule into a target node', async () => {
+			const placePendingSpy = vi.fn().mockResolvedValue('updated');
+			const reloadBoardSpy = vi.fn();
+
+			const entries: TimelineEntry[] = [
+				{
+					time: '第1天',
+					description: '事件甲',
+					chapter: '',
+					rawBlock: '',
+					items: [{ description: '事件甲', chapter: '' }]
+				},
+				{
+					time: '第2天',
+					description: '事件乙',
+					chapter: '',
+					rawBlock: '',
+					items: [{ description: '事件乙', chapter: '' }]
+				}
+			];
+
+			await TimelineBoardRenderer.render({
+				ownerComponent,
+				app: mockApp,
+				plugin: {
+					...mockPlugin,
+					timelineManager: {
+						...mockPlugin.timelineManager,
+						placePendingEventIntoNode: placePendingSpy
+					}
+				},
+				container: container as unknown as HTMLElement,
+				files: [],
+				foreshadowingMap: new Map(),
+				currentBookPath: 'FictionalBook',
+				loadedEntries: entries,
+				loadedPendingEvents: [{ id: 'pe_move', description: '待排迁移事件', chapter: '[[第3章]]' }],
+				onSaveStateChange: vi.fn(),
+				reloadBoard: reloadBoardSpy,
+				getChapterEvents: vi.fn().mockReturnValue([])
+			} as TimelineBoardOptions);
+
+			const pendingMoreBtn = container.querySelector('.wn-timeline-pending-card')?.querySelector('.wn-timeline-item-more-btn') as unknown as MockElement;
+			pendingMoreBtn.onclick?.({ stopPropagation: vi.fn() });
+
+			const menu = menuInstances[menuInstances.length - 1];
+			const moveItem = menu.items.find(i => i.title === 'timeline.move-to');
+			expect(moveItem).toBeDefined();
+			expect(moveItem?.submenu).toBeDefined();
+
+			const subItems = moveItem!.submenu!.items;
+			expect(subItems.map(i => i.title)).toEqual(['第1天', '第2天']);
+			expect(subItems.every(i => !i.checked && !i.disabled)).toBe(true);
+
+			subItems[1].callback?.();
+			await vi.waitFor(() => expect(reloadBoardSpy).toHaveBeenCalledTimes(1));
+			expect(placePendingSpy).toHaveBeenCalledTimes(1);
+			expect(placePendingSpy).toHaveBeenCalledWith(
+				'pe_move',
+				1,
+				undefined,
+				'FictionalBook',
+				expect.objectContaining({ id: 'pe_move', chapter: '[[第3章]]' }),
+				expect.objectContaining({ time: '第2天' })
+			);
 		});
 	});
 });

@@ -178,4 +178,21 @@ describe('StickyNoteDataManager persistence', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('reloads canonical notes from settings without marking dirty or writing to disk', async () => {
+		plugin.settings.notesData = [note];
+		const manager = new StickyNoteDataManager(plugin as never);
+		await manager.loadNotes();
+		plugin.app.workspace.trigger.mockClear();
+
+		const remoteNote = { ...note, id: 'note-2', title: 'Remote' };
+		plugin.settings.notesData = [remoteNote];
+		const reloaded = manager.reloadFromSettings();
+
+		expect(reloaded).toEqual([remoteNote]);
+		expect(manager.getNotes()).toEqual([remoteNote]);
+		expect(manager.isDirty()).toBe(false);
+		expect(plugin.settingsManager.saveSettings).not.toHaveBeenCalled();
+		expect(plugin.app.workspace.trigger).toHaveBeenCalledWith('webnovel:notes-changed');
+	});
 });

@@ -7,7 +7,8 @@
 
 /* Unified Modal Main Title Size */
 .wn-history-stats-modal .setting-item-heading:first-child .setting-item-name {
-	font-size: 1.15em;
+	font-size: var(--wn-font-page-title);
 	font-weight: 700;
+	line-height: 1.3;
 	color: var(--text-normal);
 }

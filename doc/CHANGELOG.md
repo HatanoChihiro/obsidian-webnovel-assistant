@@ -1,3 +1,37 @@
+## 🛠 v4.3.2
+
+### 功能优化
+
+- **界面视觉与排版统一**：优化各视图的卡片风格与标题字号层级，状态标识更醒目，整体界面更轻盈统一。
+- **创作主页交互优化**：点击作品卡片任意区域即可直接打开工作台，横向作品列表支持鼠标滚轮与触控滑动浏览；写作热力图新增自适应月份标签并优化图例对齐。
+- **时间轴事件卡片快捷迁移**：已排事件与待排事件卡片的操作菜单新增「移动到」子菜单，可直接展开节点列表（已排事件亦支持移回待排），将事件连同关联章节一并迁移至目标节点；移出节点内最后一条事件时（含拖拽与菜单迁移）保留空源节点，不再自动删除。
+- **日语界面术语优化**：调整设定生效范围与分卷相关的日语表述，使单文件与子文件夹分组的含义在日语环境下更清晰自然。
+
+### Bug 修复
+
+- 修复新增自定义时间线事件类型后，类型选择面板与看板事件卡片的徽章颜色不一致的问题。
+- 修复时间线状态演变与关系演变卡片配色与事件类型卡片撞色的问题，调整演变卡片色相以增强区分度。
+- 修复多端同步更新插件设置或写作数据后，未及时热重载导致旧状态反向覆盖最新数据的问题，并在配置读取异常时禁止写回默认空配置。
+- 修复工作台全章节卡片拖拽排序偶发不生效、卡顿及异常中断导致临时文件残留的问题，并补齐重命名冲突确认弹窗的多语言提示。
+- 修复开启打字机滚动后，切换文件时文档标题出现位置跳动或明暗闪动，以及在单章编辑中下方有正文时换行偶发跳屏的问题。
+
+### English Changelog
+
+#### Improvements
+
+- **Unified Visual Style & Typography**: Refined card appearance and heading hierarchy across views for clearer status distinction and a cleaner, more consistent interface.
+- **Creative Homepage Interactions**: Click anywhere on a novel card to open the Workbench, browse horizontal novel lists smoothly with mouse wheel or touch scrolling, and view adaptive month labels with aligned legend on the writing heatmap.
+- **Quick Event Migration on Timeline Board**: Added a "Move to" submenu to both scheduled and pending event card action menus so events and their linked chapters can be moved directly to any node (or back to Pending); moving the last event out of a node via menu or drag-and-drop now preserves the empty source node.
+- **Japanese UI Terminology**: Refined Japanese wording for lore effective scopes and volume folders so single-file and subfolder grouping semantics are clearer and more natural.
+
+#### Bug Fixes
+
+- Fixed inconsistent event type badge colors between the type picker modal and timeline board cards after adding custom event types.
+- Fixed color collisions between timeline state/relation evolution cards and event type cards by offsetting evolution card hues for clearer distinction.
+- Fixed an issue during multi-device sync where newly synced plugin settings and writing history could be overwritten by stale in-memory state instead of hot-reloading, and prevented default settings from overwriting persisted data after a read failure.
+- Fixed chapter card drag-and-drop reordering in the Workbench occasionally failing, stuttering, or leaving temporary files on interruption, and added missing translations for the rename conflict confirmation dialog.
+- Fixed an issue where enabling typewriter scrolling could cause the inline file title to jump vertically or flash in opacity when switching files, or cause a brief screen jump when inserting a newline above existing text in single-editor mode.
+
 ## 🛠 v4.3.1
 
 ### Bug 修复

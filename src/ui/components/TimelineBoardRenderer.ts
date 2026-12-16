@@ -57,10 +57,12 @@ import {
 	type TimelineInsertAnchorProvider
 } from './timeline/TimelineBoardTypes';
 import {
+	addTimelineMoveToSubmenu,
 	bindTimelineInlineDescriptionEditor,
 	openTimelineChapterPickerModal,
 	openTimelineLorePickerModal,
-	openTimelineTypePickerModal
+	openTimelineTypePickerModal,
+	runTimelineCardAsyncAction
 } from './timeline/TimelineEventCardActions';
 import { createTimelineBoardDragController } from './timeline/TimelineBoardDragController';
 import { eventRefKey as eventKey, groupTimelineChapters } from './timeline/TimelineBoardGrouping';
@@ -400,6 +402,7 @@ export class TimelineBoardRenderer {
 				container,
 				displayEntries,
 				allTypes: allTypeOptions,
+				configuredTypes,
 				allLores: allLoreOptions,
 				resolveLinkToFile,
 				allEntries,
@@ -753,6 +756,7 @@ export class TimelineBoardRenderer {
 							new TimelineEventMetaModal(app, {
 								title: t('timeline.add-event-card'),
 								typeOptions: allTypeOptions,
+								configuredTypes,
 								loreOptions: allLoreOptions,
 								endNodeOptions: nodeRefOptions,
 								showDescriptionInput: true,
@@ -1067,6 +1071,7 @@ export class TimelineBoardRenderer {
 						openTimelineTypePickerModal({
 							app,
 							typeOptions: allTypeOptions,
+							configuredTypes,
 							currentType: itemType || undefined,
 							pendingInlineSaves,
 							awaitPendingInlineSaves,
@@ -1278,6 +1283,63 @@ export class TimelineBoardRenderer {
 								.onClick(() => {
 									openEditItemEndNodeModal(entry, entryIndex, itemIdx, flushInlineSavesIfNeeded);
 								});
+						});
+						addTimelineMoveToSubmenu(menu, {
+							allEntries,
+							isDescending: Boolean(isDescending),
+							currentEntryIndex: entryIndex,
+							onSelectNode: (targetEntryIndex) => runTimelineCardAsyncAction(
+								{
+									pendingInlineSaves,
+									awaitPendingInlineSaves,
+									onSaveStateChange,
+									reloadBoard,
+									errorMessage: '[TimelineBoard] moveEventItem 失败:'
+								},
+								() => {
+									const sourceEntry = allEntries[entryIndex];
+									const targetEntry = allEntries[targetEntryIndex];
+									if (!sourceEntry || !targetEntry) return null;
+									const expectedItem = sourceEntry.items?.[itemIdx]
+										? { ...sourceEntry.items[itemIdx] }
+										: (items[itemIdx] ? { ...items[itemIdx] } : undefined);
+									return timelineManager.moveEventItem(
+										entryIndex,
+										itemIdx,
+										targetEntryIndex,
+										undefined,
+										bookFolder,
+										expectedItem,
+										deepCloneEntry(sourceEntry),
+										deepCloneEntry(targetEntry)
+									).then(() => undefined);
+								}
+							),
+							onMoveToPending: timelineManager.moveEventToPending
+								? () => runTimelineCardAsyncAction(
+									{
+										pendingInlineSaves,
+										awaitPendingInlineSaves,
+										onSaveStateChange,
+										reloadBoard,
+										errorMessage: '[TimelineBoard] moveEventToPending 失败:'
+									},
+									() => {
+										const sourceEntry = allEntries[entryIndex];
+										if (!sourceEntry) return null;
+										const expectedItem = sourceEntry.items?.[itemIdx]
+											? { ...sourceEntry.items[itemIdx] }
+											: (items[itemIdx] ? { ...items[itemIdx] } : undefined);
+										return timelineManager.moveEventToPending!(
+											entryIndex,
+											itemIdx,
+											bookFolder,
+											expectedItem,
+											deepCloneEntry(sourceEntry)
+										).then(() => undefined);
+									}
+								)
+								: undefined
 						});
 						menu.addSeparator();
 						menu.addItem((item) => {
@@ -1803,6 +1865,8 @@ export class TimelineBoardRenderer {
 			configuredTypes,
 			allTypeOptions,
 			allLoreOptions,
+			allEntries,
+			isDescending: Boolean(isDescending),
 			endNodeOptions: nodeRefOptions,
 			hasActiveTypeFilter,
 			hasActiveLoreFilter,

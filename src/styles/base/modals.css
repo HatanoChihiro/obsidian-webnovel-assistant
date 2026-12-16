@@ -27,7 +27,7 @@ body .modal.wn-plugin-modal .setting-item.setting-item-heading:first-of-type .se
 body .modal.wn-plugin-modal .modal-title,
 .wn-history-stats-modal .setting-item-heading:first-child .setting-item-name {
 	font-family: var(--font-interface);
-	font-size: 1.15em;
+	font-size: var(--wn-font-page-title);
 	font-weight: 700;
 	color: var(--text-normal);
 	line-height: 1.3;
@@ -40,9 +40,10 @@ body .modal.wn-plugin-modal .setting-item.setting-item-heading:not(:first-of-typ
 
 body .modal.wn-plugin-modal .setting-item.setting-item-heading:not(:first-of-type) .setting-item-name {
 	font-family: var(--font-interface);
-	font-size: 0.95em;
+	font-size: var(--wn-font-heading);
 	font-weight: 600;
 	color: var(--text-normal);
+	line-height: 1.3;
 	margin-top: 0;
 }
 /* ========== Shared modal and base control styles (extracted from common.css) ========== */

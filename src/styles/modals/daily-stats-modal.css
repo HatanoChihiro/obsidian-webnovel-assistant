@@ -72,13 +72,21 @@ body.is-tablet .wn-daily-stats-date-button {
 }
 
 .wn-daily-stats-card {
-	background: color-mix(in srgb, var(--interactive-accent) 6%, var(--background-secondary));
+	background: var(--wn-glass-card-bg);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+	border: none;
 	border-radius: 8px;
 	padding: 12px 10px;
 	text-align: center;
-	border-top: 3px solid var(--interactive-accent);
+	box-shadow: var(--wn-glass-card-shadow);
 	box-sizing: border-box;
 	min-width: 0;
+}
+
+body.is-phone .wn-daily-stats-card {
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
 }
 
 .wn-daily-stats-label {

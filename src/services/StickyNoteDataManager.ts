@@ -104,6 +104,23 @@ export class StickyNoteDataManager {
 	}
 
 	/**
+	 * 从已热重载的 canonical plugin.settings 同步便签数据到内存并刷新视图，不触发写盘或旧文件迁移
+	 */
+	reloadFromSettings(): StickyNoteState[] {
+		const canonical = this.plugin.settings?.notesData;
+		this.notesData = canonical !== undefined ? this.validateNotes(canonical) : [];
+		if (this.plugin.settings) {
+			this.plugin.settings.notesData = this.notesData;
+		}
+		this.store.markClean(this.notesData);
+		if (this.plugin.isLayoutReady) {
+			this.syncFloatingNotes();
+		}
+		this.plugin.app.workspace.trigger('webnovel:notes-changed');
+		return this.notesData;
+	}
+
+	/**
 	 * 保存便签数据
 	 */
 	async saveNotes(notes: StickyNoteState[]): Promise<void> {

@@ -67,6 +67,7 @@ import type { LoreSyncService } from './src/services/LoreSyncService';
 import { ServiceRegistry } from './src/core/ServiceRegistry';
 import { PluginBootstrapper } from './src/core/PluginBootstrapper';
 import { observeModalState } from './src/utils/modalObserver';
+import { ChapterSorter } from './src/services/ChapterSorter';
 
 export default class AccurateChineseCountPlugin extends Plugin implements WebNovelAssistantPlugin {
 	public wordCountExtensionHolder: Extension[] = [];
@@ -618,6 +619,23 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 	async saveSettings() {
 		this.services.getOptional('ChapterReferenceService')?.refreshSettings();
 		await this.settingsManager.saveSettings();
+	}
+
+	async onExternalSettingsChange(): Promise<void> {
+		if (this.isUnloading || !this.settingsManager) return;
+		const changed = await this.settingsManager.reloadExternalSettings();
+		if (!changed || this.isUnloading) return;
+
+		ChapterSorter.setCustomRules(this.settings.chapterNamingRules || []);
+		this.historyManager?.reloadFromSettings();
+		this.stickyNoteManager?.reloadFromSettings();
+		this.services.getOptional('ChapterReferenceService')?.refreshSettings();
+		this.refreshStatusViews();
+		this.mobileFloatingStats?.update();
+		this.fileExplorerPatcher?.refreshFolderCounts();
+		if (this.settings.enableHomepage) {
+			void this.homepageManager?.refreshHomepageViews();
+		}
 	}
 
 	/**

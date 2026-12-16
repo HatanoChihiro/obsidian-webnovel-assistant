@@ -47,6 +47,7 @@ export class SettingsManager {
 	private defaultSettings: AccurateCountSettings;
 
 	private store: JsonSnapshotStore<Record<string, unknown>>;
+	private loadFailed = false;
 
 	private validationRules: ValidationRule[] = [
 		{
@@ -193,16 +194,25 @@ export class SettingsManager {
 		return adjusted;
 	}
 
+	private buildNormalizedSettings(data: unknown): AccurateCountSettings {
+		let normalized = this.mergeSettings((data || {}) as Record<string, unknown>);
+		normalized = this.migrateSettings(normalized, data);
+		// 从内存对象中剥离扁平键（deepMerge 会把旧数据的扁平键合并为顶层属性）
+		this.stripStaleKeys(normalized as unknown as Record<string, unknown>);
+		return normalized;
+	}
+
+	public hasLoadFailed(): boolean {
+		return this.loadFailed;
+	}
+
 	async loadSettings(): Promise<AccurateCountSettings> {
 		try {
 			const data: unknown = await this.plugin.loadData();
 
-			this.settings = this.mergeSettings((data || {}) as Record<string, unknown>);
-			this.settings = this.migrateSettings(this.settings, data);
-
-			// 从内存对象中剥离扁平键（deepMerge 会把旧数据的扁平键合并为顶层属性）
-			this.stripStaleKeys(this.settings as unknown as Record<string, unknown>);
+			this.settings = this.buildNormalizedSettings(data);
 			this.store.markClean(this.settings as unknown as Record<string, unknown>);
+			this.loadFailed = false;
 
 			const validation = this.validateSettings(this.settings);
 			if (!validation.valid) {
@@ -215,12 +225,52 @@ export class SettingsManager {
 		} catch (error) {
 			Logger.error('[SettingsManager] 加载设置失败:', error);
 			showPluginNotice(t('notice.load-settings-failed'));
+			this.loadFailed = true;
 			this.settings = this.mergeSettings({});
+			this.store.markClean(this.settings as unknown as Record<string, unknown>);
 			return this.settings;
 		}
 	}
 
+	/**
+	 * 从磁盘热重载外部同步工具写入的设置，不触发写回以避免多端同步死循环
+	 */
+	public async reloadExternalSettings(): Promise<boolean> {
+		if (this.store.isWriting) return false;
+
+		let data: unknown;
+		try {
+			data = await this.plugin.loadData();
+		} catch (error) {
+			Logger.warn('[SettingsManager] 外部设置重载失败，保留当前内存状态:', error);
+			return false;
+		}
+
+		let next = this.buildNormalizedSettings(data);
+		const validation = this.validateSettings(next);
+		if (!validation.valid) {
+			Logger.warn('[SettingsManager] 外部设置验证失败，已在内存中修复:', validation.errors);
+			next = this.fixInvalidSettings(next);
+		}
+
+		const current = this.plugin.settings ?? this.settings;
+		this.stripStaleKeys(current as unknown as Record<string, unknown>);
+		if (!this.loadFailed && JSON.stringify(next) === JSON.stringify(current)) {
+			return false;
+		}
+
+		this.loadFailed = false;
+		this.settings = next;
+		this.plugin.settings = next;
+		this.store.markClean(this.settings as unknown as Record<string, unknown>);
+		return true;
+	}
+
 	async saveSettings(): Promise<void> {
+		if (this.loadFailed) {
+			Logger.warn('[SettingsManager] 跳过保存：设置加载曾失败，已启用防覆盖写保护');
+			return;
+		}
 		return this.store.save();
 	}
 
@@ -229,6 +279,10 @@ export class SettingsManager {
 	}
 
 	async flush(): Promise<void> {
+		if (this.loadFailed) {
+			Logger.warn('[SettingsManager] 跳过保存：设置加载曾失败，已启用防覆盖写保护');
+			return;
+		}
 		await this.store.flush();
 	}
 

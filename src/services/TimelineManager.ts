@@ -1112,10 +1112,8 @@ export class TimelineManager {
 
 				const [movedItem] = sourceEntry.items.splice(actualSourceItemIndex, 1);
 
-				// Do not remove sourceEntry when source===target and it temporarily has zero items
-				if (sourceEntry !== targetEntry && sourceEntry.items.length === 0) {
-					latestEntries.splice(latestEntries.indexOf(sourceEntry), 1);
-				} else if (sourceEntry !== targetEntry) {
+				// Preserve sourceEntry even when sourceEntry.items becomes empty (empty structural node).
+				if (sourceEntry !== targetEntry) {
 					this.syncEntryAggregatesFromItems(sourceEntry);
 				}
 

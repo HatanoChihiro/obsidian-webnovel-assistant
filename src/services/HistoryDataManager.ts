@@ -105,6 +105,20 @@ export class HistoryDataManager {
 	}
 
 	/**
+	 * 从已热重载的 canonical plugin.settings 同步历史数据到内存，不触发写盘或旧文件迁移
+	 */
+	reloadFromSettings(): Record<string, DailyStat> {
+		const canonical = this.plugin.settings?.historyData;
+		this.historyData = canonical !== undefined ? this.validateHistory(canonical) : {};
+		if (this.plugin.settings) {
+			this.plugin.settings.historyData = this.historyData;
+		}
+		this.store.markClean(this.historyData);
+		this.bumpWordRevision();
+		return this.historyData;
+	}
+
+	/**
 	 * 保存历史数据
 	 */
 	async saveHistory(forceImmediate = false): Promise<void> {

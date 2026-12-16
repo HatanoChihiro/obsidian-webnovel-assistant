@@ -305,6 +305,105 @@ describe('SettingsManager', () => {
 		expect(saved[1].defaultGoal).toBe(2000);
 	});
 
+	it('blocks writes when loadData fails so default settings never overwrite data.json', async () => {
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const plugin = {
+			loadData: vi.fn().mockRejectedValue(new Error('corrupt json')),
+			saveData
+		} as never;
+		const manager = new SettingsManager(plugin, cloneDefaults());
+
+		const loaded = await manager.loadSettings();
+
+		expect(manager.hasLoadFailed()).toBe(true);
+		loaded.defaultGoal = 9999;
+		await manager.saveSettings();
+		await manager.flush();
+		expect(saveData).not.toHaveBeenCalled();
+	});
+
+	it('suppresses self-write echoes and hot-reloads external changes without writing back', async () => {
+		const initial = cloneDefaults();
+		initial.defaultGoal = 2000;
+		const remote = cloneDefaults();
+		remote.defaultGoal = 4500;
+		remote.obs.obsPort = 99999; // invalid remotely, should be repaired in memory without triggering saveData
+
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const loadData = vi.fn().mockResolvedValue(initial);
+		const plugin: {
+			settings?: typeof initial;
+			loadData: ReturnType<typeof vi.fn>;
+			saveData: ReturnType<typeof vi.fn>;
+		} = {
+			loadData,
+			saveData
+		};
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+
+		// Identical disk snapshot returns false (no-op)
+		expect(await manager.reloadExternalSettings()).toBe(false);
+		expect(saveData).not.toHaveBeenCalled();
+
+		// External update on disk updates in-memory settings and suppresses write-back
+		loadData.mockResolvedValueOnce(remote);
+		expect(await manager.reloadExternalSettings()).toBe(true);
+		expect(plugin.settings?.defaultGoal).toBe(4500);
+		expect(plugin.settings?.obs.obsPort).toBe(DEFAULT_SETTINGS.obs.obsPort);
+		expect(saveData).not.toHaveBeenCalled();
+		expect(manager.hasLoadFailed()).toBe(false);
+	});
+
+	it('preserves existing in-memory settings when reloadExternalSettings fails mid-sync', async () => {
+		const initial = cloneDefaults();
+		initial.defaultGoal = 3200;
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const loadData = vi.fn().mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('partial sync'));
+		const plugin: {
+			settings?: typeof initial;
+			loadData: ReturnType<typeof vi.fn>;
+			saveData: ReturnType<typeof vi.fn>;
+		} = {
+			loadData,
+			saveData
+		};
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+
+		expect(await manager.reloadExternalSettings()).toBe(false);
+		expect(plugin.settings?.defaultGoal).toBe(3200);
+		expect(saveData).not.toHaveBeenCalled();
+	});
+
+	it('clears load-failure write protection when reloadExternalSettings reads valid data', async () => {
+		const recovered = cloneDefaults();
+		recovered.defaultGoal = 5500;
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const loadData = vi.fn().mockRejectedValueOnce(new Error('initial read error')).mockResolvedValueOnce(recovered);
+		const plugin: {
+			settings?: typeof recovered;
+			loadData: ReturnType<typeof vi.fn>;
+			saveData: ReturnType<typeof vi.fn>;
+		} = {
+			loadData,
+			saveData
+		};
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+		expect(manager.hasLoadFailed()).toBe(true);
+
+		expect(await manager.reloadExternalSettings()).toBe(true);
+		expect(manager.hasLoadFailed()).toBe(false);
+		expect(plugin.settings?.defaultGoal).toBe(5500);
+
+		plugin.settings!.defaultGoal = 6000;
+		await manager.saveSettings();
+		await manager.flush();
+		expect(saveData).toHaveBeenCalledTimes(1);
+		expect(saveData).toHaveBeenLastCalledWith(expect.objectContaining({ defaultGoal: 6000 }));
+	});
+
 	it('validates and repairs invalid persisted immersive pomodoro interval settings to default', async () => {
 		const outOfRange = cloneDefaults();
 		outOfRange.immersive.pomodoroInterval = 240;

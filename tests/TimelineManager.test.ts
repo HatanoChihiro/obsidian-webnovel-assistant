@@ -393,8 +393,9 @@ It has multiple lines.
             const callback = mockApp.vault.process.mock.calls[0][1];
             const modifiedContent = callback(fileContent);
             
-            // 2023-01-01 should be gone
-            expect(modifiedContent).not.toContain('## 2023-01-01');
+            // 2023-01-01 should be preserved as an empty node
+            expect(modifiedContent).toContain('## 2023-01-01');
+            expect(modifiedContent).not.toContain('- Event A\n---\n');
             // 2023-01-02 should have both B and A
             expect(modifiedContent).toContain('- Event B\n- Event A');
         });
@@ -560,6 +561,32 @@ It has multiple lines.
 
             await manager.moveEventItem('Node 1', 0, 'Node 2', 1, 'Book 1');
 
+            expect(frontMatterData.get('Book 1/Chapter 2.md')?.timeline).toBe('Node 2');
+        });
+
+        it('5b. moveEventItem preserves empty source node when moving its only event and reconciles chapter frontmatter', async () => {
+            const dummyTlFile = Object.assign(new TFile(), { name: 'Timeline.md', path: 'Book 1/Timeline.md', basename: 'Timeline' });
+            let fileContent = `## Node 1\n- Event A [[Chapter 2]]\n---\n## Node 2\n- Event B\n---\n`;
+            mockApp.vault.getAbstractFileByPath.mockImplementation((p: string) => {
+                if (p === 'Book 1/Timeline.md') return dummyTlFile;
+                if (p === 'Book 1/Chapter 2.md') return chapter2;
+                return null;
+            });
+            mockApp.vault.read.mockImplementation(async () => fileContent);
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (c: string) => string) => {
+                fileContent = cb(fileContent);
+                return fileContent;
+            });
+            frontMatterData.set('Book 1/Chapter 2.md', { timeline: 'Node 1' });
+
+            await manager.moveEventItem(0, 0, 1, undefined, 'Book 1');
+
+            const entries = manager.parseEntries(fileContent, 'Book 1');
+            expect(entries.map(e => e.time)).toEqual(['Node 1', 'Node 2']);
+            expect(entries[0].items ?? []).toHaveLength(0);
+            expect(entries[1].items?.map(i => i.description)).toEqual(['Event B', 'Event A']);
+            expect(entries[1].items?.[1].chapter).toBe('Chapter 2');
+            expect(fileContent).toContain('- Event A [[Chapter 2]]');
             expect(frontMatterData.get('Book 1/Chapter 2.md')?.timeline).toBe('Node 2');
         });
 

@@ -89,11 +89,18 @@ export class HistoryStatsModal extends Modal {
 	metricGroupEl!: HTMLElement;
 	private mobileFilterDropdowns: SingleSelectDropdown[] = [];
 	private trendOverlayRaf: { win: Window; id: number } | null = null;
+	private initialScrollRaf: { win: Window; id: number } | null = null;
 
 	private cancelTrendOverlayRaf(): void {
 		if (!this.trendOverlayRaf) return;
 		this.trendOverlayRaf.win.cancelAnimationFrame?.(this.trendOverlayRaf.id);
 		this.trendOverlayRaf = null;
+	}
+
+	private cancelInitialScrollRaf(): void {
+		if (!this.initialScrollRaf) return;
+		this.initialScrollRaf.win.cancelAnimationFrame?.(this.initialScrollRaf.id);
+		this.initialScrollRaf = null;
 	}
 
 	constructor(app: App, plugin: HistoryStatsModalPlugin) {
@@ -234,7 +241,7 @@ export class HistoryStatsModal extends Modal {
 			onChange: (nextVal) => {
 				this.currentMetric = nextVal as typeof this.currentMetric;
 				syncMetricButtons(nextVal);
-				this.renderData();
+				this.renderData({ preserveScroll: true });
 			}
 		});
 		this.mobileFilterDropdowns.push(timeDropdown, metricDropdown);
@@ -285,12 +292,12 @@ export class HistoryStatsModal extends Modal {
 			btn.onclick = () => {
 				this.currentMetric = tab.id as typeof this.currentMetric;
 				syncMetricButtons(tab.id);
-				this.renderData();
+				this.renderData({ preserveScroll: true });
 			};
 		});
 this.scrollWrapper = body.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' });
 		this.chartContainer = this.scrollWrapper.createDiv({ cls: 'wn-stats-large-chart-container' });
-		this.renderData();
+		this.renderData({ deferScroll: true });
 
 		this.scrollWrapper.addEventListener('wheel', (evt: WheelEvent) => {
 			if (evt.shiftKey) return;
@@ -456,12 +463,12 @@ HEAT_LEVELS.forEach(level => {
 				}
 			}
 		}
-
-		this.renderEfficiency();
 	}
 
-	renderData() {
+	renderData(options?: { preserveScroll?: boolean; deferScroll?: boolean }) {
 		this.cancelTrendOverlayRaf();
+		this.cancelInitialScrollRaf();
+		const prevScrollLeft = this.scrollWrapper.scrollLeft;
 		this.chartContainer.empty();
 		const aggregated = this.aggregateData();
 		const keys = Object.keys(aggregated).sort();
@@ -498,14 +505,25 @@ HEAT_LEVELS.forEach(level => {
 			return 0;
 		};
 
-			this.renderBarChart(displayKeys, aggregated, getValue, currentKey);
-		}
+		this.renderBarChart(
+			displayKeys,
+			aggregated,
+			getValue,
+			currentKey,
+			Boolean(options?.preserveScroll),
+			prevScrollLeft,
+			Boolean(options?.deferScroll)
+		);
+	}
 
 	private renderBarChart(
 		displayKeys: string[],
 		aggregated: Record<string, { words: number, focusMs: number, slackMs: number }>,
 		getValue: (data: { words: number, focusMs: number, slackMs: number }) => number,
-		currentKey: string
+		currentKey: string,
+		preserveScroll: boolean,
+		prevScrollLeft: number,
+		deferScroll: boolean
 	): void {
 		this.chartContainer.addClass('wn-stats-bar-mode');
 		
@@ -565,128 +583,159 @@ ${t('modal.metric-slack-time')}: ${formatDuration(data.slackMs)}`;
 
 		
 		this.renderTrendOverlay(displayKeys, aggregated, getValue);
-		this.scrollToCurrent(displayKeys, currentKey);
+		if (deferScroll) {
+			const win = this.contentEl.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : undefined);
+			if (typeof win?.requestAnimationFrame === 'function') {
+				this.initialScrollRaf = {
+					win,
+					id: win.requestAnimationFrame(() => {
+						this.initialScrollRaf = null;
+						if (!this.chartContainer || this.chartContainer.isConnected === false) return;
+						this.scrollToCurrent(displayKeys, currentKey, preserveScroll, prevScrollLeft);
+					})
+				};
+				return;
+			}
+		}
+		this.scrollToCurrent(displayKeys, currentKey, preserveScroll, prevScrollLeft);
 	}
 
+	private tryRenderTrendOverlay(
+		displayKeys: string[],
+		aggregated: Record<string, { words: number, focusMs: number, slackMs: number }>,
+		getValue: (data: { words: number, focusMs: number, slackMs: number }) => number
+	): boolean {
+		const container = this.chartContainer;
+		if (!container || container.isConnected === false) return false;
+		if (typeof container.getBoundingClientRect !== 'function') return false;
+		const doc = this.contentEl.ownerDocument ?? (typeof activeDocument !== 'undefined' ? activeDocument : undefined);
+		const createElementNS = doc?.['createElementNS'];
+		if (typeof createElementNS !== 'function') return false;
+		const bars = container.querySelectorAll('.wn-stats-large-bar');
+		if (bars.length < 2) return false;
 
-				private renderTrendOverlay(
-			displayKeys: string[],
-			aggregated: Record<string, { words: number, focusMs: number, slackMs: number }>,
-			getValue: (data: { words: number, focusMs: number, slackMs: number }) => number
-		): void {
-			this.cancelTrendOverlayRaf();
-			if (displayKeys.length < 2) return;
+		const containerRect = container.getBoundingClientRect();
+		const containerH = container.offsetHeight;
+		if (containerH <= 0 || containerRect.width <= 0) return false;
 
-			// Use requestAnimationFrame to measure actual bar positions after layout
-			const win = this.contentEl.ownerDocument?.defaultView ?? window;
-			this.trendOverlayRaf = {
-				win,
-				id: win.requestAnimationFrame(() => {
-					this.trendOverlayRaf = null;
-					const container = this.chartContainer;
-					if (!container || container.isConnected === false) return;
-					const bars = container.querySelectorAll(".wn-stats-large-bar");
-					if (bars.length < 2) return;
+		const points: { x: number, y: number, val: number }[] = [];
+		let baseline = 0;
+		bars.forEach((bar, i) => {
+			const barRect = bar.getBoundingClientRect();
+			const x = barRect.left - containerRect.left + barRect.width / 2;
+			const yShift = barRect.top - containerRect.top + 6;
+			baseline = barRect.bottom - containerRect.top;
+			const val = getValue(aggregated[displayKeys[i]]);
+			points.push({ x, y: yShift, val });
+		});
 
-				const containerRect = container.getBoundingClientRect();
-				const containerH = container.offsetHeight;
+		// Clamp: trend line must not go below bar baseline
+		baseline = Math.round(baseline);
+		points.forEach(p => { p.y = Math.min(p.y, baseline); });
+		// If all points clamped to baseline, trend line has no useful shape - skip overlay
+		const allClamped = points.every(p => p.y >= baseline - 2);
+		if (allClamped) return true;
 
-const points: { x: number, y: number, val: number }[] = [];
-let baseline = 0;
-bars.forEach((bar, i) => {
-const barRect = bar.getBoundingClientRect();
-const x = barRect.left - containerRect.left + barRect.width / 2;
-const yShift = barRect.top - containerRect.top + 6;
-baseline = barRect.bottom - containerRect.top;
-const val = getValue(aggregated[displayKeys[i]]);
-points.push({ x, y: yShift, val });
-});
-// Clamp: trend line must not go below bar baseline
-baseline = Math.round(baseline);
-points.forEach(p => { p.y = Math.min(p.y, baseline); });
-			// If all points clamped to baseline, trend line has no useful shape - skip overlay
-	const allClamped = points.every(p => p.y >= baseline - 2);
-	if (allClamped) return;
+		const totalW = container.scrollWidth;
+		const svgW = Math.max(totalW, container.offsetWidth);
 
-				const totalW = container.scrollWidth;
-				const svgW = Math.max(totalW, container.offsetWidth);
+		const svgNS = 'http://www.w3.org/2000/svg';
+		const svgEl = doc['createElementNS'](svgNS, 'svg');
+		svgEl.setAttribute('class', 'wn-stats-trend-overlay');
+		svgEl.setAttribute('viewBox', `0 0 ${svgW} ${containerH}`);
+		svgEl.setAttribute('preserveAspectRatio', 'none');
+		svgEl.setCssStyles({ width: `${svgW}px` });
+		svgEl.setCssStyles({ height: `${containerH}px` });
 
-				const svgNS = 'http://www.w3.org/2000/svg';
-				const svgEl = activeDocument['createElementNS'](svgNS, 'svg');
-				svgEl.setAttribute('class', 'wn-stats-trend-overlay');
-				svgEl.setAttribute('viewBox', `0 0 ${svgW} ${containerH}`);
-				svgEl.setAttribute('preserveAspectRatio', 'none');
-				svgEl.setCssStyles({ width: `${svgW}px` });
-				svgEl.setCssStyles({ height: `${containerH}px` });
+		const defsEl = doc['createElementNS'](svgNS, 'defs');
 
-				const defsEl = activeDocument['createElementNS'](svgNS, 'defs');
-				
-				const linearGradient = activeDocument['createElementNS'](svgNS, 'linearGradient');
-				linearGradient.setAttribute('id', 'trendGrad');
-				linearGradient.setAttribute('x1', '0');
-				linearGradient.setAttribute('y1', '0');
-				linearGradient.setAttribute('x2', '0');
-				linearGradient.setAttribute('y2', '1');
-				
-				const stop1 = activeDocument['createElementNS'](svgNS, 'stop');
-				stop1.setAttribute('offset', '0%');
-				stop1.setAttribute('stop-color', 'var(--interactive-accent)');
-				stop1.setAttribute('stop-opacity', '0.25');
-				linearGradient.appendChild(stop1);
-				
-				const stop2 = activeDocument['createElementNS'](svgNS, 'stop');
-				stop2.setAttribute('offset', '50%');
-				stop2.setAttribute('stop-color', 'var(--interactive-accent)');
-				stop2.setAttribute('stop-opacity', '0.08');
-				linearGradient.appendChild(stop2);
-				
-				const stop3 = activeDocument['createElementNS'](svgNS, 'stop');
-				stop3.setAttribute('offset', '100%');
-				stop3.setAttribute('stop-color', 'var(--interactive-accent)');
-				stop3.setAttribute('stop-opacity', '0');
-				linearGradient.appendChild(stop3);
-				defsEl.appendChild(linearGradient);
-				
-				const clipPath = activeDocument['createElementNS'](svgNS, 'clipPath');
-				clipPath.setAttribute('id', 'trendClip');
-				const rect = activeDocument['createElementNS'](svgNS, 'rect');
-				rect.setAttribute('x', '0');
-				rect.setAttribute('y', '0');
-				rect.setAttribute('width', svgW.toString());
-				rect.setAttribute('height', baseline.toString());
-				clipPath.appendChild(rect);
-				defsEl.appendChild(clipPath);
-				
-				svgEl.appendChild(defsEl);
+		const linearGradient = doc['createElementNS'](svgNS, 'linearGradient');
+		linearGradient.setAttribute('id', 'trendGrad');
+		linearGradient.setAttribute('x1', '0');
+		linearGradient.setAttribute('y1', '0');
+		linearGradient.setAttribute('x2', '0');
+		linearGradient.setAttribute('y2', '1');
 
-				const curvePath = this.buildSmoothCurvePath(points);
-				const bottomY = baseline;
-				const fillClose = ` L${points[points.length - 1].x.toFixed(1)},${bottomY} L${points[0].x.toFixed(1)},${bottomY} Z`;
-				
-				const path1 = activeDocument['createElementNS'](svgNS, 'path');
-				path1.setAttribute('d', curvePath + fillClose);
-				path1.setAttribute('fill', 'url(#trendGrad)');
-				path1.setAttribute('clip-path', 'url(#trendClip)');
-				svgEl.appendChild(path1);
-				
-				const path2 = activeDocument['createElementNS'](svgNS, 'path');
-				path2.setAttribute('d', curvePath);
-				path2.setAttribute('fill', 'none');
-				path2.setAttribute('stroke', 'var(--interactive-accent)');
-				path2.setAttribute('stroke-width', '1.2');
-				path2.setAttribute('stroke-dasharray', '6,4');
-				path2.setAttribute('opacity', '0.35');
-				path2.setAttribute('clip-path', 'url(#trendClip)');
-				svgEl.appendChild(path2);
+		const stop1 = doc['createElementNS'](svgNS, 'stop');
+		stop1.setAttribute('offset', '0%');
+		stop1.setAttribute('stop-color', 'var(--interactive-accent)');
+		stop1.setAttribute('stop-opacity', '0.25');
+		linearGradient.appendChild(stop1);
 
-				const existing = container.querySelector(".wn-stats-trend-overlay-wrapper");
-				if (existing) existing.remove();
+		const stop2 = doc['createElementNS'](svgNS, 'stop');
+		stop2.setAttribute('offset', '50%');
+		stop2.setAttribute('stop-color', 'var(--interactive-accent)');
+		stop2.setAttribute('stop-opacity', '0.08');
+		linearGradient.appendChild(stop2);
 
-				const wrapper = container.createDiv({ cls: "wn-stats-trend-overlay-wrapper" });
-				wrapper.appendChild(svgEl);
-				})
-			};
+		const stop3 = doc['createElementNS'](svgNS, 'stop');
+		stop3.setAttribute('offset', '100%');
+		stop3.setAttribute('stop-color', 'var(--interactive-accent)');
+		stop3.setAttribute('stop-opacity', '0');
+		linearGradient.appendChild(stop3);
+		defsEl.appendChild(linearGradient);
+
+		const clipPath = doc['createElementNS'](svgNS, 'clipPath');
+		clipPath.setAttribute('id', 'trendClip');
+		const rect = doc['createElementNS'](svgNS, 'rect');
+		rect.setAttribute('x', '0');
+		rect.setAttribute('y', '0');
+		rect.setAttribute('width', svgW.toString());
+		rect.setAttribute('height', baseline.toString());
+		clipPath.appendChild(rect);
+		defsEl.appendChild(clipPath);
+
+		svgEl.appendChild(defsEl);
+
+		const curvePath = this.buildSmoothCurvePath(points);
+		const bottomY = baseline;
+		const fillClose = ` L${points[points.length - 1].x.toFixed(1)},${bottomY} L${points[0].x.toFixed(1)},${bottomY} Z`;
+
+		const path1 = doc['createElementNS'](svgNS, 'path');
+		path1.setAttribute('d', curvePath + fillClose);
+		path1.setAttribute('fill', 'url(#trendGrad)');
+		path1.setAttribute('clip-path', 'url(#trendClip)');
+		svgEl.appendChild(path1);
+
+		const path2 = doc['createElementNS'](svgNS, 'path');
+		path2.setAttribute('d', curvePath);
+		path2.setAttribute('fill', 'none');
+		path2.setAttribute('stroke', 'var(--interactive-accent)');
+		path2.setAttribute('stroke-width', '1.2');
+		path2.setAttribute('stroke-dasharray', '6,4');
+		path2.setAttribute('opacity', '0.35');
+		path2.setAttribute('clip-path', 'url(#trendClip)');
+		svgEl.appendChild(path2);
+
+		const existing = container.querySelector('.wn-stats-trend-overlay-wrapper');
+		if (existing) existing.remove();
+
+		const wrapper = container.createDiv({ cls: 'wn-stats-trend-overlay-wrapper' });
+		wrapper.appendChild(svgEl);
+		return true;
+	}
+
+	private renderTrendOverlay(
+		displayKeys: string[],
+		aggregated: Record<string, { words: number, focusMs: number, slackMs: number }>,
+		getValue: (data: { words: number, focusMs: number, slackMs: number }) => number
+	): void {
+		this.cancelTrendOverlayRaf();
+		if (displayKeys.length < 2) return;
+
+		if (this.tryRenderTrendOverlay(displayKeys, aggregated, getValue)) {
+			return;
 		}
+
+		const win = this.contentEl.ownerDocument?.defaultView ?? window;
+		this.trendOverlayRaf = {
+			win,
+			id: win.requestAnimationFrame(() => {
+				this.trendOverlayRaf = null;
+				this.tryRenderTrendOverlay(displayKeys, aggregated, getValue);
+			})
+		};
+	}
 
 		private buildSmoothCurvePath(points: { x: number, y: number }[]): string {
 		if (points.length < 2) return '';
@@ -716,20 +765,32 @@ const vTension = 0.2;
 
 		return path;
 	}
-		private scrollToCurrent(displayKeys: string[], currentKey: string): void {
-			const idx = displayKeys.indexOf(currentKey);
-			if (idx < 0) return;
-			if (idx === 0) return;
-
-			const wrapper = this.scrollWrapper;
-			const container = this.chartContainer;
-			const cols = container.querySelectorAll(".wn-stats-large-col");
-			if (cols[idx]) {
-				const colEl = cols[idx] as HTMLElement;
-				const scrollTarget = colEl.offsetLeft - wrapper.offsetWidth / 2 + colEl.offsetWidth / 2;
-				wrapper.scrollTo({ left: Math.max(0, scrollTarget), behavior: "smooth" });
-			}
+	private scrollToCurrent(
+		displayKeys: string[],
+		currentKey: string,
+		preserveScroll: boolean,
+		prevScrollLeft: number
+	): void {
+		const wrapper = this.scrollWrapper;
+		if (preserveScroll) {
+			wrapper.scrollLeft = prevScrollLeft;
+			return;
 		}
+
+		const idx = displayKeys.indexOf(currentKey);
+		if (idx <= 0) {
+			wrapper.scrollLeft = 0;
+			return;
+		}
+
+		const container = this.chartContainer;
+		const cols = container.querySelectorAll('.wn-stats-large-col');
+		if (cols[idx]) {
+			const colEl = cols[idx] as HTMLElement;
+			const scrollTarget = colEl.offsetLeft - wrapper.offsetWidth / 2 + colEl.offsetWidth / 2;
+			wrapper.scrollLeft = Math.max(0, scrollTarget);
+		}
+	}
 
 	aggregateData() {
 		return this.plugin.statisticsManager.aggregateHistoryData(this.history, this.currentTab);
@@ -753,6 +814,7 @@ const vTension = 0.2;
 
 	onClose() {
 		this.cancelTrendOverlayRaf();
+		this.cancelInitialScrollRaf();
 		this.mobileFilterDropdowns.forEach(d => d.close());
 		this.mobileFilterDropdowns = [];
 		this.contentEl.empty();

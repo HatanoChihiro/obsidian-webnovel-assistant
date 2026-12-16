@@ -9,16 +9,31 @@
 .wn-stats-subheading {
 	display: flex;
 	align-items: center;
-	font-size: var(--wn-font-body);
-	margin-top: 12px;
-	margin-bottom: 8px;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 20px;
+	margin-bottom: 10px;
+}
+
+
+.wn-stats-subheading .setting-item-info {
+	margin: 0;
+	padding: 0;
+	flex: 0 1 auto;
+}
+
+
+.wn-stats-subheading .setting-item-control {
+	display: none;
 }
 
 
 .wn-stats-subheading .wn-stats-heatmap-legend-inline {
 	margin-left: auto;
 	display: flex;
+	align-items: center;
 	gap: 3px;
+	flex-shrink: 0;
 }
 
 

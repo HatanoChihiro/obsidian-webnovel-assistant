@@ -3,10 +3,12 @@ import { Menu, setIcon, setTooltip } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../../../types/foreshadowing';
 import { showPluginNotice } from '../../../services/PluginNoticeService';
 import {
+	deepCloneEntry,
 	deepClonePendingEvent,
 	parseTimelineChapterList,
 	serializeTimelineChapterList,
 	type PendingTimelineEvent,
+	type TimelineEntry,
 	type TimelineItem
 } from '../../../services/TimelineManager';
 import { ChapterSorter } from '../../../services/ChapterSorter';
@@ -31,10 +33,12 @@ import {
 	type TimelineBoardTimelineManager
 } from './TimelineBoardTypes';
 import {
+	addTimelineMoveToSubmenu,
 	bindTimelineInlineDescriptionEditor,
 	openTimelineChapterPickerModal,
 	openTimelineLorePickerModal,
-	openTimelineTypePickerModal
+	openTimelineTypePickerModal,
+	runTimelineCardAsyncAction
 } from './TimelineEventCardActions';
 
 export interface TimelineBoardSidebarParams {
@@ -54,6 +58,8 @@ export interface TimelineBoardSidebarParams {
 	configuredTypes: string[];
 	allTypeOptions: string[];
 	allLoreOptions: string[];
+	allEntries?: readonly TimelineEntry[];
+	isDescending?: boolean;
 	endNodeOptions?: readonly TimelineEndNodeOption[];
 	hasActiveTypeFilter: boolean;
 	hasActiveLoreFilter: boolean;
@@ -88,6 +94,8 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 		configuredTypes,
 		allTypeOptions,
 		allLoreOptions,
+		allEntries = [],
+		isDescending = false,
 		endNodeOptions = [],
 		hasActiveTypeFilter,
 		hasActiveLoreFilter,
@@ -202,6 +210,7 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 		new TimelineEventMetaModal(app, {
 			title: t('timeline.select-pending-type'),
 			typeOptions: allTypeOptions,
+			configuredTypes,
 			loreOptions: allLoreOptions,
 			endNodeOptions,
 			onCancel: () => {
@@ -279,6 +288,7 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 				openTimelineTypePickerModal({
 					app,
 					typeOptions: allTypeOptions,
+					configuredTypes,
 					currentType: pendingType || undefined,
 					pendingInlineSaves,
 					awaitPendingInlineSaves,
@@ -530,6 +540,38 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 							openPendingEndNodePicker();
 						});
 				});
+				if (timelineManager.placePendingEventIntoNode && allEntries.length > 0) {
+					addTimelineMoveToSubmenu(menu, {
+						allEntries,
+						isDescending: Boolean(isDescending),
+						onSelectNode: (targetEntryIndex) => runTimelineCardAsyncAction(
+							{
+								pendingInlineSaves,
+								awaitPendingInlineSaves,
+								onSaveStateChange,
+								reloadBoard,
+								errorMessage: '[TimelineBoard] placePendingEventIntoNode 失败:'
+							},
+							() => {
+								const targetEntry = allEntries[targetEntryIndex];
+								if (!targetEntry) return null;
+								return timelineManager.placePendingEventIntoNode!(
+									pendingEvent.id,
+									targetEntryIndex,
+									undefined,
+									bookFolder,
+									deepClonePendingEvent(pendingEvent),
+									deepCloneEntry(targetEntry)
+								).then(() => undefined);
+							},
+							(err) => {
+								if (err instanceof Error && err.message === t('timeline.pending-empty-error')) {
+									showPluginNotice(err.message);
+								}
+							}
+						)
+					});
+				}
 				menu.addSeparator();
 				menu.addItem((item) => {
 					item.setTitle(t('common.delete'))

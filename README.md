@@ -2,7 +2,13 @@
 
 <div align="center">
 
-# ✍️ WebNovel Assistant
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/webnovel-assistant-logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/webnovel-assistant-logo.svg" />
+  <img width="160" alt="WebNovel Assistant Logo" src="assets/webnovel-assistant-logo.svg" />
+</picture>
+
+# WebNovel Assistant
 
 **[English](#english)** | **中文**
 
@@ -225,7 +231,13 @@
 
 <div align="center">
 
-# ✍️ WebNovel Assistant
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/webnovel-assistant-logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/webnovel-assistant-logo.svg" />
+  <img width="160" alt="WebNovel Assistant Logo" src="assets/webnovel-assistant-logo.svg" />
+</picture>
+
+# WebNovel Assistant
 
 **English** | **[中文](#中文)**
 

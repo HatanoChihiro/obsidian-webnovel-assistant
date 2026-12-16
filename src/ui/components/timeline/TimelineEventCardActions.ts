@@ -1,6 +1,7 @@
-import type { App, TFile } from 'obsidian';
+import type { App, Menu, TFile } from 'obsidian';
 import { t } from '../../../i18n';
 import type { ChapterSorterContext } from '../../../services/ChapterSorter';
+import { getTimelineNodeDisplayTime, type TimelineEntry } from '../../../services/TimelineManager';
 import { Logger } from '../../../utils/Logger';
 import {
 	TimelineChapterPickerModal,
@@ -58,6 +59,7 @@ export function openTimelineTypePickerModal(
 	options: TimelinePickerActionBase & {
 		app: App;
 		typeOptions: string[];
+		configuredTypes?: readonly string[];
 		currentType?: string;
 		onSave: (nextType: string | undefined) => TimelinePickerSaveTask | null;
 	}
@@ -65,6 +67,7 @@ export function openTimelineTypePickerModal(
 	new TimelineTypePickerModal(options.app, {
 		title: t('timeline.change-event-type'),
 		typeOptions: options.typeOptions,
+		configuredTypes: options.configuredTypes,
 		currentType: options.currentType,
 		onSelect: (nextType) => runTimelinePickerAction(options, () => options.onSave(nextType))
 	}).open();
@@ -230,4 +233,104 @@ export function bindTimelineInlineDescriptionEditor(options: {
 
 		descEl.onblur = () => saveDesc();
 	};
+}
+
+export interface TimelineMoveToSubmenuOptions {
+	allEntries: readonly TimelineEntry[];
+	isDescending: boolean;
+	currentEntryIndex?: number;
+	onSelectNode: (targetEntryIndex: number) => void | Promise<void>;
+	onMoveToPending?: () => void | Promise<void>;
+}
+
+/**
+ * 执行带行内保存队列等待与状态同步的异步时间线卡片操作
+ */
+export async function runTimelineCardAsyncAction(
+	base: TimelinePickerActionBase,
+	execute: () => Promise<void> | null,
+	onError?: (err: unknown) => void
+): Promise<void> {
+	if (base.pendingInlineSaves.size > 0 && !(await base.awaitPendingInlineSaves())) {
+		return;
+	}
+	const promise = execute();
+	if (!promise) return;
+	base.onSaveStateChange(true);
+	try {
+		await promise;
+	} catch (err) {
+		onError?.(err);
+		Logger.error(base.errorMessage, err);
+	} finally {
+		base.onSaveStateChange(false);
+		base.reloadBoard();
+	}
+}
+
+/**
+ * 为事件卡片收拢菜单添加「移动到」右侧浮出节点子菜单
+ */
+export function addTimelineMoveToSubmenu(
+	menu: Menu,
+	options: TimelineMoveToSubmenuOptions
+): void {
+	const { allEntries, isDescending, currentEntryIndex, onSelectNode, onMoveToPending } = options;
+	const orderedIndices = allEntries.map((_, idx) => idx);
+	if (isDescending) {
+		orderedIndices.reverse();
+	}
+	if (orderedIndices.length === 0 && !onMoveToPending) {
+		return;
+	}
+
+	const displayTimeCounts = new Map<string, number>();
+	const displayTimes = allEntries.map((entry) => {
+		const display = getTimelineNodeDisplayTime(entry);
+		displayTimeCounts.set(display, (displayTimeCounts.get(display) ?? 0) + 1);
+		return display;
+	});
+
+	menu.addItem((item) => {
+		item.setTitle(t('timeline.move-to'))
+			.setIcon('arrow-right-left');
+		const subMenu = (item as unknown as { setSubmenu?: () => Menu }).setSubmenu?.();
+		if (!subMenu) {
+			item.setDisabled(true);
+			return;
+		}
+
+		for (const targetIdx of orderedIndices) {
+			const entry = allEntries[targetIdx];
+			const display = displayTimes[targetIdx];
+			const isDuplicate = (displayTimeCounts.get(display) ?? 0) > 1;
+			const label = (entry.timePending || isDuplicate)
+				? `${display} (#${targetIdx + 1})`
+				: display;
+
+			subMenu.addItem((subItem) => {
+				subItem.setTitle(label);
+				if (currentEntryIndex === targetIdx) {
+					subItem.setChecked(true).setDisabled(true);
+				} else {
+					subItem.onClick(() => {
+						void onSelectNode(targetIdx);
+					});
+				}
+			});
+		}
+
+		if (onMoveToPending) {
+			if (orderedIndices.length > 0) {
+				subMenu.addSeparator();
+			}
+			subMenu.addItem((subItem) => {
+				subItem.setTitle(t('timeline.pending-events'))
+					.setIcon('inbox')
+					.onClick(() => {
+						void onMoveToPending();
+					});
+			});
+		}
+	});
 }

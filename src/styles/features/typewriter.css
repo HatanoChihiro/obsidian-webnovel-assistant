@@ -26,6 +26,10 @@
 	opacity: 1;
 }
 
+.cm-editor.wn-typewriter-active .inline-title {
+	transition: opacity 0.15s ease;
+}
+
 .cm-editor.wn-typewriter-active.cm-focused .inline-title {
 	opacity: var(--wn-typewriter-opacity, 0.4);
 }

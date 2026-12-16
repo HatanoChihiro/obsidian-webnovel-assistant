@@ -15,12 +15,13 @@
 
 body {
 	--wn-control-focus: var(--text-normal);
-	/* 2. 工作台与侧面板统一单基准字号体系 (Single-Base UI Type Scale — 改 --wn-font-base 全端 5 档同步缩放) */
+	/* 2. 工作台与侧面板统一单基准字号体系 (Single-Base UI Type Scale — 改 --wn-font-base 全端 6 档同步缩放) */
 	--wn-font-base: var(--font-ui-smaller, 12px);
 	--wn-font-badge: calc(var(--wn-font-base) - 1px);
 	--wn-font-body: var(--wn-font-base);
 	--wn-font-title: calc(var(--wn-font-base) + 1px);
-	--wn-font-heading: calc(var(--wn-font-base) + 2px);
+	--wn-font-heading: calc(var(--wn-font-base) + 3px);
+	--wn-font-page-title: calc(var(--wn-font-base) + 6px);
 	--wn-font-hero: calc(var(--wn-font-base) + 6px);
 	/* 3. 语义化色盘演化简写 (Theme Accent Overlay Protocols — resolved on body where themes define tokens) */
 	--wn-accent-light: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
@@ -29,4 +30,8 @@ body {
 	--wn-status-failed: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
 	--wn-status-failed-light: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 15%, transparent);
 	--wn-status-pending-light: color-mix(in srgb, var(--text-muted) 15%, transparent);
+	/* 4. 无状态毛玻璃卡片表面协议 (Stateless Glass Card Surface) */
+	--wn-glass-card-bg: linear-gradient(145deg, color-mix(in srgb, var(--interactive-accent) 7%, color-mix(in srgb, var(--background-secondary) 68%, transparent)), color-mix(in srgb, var(--background-secondary) 52%, transparent));
+	--wn-glass-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+	--wn-glass-card-shadow-hover: 0 8px 20px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }

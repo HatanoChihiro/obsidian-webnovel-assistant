@@ -7,6 +7,14 @@ body.is-tablet .wn-status-card {
 }
 
 
+body.is-phone .wn-time-box,
+body.is-tablet .wn-time-box {
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+	background: var(--background-primary);
+}
+
+
 /* Phone Portrait Layout (body.is-phone): Force exactly 2 cards per row */
 body.is-phone .wn-stats-efficiency-row {
 	display: grid;

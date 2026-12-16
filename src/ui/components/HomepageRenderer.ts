@@ -399,6 +399,30 @@ export class HomepageRenderer {
 		phoneImportBtn.onclick = () => { new ImportNovelModal(this.app, this.plugin).open(); };
 	}
 
+	private bindNovelCardNavigation(card: HTMLElement, folderPath: string, displayName: string): void {
+		card.setAttribute('role', 'button');
+		card.setAttribute('tabindex', '0');
+		card.setAttribute('aria-label', displayName);
+		card.onclick = () => void this.navigateToNovel(folderPath);
+		card.onkeydown = (e: KeyboardEvent) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				void this.navigateToNovel(folderPath);
+			}
+		};
+	}
+
+	private bindHorizontalWheelScroll(grid: HTMLElement): void {
+		grid.addEventListener('wheel', (e: WheelEvent) => {
+			if (grid.scrollWidth <= grid.clientWidth) return;
+			if (e.deltaX === 0 && e.deltaY === 0) return;
+			e.preventDefault();
+			e.stopPropagation();
+			const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+			grid.scrollLeft += delta;
+		}, { passive: false });
+	}
+
 	// 连载中作品列表（含任务信息）
 	async renderOngoing(container: HTMLElement, novelsPromise?: Promise<NovelFolderInfo[]>): Promise<void> {
 		const allNovels = await (novelsPromise ?? this.getAllNovelsWithMetadata());
@@ -417,13 +441,13 @@ export class HomepageRenderer {
 			const displayName = novel.metadata?.name || novel.folderName;
 
 			const item = section.createDiv({ cls: 'wn-homepage-ongoing-item' });
+			this.bindNovelCardNavigation(item, novel.folderPath, displayName);
 
 			// 名称 + 字数
 			const header = item.createDiv({ cls: 'wn-homepage-ongoing-header' });
 			const nameWrapper = header.createDiv({ cls: 'wn-homepage-ongoing-title-wrapper' });
 			const nameEl = nameWrapper.createDiv({ cls: 'wn-homepage-ongoing-name' });
 			nameEl.textContent = displayName;
-			nameEl.onclick = () => void this.navigateToNovel(novel.folderPath);
 			if (novel.metadata?.series?.trim()) {
 				nameWrapper.createSpan({
 					text: novel.metadata.series.trim(),
@@ -494,15 +518,16 @@ export class HomepageRenderer {
 		}
 
 		const grid = container.createDiv({ cls: 'wn-homepage-completed-grid' });
+		this.bindHorizontalWheelScroll(grid);
 
 		for (const novel of completed) {
 			const displayName = novel.metadata?.name || novel.folderName;
 			const card = grid.createDiv({ cls: 'wn-homepage-completed-card' });
+			this.bindNovelCardNavigation(card, novel.folderPath, displayName);
 
 			const heading = card.createDiv({ cls: 'wn-homepage-card-heading' });
 			const nameEl = heading.createDiv({ cls: 'wn-homepage-completed-name' });
 			nameEl.textContent = displayName;
-			nameEl.onclick = () => void this.navigateToNovel(novel.folderPath);
 			heading.createSpan({ cls: 'wn-badge wn-homepage-series-badge', text: novel.metadata?.series?.trim() || t('homepage.no-series') });
 
 			this.createFieldEl(card, t('homepage.field-total-words'), novel.wordCount.toLocaleString());
@@ -527,15 +552,16 @@ export class HomepageRenderer {
 		}
 
 		const grid = container.createDiv({ cls: 'wn-homepage-completed-grid wn-homepage-drafting-grid' });
+		this.bindHorizontalWheelScroll(grid);
 
 		for (const novel of drafting) {
 			const displayName = novel.metadata?.name || novel.folderName;
 			const card = grid.createDiv({ cls: 'wn-homepage-completed-card wn-homepage-drafting-card' });
+			this.bindNovelCardNavigation(card, novel.folderPath, displayName);
 
 			const heading = card.createDiv({ cls: 'wn-homepage-card-heading' });
 			const nameEl = heading.createDiv({ cls: 'wn-homepage-completed-name' });
 			nameEl.textContent = displayName;
-			nameEl.onclick = () => void this.navigateToNovel(novel.folderPath);
 			heading.createSpan({ cls: 'wn-badge wn-homepage-series-badge', text: novel.metadata?.series?.trim() || t('homepage.no-series') });
 
 			this.createFieldEl(card, t('homepage.field-total-words'), novel.wordCount.toLocaleString());
@@ -560,15 +586,16 @@ export class HomepageRenderer {
 		}
 
 		const grid = container.createDiv({ cls: 'wn-homepage-completed-grid wn-homepage-paused-grid' });
+		this.bindHorizontalWheelScroll(grid);
 
 		for (const novel of paused) {
 			const displayName = novel.metadata?.name || novel.folderName;
 			const card = grid.createDiv({ cls: 'wn-homepage-completed-card wn-homepage-paused-card' });
+			this.bindNovelCardNavigation(card, novel.folderPath, displayName);
 
 			const heading = card.createDiv({ cls: 'wn-homepage-card-heading' });
 			const nameEl = heading.createDiv({ cls: 'wn-homepage-completed-name' });
 			nameEl.textContent = displayName;
-			nameEl.onclick = () => void this.navigateToNovel(novel.folderPath);
 			heading.createSpan({ cls: 'wn-badge wn-homepage-series-badge', text: novel.metadata?.series?.trim() || t('homepage.no-series') });
 
 			this.createFieldEl(card, t('homepage.field-total-words'), novel.wordCount.toLocaleString());
@@ -683,6 +710,30 @@ export class HomepageRenderer {
 		}
 
 		const card = container.createDiv({ cls: 'wn-homepage-data-card wn-homepage-heatmap-card' });
+		const displayEnd = displayStart.clone().add(displayWeeks - 1, 'weeks').isoWeekday(7);
+		const labelEndDate = !isCompact && displayEnd.isAfter(rangeEnd, 'day') ? rangeEnd : displayEnd;
+		const monthRow = card.createDiv({ cls: 'wn-stats-heatmap-months' });
+		let lastLabelWeek = -Infinity;
+		const monthCursor = displayStart.clone().startOf('month');
+		const endMonth = labelEndDate.clone().startOf('month');
+		while (!monthCursor.isAfter(endMonth, 'month')) {
+			let labelWeek = -1;
+			if (monthCursor.isBefore(displayStart, 'day')) {
+				const nextMonthStart = monthCursor.clone().add(1, 'month').startOf('month');
+				const nextMonthW = Math.floor(nextMonthStart.diff(displayStart, 'days') / 7);
+				if (nextMonthW >= 2 && displayWeeks >= 2) labelWeek = 0;
+			} else {
+				const w = Math.floor(monthCursor.diff(displayStart, 'days') / 7);
+				if (w >= 0 && w <= displayWeeks - 2 && w - lastLabelWeek >= 2) labelWeek = w;
+			}
+			if (labelWeek !== -1) {
+				const labelEl = monthRow.createDiv({ cls: 'wn-stats-heatmap-month-label' });
+				labelEl.setText(monthCursor.format('MMM'));
+				labelEl.setCssProps({ left: `${(labelWeek / displayWeeks) * 100}%` });
+				lastLabelWeek = labelWeek;
+			}
+			monthCursor.add(1, 'month');
+		}
 		const gridContainer = card.createDiv({ cls: 'wn-stats-heatmap-grid' });
 
 		for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {

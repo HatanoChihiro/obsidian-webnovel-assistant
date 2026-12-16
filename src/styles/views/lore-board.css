@@ -56,6 +56,8 @@
 	box-shadow: none;
 	border: none;
 	background: var(--background-primary);
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
 }
 
 .wn-lore-hover-popover .wn-lore-card-body,
@@ -67,10 +69,12 @@
 
 /* Lore Card Base Structure (Shared 1:1 by Board Cards and Hover Popover Cards) */
 .wn-lore-card {
-	background-color: var(--background-secondary);
-	border: 1px solid var(--background-modifier-border);
+	background: var(--wn-glass-card-bg);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+	border: none;
 	border-radius: 8px;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+	box-shadow: var(--wn-glass-card-shadow);
 	display: flex;
 	flex-direction: column;
 	transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -116,8 +120,13 @@ body.is-phone .wn-workbench-container .wn-lore-board-cards-grid .wn-lore-card-bo
 
 .wn-lore-card:hover {
 	transform: translateY(-2px);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-	border-color: var(--interactive-accent);
+	box-shadow: var(--wn-glass-card-shadow-hover);
+}
+
+.wn-lore-hover-popover .wn-lore-card:hover,
+.webnovel-lore-popover .wn-lore-card:hover {
+	transform: none;
+	box-shadow: none;
 }
 
 /* Header & Title - Unified Typography */

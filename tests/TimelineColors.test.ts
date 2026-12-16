@@ -88,6 +88,8 @@ describe('timelineColors relative oklch compatibility', () => {
 		expect(getTimelineEvolutionColor('state')).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
 		expect(getTimelineEvolutionColor('relation')).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
 		expect(getTimelineEvolutionColor('state')).not.toBe(getTimelineEvolutionColor('relation'));
+		expect(typeColors).not.toContain(getTimelineEvolutionColor('state'));
+		expect(typeColors).not.toContain(getTimelineEvolutionColor('relation'));
 
 		// Switching theme accent color invalidates the cache and recalculates palette
 		const beforeSecond = typeColors[1];
@@ -113,7 +115,7 @@ describe('timelineColors relative oklch compatibility', () => {
 		expect(loreColors[0]).toBe('var(--color-blue)');
 		expect(typeColors.every(c => !c.includes('oklch('))).toBe(true);
 		expect(loreColors.every(c => !c.includes('oklch('))).toBe(true);
-		expect(getTimelineEvolutionColor('state')).toBe('var(--color-green)');
-		expect(getTimelineEvolutionColor('relation')).toBe('var(--color-purple)');
+		expect(getTimelineEvolutionColor('state')).toBe('var(--color-cyan)');
+		expect(getTimelineEvolutionColor('relation')).toBe('var(--color-pink)');
 	});
 });

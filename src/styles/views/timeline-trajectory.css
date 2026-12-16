@@ -647,7 +647,7 @@ body:not(.is-phone):not(.is-tablet) .wn-trajectory-expand-btn {
 }
 
 .wn-trajectory-event.is-lore-evolution.is-state-evo {
-	--wn-trajectory-type-color: var(--color-green);
+	--wn-trajectory-type-color: var(--color-cyan);
 
 	background: color-mix(in srgb, var(--wn-trajectory-type-color) 11%, var(--background-primary));
 	border-color: color-mix(in srgb, var(--wn-trajectory-type-color) 36%, var(--background-modifier-border));
@@ -656,7 +656,7 @@ body:not(.is-phone):not(.is-tablet) .wn-trajectory-expand-btn {
 }
 
 .wn-trajectory-event.is-lore-evolution.is-relation-evo {
-	--wn-trajectory-type-color: var(--color-purple);
+	--wn-trajectory-type-color: var(--color-pink);
 
 	background: color-mix(in srgb, var(--wn-trajectory-type-color) 11%, var(--background-primary));
 	border-color: color-mix(in srgb, var(--wn-trajectory-type-color) 36%, var(--background-modifier-border));

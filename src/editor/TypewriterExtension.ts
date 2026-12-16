@@ -68,6 +68,8 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		private rafId: number | null = null;
 		private viewportRestoreRafId: number | null = null;
 		private frozenScrollTop: number | null = null;
+		private suppressUnfocusedFreeze = false;
+		private cachedHeaderOffset = 0;
 		private pendingPositioningRefresh = false;
 		private positioningKey = '';
 		private wasActive = false;
@@ -76,6 +78,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		private ownerDocument: Document;
 		private ownerWindow: Window;
 		private leafChangeEventRef: EventRef | null = null;
+		private fileOpenEventRef: EventRef | null = null;
 		private boundScrollTarget: HTMLElement | null = null;
 		private lastManuscriptScroller: HTMLElement | null = null;
 
@@ -103,9 +106,29 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 					if (leaf && leafEl && (leaf as unknown as { containerEl?: HTMLElement }).containerEl === leafEl) {
 						this.releaseViewportFreeze();
 						this.isManualScrolling = false;
+						if (this.isEditorActiveAndFocused(this.view)) {
+							this.suppressUnfocusedFreeze = false;
+						}
 						this.syncDomState();
 						if (!this.preserveViewportUntilInput) this.scheduleCenter(this.view);
 					}
+				});
+
+				this.fileOpenEventRef = plugin.app.workspace.on('file-open', () => {
+					if (!this.isTypewriterActive()) return;
+					const leafEl = this.view.dom?.closest?.('.workspace-leaf');
+					if (leafEl) {
+						const mostRecentLeaf = plugin.app?.workspace?.getMostRecentLeaf?.() as unknown as { containerEl?: HTMLElement } | null;
+						const isModActive = Boolean(leafEl.classList?.contains?.('mod-active'));
+						if (mostRecentLeaf && !isModActive && mostRecentLeaf.containerEl !== leafEl) {
+							return;
+						}
+					}
+					this.releaseViewportFreeze();
+					this.cancelPendingCenter();
+					this.isManualScrolling = false;
+					this.suppressUnfocusedFreeze = true;
+					this.syncDomState();
 				});
 			}
 		}
@@ -137,6 +160,70 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 		private getScrollRoot(): HTMLElement | null {
 			return this.getManuscriptScroller() ?? this.view.scrollDOM ?? null;
+		}
+
+		private getViewportHeight(scroller: HTMLElement | null): number {
+			if (!scroller) return 0;
+			if (scroller.clientHeight > 0) return scroller.clientHeight;
+			const fallbackSelectors = ['.view-content', '.workspace-leaf-content', '.workspace-leaf'];
+			for (const selector of fallbackSelectors) {
+				const ancestor = scroller.closest?.<HTMLElement>(selector);
+				if (ancestor && ancestor.clientHeight > 0) {
+					return ancestor.clientHeight;
+				}
+			}
+			return 0;
+		}
+
+		private getHeaderOffset(scroller: HTMLElement | null, sizer: HTMLElement | null): number {
+			if (!scroller || !sizer || !this.view.contentDOM) return 0;
+			if (
+				typeof scroller.getBoundingClientRect !== 'function' ||
+				typeof sizer.getBoundingClientRect !== 'function' ||
+				typeof this.view.contentDOM.getBoundingClientRect !== 'function'
+			) {
+				return 0;
+			}
+			// 虚拟滚动已远离文档开头时，复用顶部实测缓存，避免把下方虚拟行误当成第 1 行。
+			if (this.view.viewport && this.view.viewport.from > 0) {
+				return this.cachedHeaderOffset;
+			}
+			const scrollerRect = scroller.getBoundingClientRect();
+			const sizerRect = sizer.getBoundingClientRect();
+			const contentRect = this.view.contentDOM.getBoundingClientRect();
+			if (scrollerRect.height === 0 || (sizerRect.height === 0 && contentRect.height === 0)) {
+				return this.cachedHeaderOffset;
+			}
+			const computedSizerTop = Number.parseFloat(
+				this.ownerWindow.getComputedStyle?.(sizer)?.paddingTop ?? sizer.style?.paddingTop ?? '0'
+			);
+			const currentPaddingTop = Number.isFinite(computedSizerTop) ? computedSizerTop : 0;
+
+			const firstLineEl = this.view.contentDOM.querySelector?.<HTMLElement>('.cm-line') ?? null;
+			const firstLineRect = firstLineEl && typeof firstLineEl.getBoundingClientRect === 'function'
+				? firstLineEl.getBoundingClientRect()
+				: null;
+
+			let targetTop: number;
+			if (firstLineEl && firstLineRect && firstLineRect.height > 0) {
+				const computedFirstLineTop = Number.parseFloat(
+					this.ownerWindow.getComputedStyle?.(firstLineEl)?.paddingTop ?? firstLineEl.style?.paddingTop ?? '0'
+				);
+				const firstLinePaddingTop = Number.isFinite(computedFirstLineTop) ? computedFirstLineTop : 0;
+				targetTop = firstLineRect.top + firstLinePaddingTop;
+			} else {
+				const computedContentTop = Number.parseFloat(
+					this.ownerWindow.getComputedStyle?.(this.view.contentDOM)?.paddingTop ?? this.view.contentDOM.style?.paddingTop ?? '0'
+				);
+				const contentPaddingTop = Number.isFinite(computedContentTop) ? computedContentTop : 0;
+				targetTop = contentRect.top + contentPaddingTop;
+			}
+
+			const rawOffset = (targetTop - scrollerRect.top) + (scroller.scrollTop ?? 0) - currentPaddingTop;
+			if (!Number.isFinite(rawOffset) || rawOffset <= 0) return 0;
+			const rounded = Math.round(rawOffset);
+			this.cachedHeaderOffset = rounded;
+			return rounded;
 		}
 
 		private detachScrollListeners(target: HTMLElement | null): void {
@@ -262,7 +349,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 						this.view.dom.style.setProperty('--wn-typewriter-opacity', targetOpacity);
 					}
 
-					const viewportHeight = manuscriptScroller.clientHeight ?? 0;
+					const viewportHeight = this.getViewportHeight(manuscriptScroller);
 					if (viewportHeight > 0) {
 						const targetCenterRatio = 0.5 + (centerOffset / 100);
 						const topPadding = Math.round(viewportHeight * targetCenterRatio);
@@ -304,11 +391,13 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 					this.view.dom.style.setProperty('--wn-typewriter-opacity', targetOpacity);
 				}
 
-				const viewportHeight = scroller?.clientHeight ?? 0;
+				const viewportHeight = this.getViewportHeight(scroller);
 				if (viewportHeight > 0) {
 					const targetCenterRatio = 0.5 + (centerOffset / 100);
-					const topPadding = Math.round(viewportHeight * targetCenterRatio);
-					const bottomPadding = Math.max(0, viewportHeight - topPadding);
+					const targetCenterPx = Math.round(viewportHeight * targetCenterRatio);
+					const headerOffset = hasBanner ? 0 : this.getHeaderOffset(scroller, sizer);
+					const topPadding = Math.max(0, targetCenterPx - headerOffset);
+					const bottomPadding = Math.max(0, viewportHeight - targetCenterPx);
 
 					const currentTop = this.view.dom.style.getPropertyValue('--wn-typewriter-padding-top');
 					const targetTop = `${topPadding}px`;
@@ -568,6 +657,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 			if (this.view.state.selection.main.empty && this.isTypewriterActive()) {
 				this.preserveViewportUntilInput = false;
+				this.suppressUnfocusedFreeze = false;
 				this.releaseViewportFreeze();
 				this.isManualScrolling = false;
 				this.scheduleCenter(this.view);
@@ -581,6 +671,11 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 		private onFocusLoss = (evt?: FocusEvent): void => {
 			if (this.preserveViewportUntilInput) {
+				this.releaseViewportFreeze();
+				this.cancelPendingCenter();
+				return;
+			}
+			if (this.suppressUnfocusedFreeze) {
 				this.releaseViewportFreeze();
 				this.cancelPendingCenter();
 				return;
@@ -605,6 +700,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				return;
 			}
 			this.pendingPositioningRefresh = false;
+			this.suppressUnfocusedFreeze = false;
 			this.releaseViewportFreeze();
 			this.hasInitialCentered = true;
 			this.syncDomState();
@@ -707,6 +803,10 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				plugin.app.workspace.offref(this.leafChangeEventRef);
 				this.leafChangeEventRef = null;
 			}
+			if (this.fileOpenEventRef && plugin.app?.workspace) {
+				plugin.app.workspace.offref(this.fileOpenEventRef);
+				this.fileOpenEventRef = null;
+			}
 			// 与稳定的 Typewriter Mode 生命周期保持一致：销毁扩展实例时不重置
 			// 布局留白。设置窗口和工作区焦点变化可能触发实例销毁，清除留白
 			// 会让仍显示在后台的正文立即上跳。仅在功能明确关闭时由
@@ -782,7 +882,12 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				this.releaseViewportFreeze();
 			} else {
 				const scroller = this.getScrollRoot();
-				if (this.frozenScrollTop === null && scroller && !this.isEditorActiveAndFocused(update.view)) {
+				if (
+					this.frozenScrollTop === null &&
+					!this.suppressUnfocusedFreeze &&
+					scroller &&
+					!this.isEditorActiveAndFocused(update.view)
+				) {
 					this.frozenScrollTop = scroller.scrollTop;
 				}
 				this.restoreFrozenViewport();
@@ -815,6 +920,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 			// 用户明确输入或移动光标时，结束手动滚动浏览状态，恢复打字机跟随
 			if (isAllowedUserEvent) {
+				this.suppressUnfocusedFreeze = false;
 				this.releaseViewportFreeze();
 				this.isManualScrolling = false;
 			}
@@ -903,11 +1009,25 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			const targetCenterPx = Math.round(scroller.clientHeight * (0.5 + (centerOffset / 100)));
 
 			// 派发 CodeMirror 的 scrollIntoView effect，保证视口虚拟行与滚动锚点完全同步
+			const scrollTopBeforeDispatch = scroller.scrollTop;
 			const effect = EditorView.scrollIntoView(head, {
 				y: 'start',
 				yMargin: targetCenterPx
 			});
 			view.dispatch({ effects: effect });
+
+			// CodeMirror 的 scrollIntoView effect 会延迟到下一测量帧才写入 scrollTop；
+			// 若尚未同步滚动（真实浏览器场景），在当前帧 Paint 前直接补齐滚动位移，消除换行 1 帧跳屏。
+			if (scroller.scrollTop === scrollTopBeforeDispatch && typeof scroller.getBoundingClientRect === 'function') {
+				const coords = view.coordsAtPos?.(head) ?? null;
+				if (coords && (coords.bottom > coords.top || coords.top !== 0 || coords.bottom !== 0)) {
+					const scrollerRect = scroller.getBoundingClientRect();
+					const delta = (coords.top - scrollerRect.top) - targetCenterPx;
+					if (Math.abs(delta) > 0.5) {
+						scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+					}
+				}
+			}
 		}
 
 		private buildDecorations(view: EditorView): DecorationSet {

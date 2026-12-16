@@ -309,3 +309,132 @@ describe('HomepageRenderChild observer lifecycle', () => {
 		expect(style.paddingBottom).toBe('280px');
 	});
 });
+
+describe('HomepageRenderer horizontal novel grid wheel scroll', () => {
+	it('captures wheel scrolling across overflowing novel grids without leaking to page scroll', async () => {
+		const renderer = new HomepageRenderer({} as never, {} as never);
+		const container = new MockElement();
+		const completedNovel: NovelFolderInfo = {
+			folderPath: 'Novels/CompletedStory',
+			folderName: 'CompletedStory',
+			wordCount: 120000,
+			metadata: {
+				name: 'CompletedStory',
+				status: 'completed',
+				synopsis: '',
+				protagonist: '',
+				wordGoal: 0,
+				genre: 'Fantasy',
+				startDate: '2026-01-01',
+				endDate: '2026-06-01'
+			}
+		};
+
+		await renderer.renderCompleted(
+			container as unknown as HTMLElement,
+			Promise.resolve([completedNovel])
+		);
+
+		const grid = container.querySelector('.wn-homepage-completed-grid') as MockElement & {
+			scrollWidth: number;
+			clientWidth: number;
+			scrollLeft: number;
+		};
+		expect(grid).not.toBeNull();
+
+		// 1. Overflowing grid at start boundary: backward wheel tick must still prevent page scroll
+		grid.scrollWidth = 600;
+		grid.clientWidth = 300;
+		grid.scrollLeft = 0;
+
+		const atStartEvent = {
+			deltaX: 0,
+			deltaY: -40,
+			preventDefault: vi.fn(),
+			stopPropagation: vi.fn()
+		};
+		grid.dispatchEvent('wheel', atStartEvent);
+		expect(atStartEvent.preventDefault).toHaveBeenCalledOnce();
+		expect(atStartEvent.stopPropagation).toHaveBeenCalledOnce();
+
+		// 2. Forward vertical wheel tick scrolls horizontally and prevents page scroll
+		const forwardEvent = {
+			deltaX: 0,
+			deltaY: 80,
+			preventDefault: vi.fn(),
+			stopPropagation: vi.fn()
+		};
+		grid.dispatchEvent('wheel', forwardEvent);
+		expect(forwardEvent.preventDefault).toHaveBeenCalledOnce();
+		expect(forwardEvent.stopPropagation).toHaveBeenCalledOnce();
+		expect(grid.scrollLeft).toBe(40);
+
+		// 3. Diagonal horizontal trackpad swipe prevents vertical drift and uses deltaX
+		const diagonalEvent = {
+			deltaX: 50,
+			deltaY: 15,
+			preventDefault: vi.fn(),
+			stopPropagation: vi.fn()
+		};
+		grid.dispatchEvent('wheel', diagonalEvent);
+		expect(diagonalEvent.preventDefault).toHaveBeenCalledOnce();
+		expect(diagonalEvent.stopPropagation).toHaveBeenCalledOnce();
+		expect(grid.scrollLeft).toBe(90);
+
+		// 4. Non-overflowing grid allows normal vertical page scrolling
+		grid.scrollWidth = 300;
+		grid.clientWidth = 300;
+		const nonOverflowEvent = {
+			deltaX: 0,
+			deltaY: 60,
+			preventDefault: vi.fn(),
+			stopPropagation: vi.fn()
+		};
+		grid.dispatchEvent('wheel', nonOverflowEvent);
+		expect(nonOverflowEvent.preventDefault).not.toHaveBeenCalled();
+		expect(nonOverflowEvent.stopPropagation).not.toHaveBeenCalled();
+	});
+});
+
+describe('HomepageRenderer adaptive heatmap month labels', () => {
+	it('renders month labels scoped to displayed weeks when cropped and full range when expanded', () => {
+		(globalThis as unknown as { window: { moment: typeof moment } }).window = { moment };
+
+		const mockPlugin = {
+			settings: {
+				heatmapStartDate: '2026-01-01',
+				heatmapEndDate: '2026-12-31'
+			},
+			historyManager: {
+				getHistory: vi.fn(() => ({}))
+			},
+			statisticsManager: {
+				getDailyStats: vi.fn()
+			}
+		} as unknown as HomepageRendererPlugin;
+
+		const renderer = new HomepageRenderer({} as never, mockPlugin);
+
+		// Cropped to 16 weeks (only months within the displayed ~16-week slice should appear)
+		const croppedContainer = new MockElement();
+		renderer.renderHeatmap(croppedContainer as unknown as HTMLElement, { maxWeeks: 16 });
+		const croppedMonthRow = croppedContainer.querySelector('.wn-stats-heatmap-months');
+		expect(croppedMonthRow).not.toBeNull();
+		const croppedLabels = croppedMonthRow!.children.map(el => el.textContent);
+		expect(croppedLabels.length).toBeGreaterThanOrEqual(2);
+		expect(croppedLabels.length).toBeLessThanOrEqual(5);
+		for (const el of croppedMonthRow!.children) {
+			const left = parseFloat(el.style.left || '-1');
+			expect(left).toBeGreaterThanOrEqual(0);
+			expect(left).toBeLessThan(100);
+		}
+
+		// Full year (un-cropped) shows the full year's month sequence
+		const fullContainer = new MockElement();
+		renderer.renderHeatmap(fullContainer as unknown as HTMLElement);
+		const fullMonthRow = fullContainer.querySelector('.wn-stats-heatmap-months');
+		expect(fullMonthRow).not.toBeNull();
+		expect(fullMonthRow!.children.length).toBeGreaterThanOrEqual(11);
+		expect(fullMonthRow!.children.length).toBeLessThanOrEqual(12);
+	});
+});

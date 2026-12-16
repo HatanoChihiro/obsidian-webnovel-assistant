@@ -64,33 +64,35 @@
 
 
 .wn-foreshadowing-board-card:hover {
-	border-color: color-mix(in srgb, var(--interactive-accent) 30%, var(--background-modifier-border));
+	border-top-color: color-mix(in srgb, var(--interactive-accent) 30%, var(--background-modifier-border));
+	border-right-color: color-mix(in srgb, var(--interactive-accent) 30%, var(--background-modifier-border));
+	border-bottom-color: color-mix(in srgb, var(--interactive-accent) 30%, var(--background-modifier-border));
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 
 .wn-foreshadowing-board-card.wn-card-status-planned {
-	border-left: 4px solid var(--interactive-accent);
+	border-left: 3px solid var(--interactive-accent);
 }
 
 
 .wn-foreshadowing-board-card.wn-card-status-pending {
-	border-left: 4px solid color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+	border-left: 3px solid var(--wn-status-failed);
 }
 
 
 .wn-foreshadowing-board-card.wn-card-status-partially_recovered {
-	border-left: 4px solid color-mix(in srgb, var(--interactive-accent) 65%, var(--text-error, var(--interactive-accent)) 35%);
+	border-left: 3px solid color-mix(in srgb, var(--interactive-accent) 65%, var(--text-error, var(--interactive-accent)) 35%);
 }
 
 
 .wn-foreshadowing-board-card.wn-card-status-recovered {
-	border-left: 4px solid color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
+	border-left: 3px solid var(--wn-status-done);
 }
 
 
 .wn-foreshadowing-board-card.wn-card-status-deprecated {
-	border-left: 4px solid var(--text-muted);
+	border-left: 3px solid var(--text-muted);
 	opacity: 0.85;
 }
 

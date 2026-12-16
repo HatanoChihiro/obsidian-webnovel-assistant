@@ -10,11 +10,23 @@ body.is-phone .modal.wn-history-stats-modal-wide {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
+	isolation: isolate;
 }
 
 
 body.is-phone .wn-history-stats-modal {
 	--wn-mobile-heatmap-padding-bottom: 2px;
+}
+
+
+body.is-phone .wn-history-stats-modal,
+body.is-phone .wn-history-stats-modal .wn-modal-scroll-body {
+	background-color: var(--background-primary);
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-modal-scroll-body {
+	transform: translateZ(0);
 }
 
 
@@ -27,6 +39,8 @@ body.is-phone .wn-history-stats-modal .wn-stats-efficiency-row {
 body.is-phone .wn-history-stats-modal .wn-stats-efficiency-card {
 	padding: 6px;
 	border-radius: 6px;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
 }
 
 
@@ -164,6 +178,17 @@ body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stat
 }
 
 
+body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stats-subheading .setting-item-name {
+	margin: 0;
+	line-height: 1.25;
+}
+
+
+body.is-phone .wn-history-stats-modal .wn-stats-subheading .wn-stats-heatmap-legend-inline {
+	align-items: center;
+}
+
+
 body.is-phone .wn-history-stats-modal .setting-item.setting-item-heading.wn-stats-detailed-heading {
 	display: flex;
 	align-items: center;
@@ -202,6 +227,7 @@ body.is-phone .wn-history-stats-modal .wn-stats-filter-row {
 body.is-phone .wn-history-stats-modal .wn-stats-chart-scroll-wrapper {
 	overflow-x: auto;
 	padding-bottom: 2px;
+	contain: layout paint;
 }
 
 

@@ -246,6 +246,7 @@ export class WorkbenchView extends ItemView {
     private plugin: WorkbenchViewPlugin;
     public currentBookPath: string | null = null;
     private isSavingMetadata: boolean = false;
+    private isReorderingChapters: boolean = false;
     private sortMode: WorkbenchBoardId | null = 'default';
     private container!: HTMLElement;
     private currentTimelineFilter: string[] = [];
@@ -1129,6 +1130,7 @@ export class WorkbenchView extends ItemView {
     }
 
     private async handleChapterDrop(fromPath: string, toPath: string, insertAfter: boolean) {
+        if (this.isReorderingChapters) return;
         if (fromPath === toPath) return;
 
         // 【限制】：为了防止跨卷拖拽产生重命名的bug，默认拖拽只能在同一文件夹下进行
@@ -1240,21 +1242,28 @@ export class WorkbenchView extends ItemView {
         }
 
         const executeRenames = async () => {
+            this.isReorderingChapters = true;
             this.isSavingMetadata = true;
             try {
-                // Step 1: Rename to temporary paths to avoid collisions
-                const tempOps = renameOperations.map(op => {
+                // Step 1: Rename to temporary paths (preserving .md extension) to avoid collisions
+                const timestamp = Date.now();
+                const tempOps = renameOperations.map((op, idx) => {
                     const originalPath = op.file.path;
-                    const tempPath = op.newPath + '_temp_' + Date.now();
+                    const baseWithoutExt = op.newPath.replace(/\.md$/i, '');
+                    const tempPath = `${baseWithoutExt}_temp_${timestamp}_${idx}.md`;
                     return { ...op, originalPath, tempPath };
                 });
                 
                 const completedStep1: Array<{ file: TFile; originalPath: string }> = [];
                 try {
-                    for (const op of tempOps) {
+                    for (let i = 0; i < tempOps.length; i++) {
+                        const op = tempOps[i];
                         this.plugin.writingJourneyService?.markHandledRename(op.originalPath, op.tempPath);
                         await this.app.fileManager.renameFile(op.file, op.tempPath);
                         completedStep1.push({ file: op.file, originalPath: op.originalPath });
+                        if ((i + 1) % 5 === 0) {
+                            await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+                        }
                     }
                 } catch (step1Err) {
                     for (const { file, originalPath } of completedStep1.reverse()) {
@@ -1269,10 +1278,14 @@ export class WorkbenchView extends ItemView {
                 // Step 2: Rename from temporary paths to final paths
                 const completedStep2: Array<{ file: TFile; tempPath: string }> = [];
                 try {
-                    for (const op of tempOps) {
+                    for (let i = 0; i < tempOps.length; i++) {
+                        const op = tempOps[i];
                         this.plugin.writingJourneyService?.markHandledRename(op.tempPath, op.newPath);
                         await this.app.fileManager.renameFile(op.file, op.newPath);
                         completedStep2.push({ file: op.file, tempPath: op.tempPath });
+                        if ((i + 1) % 5 === 0) {
+                            await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+                        }
                     }
                 } catch (step2Err) {
                     for (const { file, tempPath } of completedStep2.reverse()) {
@@ -1316,10 +1329,12 @@ export class WorkbenchView extends ItemView {
                 this.plugin.settings.customSortOrder = customOrderUpdates;
                 await this.plugin.saveSettings();
                 this.plugin.fileExplorerPatcher.refreshAllExplorers();
-                void this.reloadBoard();
+                this.isSavingMetadata = false;
+                await this.reloadBoard();
             } catch (e) {
                 showPluginNotice(t('workbench.rename-failed', { error: String(e) }) || ('重命名失败: ' + String(e)));
             } finally {
+                this.isReorderingChapters = false;
                 const win = this.containerEl.ownerDocument?.defaultView ?? window;
                 this.setTrackedTimeout(win, () => { this.isSavingMetadata = false; }, 500);
             }

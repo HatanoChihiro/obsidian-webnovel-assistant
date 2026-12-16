@@ -69,13 +69,13 @@ export const TIMELINE_LORE_THEME_COLORS = [
 ] as const;
 
 const TIMELINE_EVO_FALLBACK_VARS = {
-	state: 'var(--color-green)',
-	relation: 'var(--color-purple)'
+	state: 'var(--color-cyan)',
+	relation: 'var(--color-pink)'
 } as const;
 
 const TIMELINE_EVO_THEME_COLORS = {
-	state: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 150))',
-	relation: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 290))'
+	state: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 32))',
+	relation: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 218))'
 } as const;
 
 let cachedRelativeOklchSupport: boolean | null = null;
@@ -294,8 +294,8 @@ function ensureFallbackPalettes(): {
 		oklchToSrgbCss(L, loreC, (H + delta) % 360)
 	);
 	cachedFallbackEvoPalette = {
-		state: oklchToSrgbCss(evoL, evoC, (H + 150) % 360),
-		relation: oklchToSrgbCss(evoL, evoC, (H + 290) % 360)
+		state: oklchToSrgbCss(evoL, evoC, (H + 32) % 360),
+		relation: oklchToSrgbCss(evoL, evoC, (H + 218) % 360)
 	};
 
 	return {

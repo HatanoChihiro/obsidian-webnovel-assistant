@@ -2,7 +2,7 @@
 
 Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web novel writing.
 
-> This guide covers the current 4.2.2 feature set and requires Obsidian 1.8.7 or later. See [Releases](https://github.com/HatanoChihiro/obsidian-webnovel-assistant/releases) for published versions and installation files.
+> This guide covers the current 4.3.2 feature set and requires Obsidian 1.8.7 or later. See [Releases](https://github.com/HatanoChihiro/obsidian-webnovel-assistant/releases) for published versions and installation files.
 
 ## 📚 Table of Contents
 
@@ -436,15 +436,15 @@ To restore counting, choose **Include in Word Count** from the same location. Th
 #### Real-Time Word Count Reminders
 
 ##### Overview
-- **Word Count Reminders**: Displays cumulative word counts on the left side of the editor (line number area) in real time.
-- **Visual Aid**: For example, if you set a reminder every 2000 words, labels like `2000`, `4000`, etc. will automatically appear on the left side of the editor, helping you pace your writing.
-- **Smart Positioning**: Labels are precisely displayed on the line where the corresponding word count is reached.
+- **Word Count Reminders**: Displays cumulative word counts in the editor's left gutter on desktop, and as lightweight end-of-paragraph badges on phones and tablets without intruding on text editing or IME composition.
+- **Visual Aid**: For example, if you set a reminder every 2000 words, labels like `2000`, `4000`, etc. automatically appear to help you pace your writing.
+- **Smart Positioning**: Labels appear precisely on the line or paragraph where the corresponding word count is reached, and load automatically when opening or switching chapters.
 
 ##### How to Use
 1. Open plugin settings → **Word Count**.
 2. Enable **Real-Time Word Count Markers**.
 3. Enter the target word count in **Word Count Reminder Interval** (e.g., 2000).
-4. Write in the editor, and reminder labels will automatically appear on the left.
+4. Write in the editor, and reminder markers will appear in the left gutter on desktop or at paragraph ends on mobile/tablet.
 
 ##### Related Settings
 - **Word Count Reminder Interval**: Set how many words between each reminder.
@@ -507,7 +507,7 @@ If word counts are displayed incorrectly:
 #### Related Settings
 - **Idle Timeout Threshold**: How many seconds without keyboard input count as slack time (default: 60 seconds)
 
-> **Mobile** – Focus timing is available by default on phones and tablets. Use the floating widget’s play/pause button or the button beside Today’s Status in the Writing Status Panel. The timer excludes screen-off and background time, and data syncs with desktop. At the top of **Settings → Immersive Mode**, you can enable **Show Focus Timer & Stats Floating Widget** and adjust **Precise Focus Judgment Threshold**.
+> **Mobile** – Focus timing is available by default on phones and tablets. Use the floating widget’s play/pause button or the button beside Today’s Status in the Writing Status Panel. The timer excludes screen-off and background time, and data syncs with desktop. Under **Settings → Data Output**, you can adjust **Precise Focus Judgment Threshold** and, under **Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget** and configure its displayed stats independently from the immersive mode top bar.
 
 ---
 
@@ -524,24 +524,24 @@ Use the links after each panel title to jump to its detailed feature documentati
    - Badges at the bottom display **Lore** and **Foreshadowing** appearing in the current chapter; click to preview.
    - **Supports Multi-Template Selection**: Configure multiple template files in settings to select on demand when creating chapters.
 2. **Timeline Panel** (see [Timeline Management](#timeline-management)):
-   - Displays novel events in a vertical timeline flow and horizontal lore trajectory; supports two-way dragging with Pending Events, multi-type grouping per node, per-event lore links, whole-node editing/deletion, and unified type colors.
+   - Displays novel events in a vertical timeline flow and horizontal trajectory; supports two-way dragging with Pending Events, free mixed-type ordering within a node, multi-node **Major Events** and **Continues to end node** spanning events, direct event creation from node menus, top-right **New Timeline Node** and **New major event** shortcuts, unified `⋯` more menus (plus right-click and `Ctrl`/`Cmd` drag-to-append chapters), whole-node editing/deletion, and optional projection of lore evolution/exit events.
    - Provides a collapsible sidebar with Pending Events and Unassociated Chapters plus highlighted association lines. Unassociated Chapters supports ascending/descending order while preserving the same volume order used by All Chapters and Chapter Overview.
 3. **Lore Panel** (see [Lore Quick Reference](#lore-quick-reference), [Lore Graph](#lore-graph), and [Lore Overview](#lore-overview)):
-   - Supports switching between **Table View**, **Card View**, and **Full Lore Graph View**.
-   - Automatically tracks appearance counts and chapters; Table View orders appearing chapters by actual chapter order and highlights first-appearance and most-frequent chapters with accent borders and indicators; double-clicking graph nodes jumps directly to the Markdown document.
+   - Defaults to **Card overview** and supports switching between **Card overview**, **Appearances** (upgraded from the former Table view), and **Relation graph**; includes category filtering, **Important only** star filtering, and multi-dimensional sorting with remembered preferences.
+   - **Appearances** summarizes each lore entry's chapter count, total mentions, first/latest appearance, "long absent" reminders, **Exited** badges, and a full-book distribution heat strip, with expandable chapter details in actual chapter order (marking first-appearance, peak-frequency, exit, and attribute/relation evolution chapters); supports recording dynamic **State Evolution** by chapter, volume, or timeline node; double-clicking graph nodes jumps directly to the Markdown document.
 4. **Foreshadowing Board Panel** (see [Foreshadowing Management](#foreshadowing-management)):
-   - Dedicated management view for all plot threads and foreshadowing entries.
-   - Categorized into 3 collapsible sections: `Pending` (including Unresolved and Progressive Stage entries), `Resolved`, and `Deprecated`.
-   - Top search input bar for real-time filtering by title, description, or tags.
+   - Dedicated management view for all plot threads and foreshadowing entries, including **Planned** entries created before any manuscript text exists (which automatically transition to Unresolved once linked to text).
+   - Categorized into 3 collapsible sections: `Pending Resolution` (including Planned, Unresolved, and Resolution in Progress entries), `Resolved`, and `Abandoned`.
+   - Includes a top keyword search bar, an independent multi-select tag filter bar, star importance toggles/filtering, and a visual edit modal to update descriptions, tags, planned recovery targets, planted excerpts, and recovery logs.
    - Clicking a foreshadowing card triggers precise jump-and-highlight positioning in the target note.
 5. **Task Board Panel** (see [Time-Limited Task Tracking](#time-limited-task-tracking)):
    - Consolidates timed writing tasks into a grid card view directly inside the workbench.
    - Provides a voluntary **Abandon Task** button with a confirmation modal for incomplete tasks, setting status to `abandoned` while preserving word count records.
 6. **Writing Journey Panel** (see [Writing Journey](#writing-journey)):
-   - Records important work and chapter changes over time, with filtering, ordering, and chapter navigation.
+   - Records important work and chapter changes over time, with filtering, ordering, and chapter navigation; when using the Fast Note Sync cloud snapshot provider, snapshot comparisons from journey events also work across devices.
 
 - **Split-Pane Navigation**: Opening chapters, lore, timeline entries, or foreshadowing entries from the Workbench prefers an available unpinned editor split and avoids pinned tabs for side-by-side reference.
-- **Full-Text Filtering**: All Chapters filters chapter titles, synopses, and body text; Lore filters titles, aliases, and body text; Foreshadowing filters titles, source quotes, tags, and resolution notes. Use the clear button, press Esc, or run **Workbench: Clear Search Filter** to restore the full list.
+- **Full-Text Filtering & Unified Search Bar**: All Chapters filters chapter titles, synopses, and body text; Lore filters titles, aliases, and body text; Foreshadowing filters titles, source quotes, tags, and resolution notes. The same unified search bar (with Enter-to-add keyword tags, shared recent search history, and star filtering) is also integrated into **Chapter Overview**, **Lore Overview**, and the **Foreshadowing** sidebar. Use the clear button, press Esc, or run **Workbench: Clear Search Filter** to restore the full list.
 - **Work Switcher Ordering**: The work switcher beside the title follows the same work order shown in File Explorer.
 - **Sticky Note Entry Point**: The Workbench is scoped to one work and no longer contains vault-wide sticky-note management. Use the cross-platform **Sticky Note List** side panel instead.
 - **Important Chapters**: Mark a chapter as important on its card; this is stored separately from its writing status.
@@ -578,7 +578,8 @@ Use the links after each panel title to jump to its detailed feature documentati
 #### Phones and Tablets
 
 - On supported devices, Immersive Mode hides the system status bar. Tap the exit button on the right of the top bar to restore it.
-- The top bar shares your selected stats with the floating widget in normal editing mode. Under **Settings → Immersive Mode → Top Dashboard Display Toggles**, you can select all nine stats. The immersive top bar uses slightly smaller text for stats than for the title. Both displays wrap when the next stat no longer fits, keeping each value on one line.
+- The top bar displays the stats configured under **Settings → Immersive Mode → Top Dashboard Display Toggles** (all nine stats available). The mobile floating stats widget used in normal editing is configured independently under **Settings → Data Output → Focus Timer & Stats Floating Widget**. Both displays wrap when the next stat no longer fits, keeping each value on one line.
+- In mobile immersive floating auxiliary panels, the sticky-note list's add/open actions and the reference panel's search button are placed as semi-transparent floating buttons in the top-right corner instead of occupying an extra header row, leaving more room for writing.
 - If a left camera cutout covers the work title, enable **Left punch-hole compatibility** in the top bar’s quick settings or in the plugin’s Immersive Mode settings. Then adjust **Left clearance offset** from 0 to 150 px.
 
 #### How to Use
@@ -605,7 +606,11 @@ Use the links after each panel title to jump to its detailed feature documentati
 
 #### Chapter Status Auxiliary Panel (Desktop)
 
-Add **Chapter Status** to any of the four regions in the immersive layout editor. It follows the main editing chapter and shows status, synopsis, foreshadowing, timeline, and lore; click the status badge to change the chapter status. Focusing a reference document or another auxiliary panel does not change the chapter it follows.
+Add **Chapter Status** to any of the four regions in the immersive layout editor. It follows the main editing chapter and shows status, synopsis, foreshadowing, timeline, lore, and upcoming/due/overdue **Planned Recovery Reminders**:
+- Click any section header to collapse or expand that section individually.
+- Click the status badge to change the chapter status, or click the synopsis area to edit and save the chapter synopsis inline.
+- Foreshadowing and timeline items display their tags and event-type accent colors directly; clicking a planned recovery reminder opens the resolution modal directly.
+- Focusing a reference document or another auxiliary panel does not change the chapter it follows.
 
 #### Auxiliary Regions, Break Reminders, and Dashboard Controls
 
@@ -625,7 +630,7 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 - **Full-Width Dashboard**: 2-row x 2-column grid layout that breaks through Obsidian's content width limit, filling the entire editor viewport
 - **Dynamic Greeting**: Automatically changes based on time of day (Good morning, Good afternoon, It's late, etc.), displaying total word count (actual workspace count) and today's new words
 - **Work Overview**: At a glance view of In Progress (with time-limited task progress), In Draft, On Hold, and Completed works; drafting, paused, and completed works without a series display an **Unassigned** badge
-- **Data Panel**: Right column displays efficiency overview, 365-day heatmap, and 30-day trend
+- **Data Panel**: Right column displays efficiency overview, 365-day heatmap (adapting displayed weeks to container width), and 30-day trend
 - **Narrow Screen Adaptation**: Automatically switches to single-column layout when editor width is < 1200px
 - **Quick Create**: The "+ Create New Work" button on the right side of the greeting area opens a dialog to fill in metadata and automatically creates a folder and work info file
 
@@ -672,7 +677,7 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 
 1. Clear any text selection and place the cursor immediately before the manuscript text that should move into the next chapter. The cursor cannot be inside YAML frontmatter, and manuscript content must remain after it.
 2. Open the Command Palette and run **Split Chapter at Cursor**, or assign the command under **Settings → Hotkeys**.
-3. The plugin first derives the next name from current chapter naming rules. For short fiction or an unrecognized filename, it asks you to enter a name. If the suggested name already exists, it also asks for another name and never overwrites the existing file.
+3. The plugin first derives the next name from current chapter naming rules. For short fiction or an unrecognized filename, it asks you to enter a name. If the suggested next chapter already exists in the same folder, you can choose **Insert & shift** to save the split text as the next chapter and automatically cascade subsequent consecutive chapter numbers (preserving title styles and wikilinks, and rolling back on filename collisions), or enter another name manually without ever overwriting an existing file.
 4. Choose a chapter template using the normal template workflow. The new chapter keeps the complete template first, then appends the text after the cursor beneath the template body; the source chapter retains only the text before the cursor.
 5. When complete, the new chapter opens with the caret at the boundary between the template and moved text. If the source changes during the operation, the split aborts or preserves recoverable source content instead of silently overwriting concurrent edits.
 
@@ -780,45 +785,53 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 ### Foreshadowing Management
 
 #### Overview
-- **Mark Foreshadowing**: Flag plot threads that need to be resolved.
-- **Multi-Stage Resolution**: Track foreshadowing through progressive stages (`[Stage]`) until final resolution (`[Resolved]`), matching the organic flow of long-form storytelling.
-- **Multi-Chapter Links**: Each progress update links to one chapter. A full resolution can link to multiple chapters.
-- **Workbench Foreshadowing Board**: Dedicated board view inside Writing Workbench categorized into **Pending Resolution** (including entries with progress updates), **Resolved**, and **Abandoned** sections with collapsible groups.
-- **Tag Categories**: Organize and filter foreshadowing with tags.
+- **Planned Foreshadowing**: Create foreshadowing entries in advance with **Add Foreshadowing** in the Foreshadowing sidebar or Workbench board before writing any manuscript text (status: **Planned**). When you later mark text in a chapter and select that entry, its excerpt is automatically linked and the status transitions to Unresolved.
+- **Mark & Merge in Editor**: Flag plot threads directly from selected text; the "existing foreshadowing" picker uses a searchable dropdown supporting multi-keyword filtering and keyboard selection for quick merging (including Planned entries).
+- **Visual Edit Modal & Star Marking**: Cards in both the Foreshadowing sidebar and Workbench board support **star** toggles for important entries and open a visual edit modal to update descriptions, tags, status, planned recovery targets, planted excerpts, and recovery logs.
+- **Multi-Stage & In-Place Resolution**: Track foreshadowing through progressive stages (`[Stage]`) until final resolution (`[Resolved]`), with support for linking multiple chapters. Right-click selected text in the editor → **Resolve Foreshadowing Here** (also available via the Command Palette) to search for a foreshadowing entry and record a stage update or full resolution linked to the current chapter and selection.
+- **Planned Recovery & Automatic Reminders**: Set a **Planned Recovery** target by **Chapter (Number)**, **Chapter Range (Numbers)**, **Timeline Node**, or **Timeline Range**; when approaching, due, or overdue at the active chapter, the Chapter Status panel displays **Planned Recovery Reminders** with click-to-resolve navigation.
+- **Workbench Board & Enhanced Filtering**: Categorized into collapsible **Pending Resolution** (Planned, Unresolved, and Resolution in Progress), **Resolved**, and **Abandoned** sections, with an independent multi-select tag filter bar, unified keyword-tag search bar, recent search history, and star filtering. **Abandoned** entries no longer highlight or trigger hover popovers in the editor.
 - **Smart Jump & Highlight**: Click any foreshadowing card to automatically open the note and flash-highlight the target line.
 
 #### How to Use
 
-##### Marking Foreshadowing
-1. Select the text you want to mark
-2. Right-click → `Mark as Foreshadowing`
-3. Or use a keyboard shortcut (must be customized in settings)
-4. Enter the foreshadowing description and tags
-5. Click save
+##### Marking & Planning Foreshadowing
+- **Mark from Manuscript Text**:
+  1. Select the text you want to mark.
+  2. Right-click → `Mark as Foreshadowing` (or use a customized hotkey).
+  3. Enter the description and tags, or select an existing entry (including **Planned** entries) from the searchable dropdown to merge the excerpt.
+  4. Optionally configure **Planned Recovery** (chapter number, chapter range, timeline node, or timeline range), then save.
+- **Plan Ahead (Planned Status)**:
+  1. Click **Add Foreshadowing** in the Workbench **Foreshadowing Board** or sidebar **Foreshadowing** panel.
+  2. Enter the description, tags, and optional **Planned Recovery** target, then save to create a **Planned** entry with no planted excerpt yet.
+  3. Later, when marking manuscript text, select this Planned entry to attach the excerpt and transition it to Unresolved.
 
-##### Viewing & Managing Foreshadowing
+##### Viewing, Filtering & Visual Editing
 - **Method 1: Workbench Foreshadowing Board (Recommended)**
   1. Open Writing Workbench and switch to the **Foreshadowing Board** tab.
-  2. View entries grouped under **Pending Resolution**, **Resolved**, and **Abandoned**.
-  3. Filter entries in real-time using the top keyword search input.
+  2. View entries grouped under **Pending Resolution** (Planned + Unresolved + Resolution in Progress), **Resolved**, and **Abandoned**.
+  3. Filter entries in real time using the top unified search bar (Enter to add multi-keyword tags, shared recent search history, and star filter) and the independent multi-select tag filter bar.
+  4. Click the star icon on any card to mark it important, or click the edit icon to open the visual edit modal for descriptions, tags, planned recovery targets, and planted/recovery logs.
 - **Method 2: Sidebar Foreshadowing Panel**
   1. Click the left Ribbon icon (bookmark icon) or command palette → `Toggle Foreshadowing Panel`.
-  2. Filter by status and tags.
+  2. Uses the same unified search bar and star toggle at the top, followed by single-select status filters and multi-select tag filters; cards also support starring and visual editing.
 
 ##### Resolving & Advancing Foreshadowing
-1. Click **Resolve…** on a foreshadowing card or sidebar entry.
-2. Choose **Progress Update** to record progress and link a chapter. The entry shows **Resolution in Progress**. If you enter multiple chapters, the update uses the first one.
-3. Choose **Full Resolution** to mark the entry **Resolved**. Separate multiple chapter filenames with commas.
-
+- **From Cards or Chapter Status Reminders**:
+  1. Click **Resolve…** on a foreshadowing card, sidebar entry, or **Planned Recovery Reminders** item in the Chapter Status panel.
+  2. Choose **Progress Update** to record progress and link a chapter (status becomes **Resolution in Progress**; if multiple chapters are entered, the first one is used).
+  3. Choose **Full Resolution** to mark the entry **Resolved** (separate multiple chapter filenames with commas).
+- **Resolve Directly from Editor Selection**:
+  1. Select the passage in a chapter that resolves or advances a foreshadowing thread (optional).
+  2. Right-click → **Resolve Foreshadowing Here**, or run `Resolve Foreshadowing Here` from the Command Palette.
+  3. Search and pick the target foreshadowing entry, enter or adjust the resolution note, and submit to link the current chapter and selected excerpt automatically.
 - **In the Foreshadowing File**:
-  1. Open the foreshadowing file (default: `Foreshadowing.md`).
-  2. Place the cursor on the entry.
-  3. Command palette → `Mark Foreshadowing as Resolved`.
-  4. Select the resolution chapter.
+  1. Open the foreshadowing file (default: `Foreshadowing.md`) and place the cursor on the entry.
+  2. Command palette → `Mark Foreshadowing as Resolved`, then select the resolution chapter.
 
 #### Related Settings
 - **Foreshadowing File Name**: Default `Foreshadowing`, customizable
-- **Enable Foreshadowing Hover Cards**: Off by default; displays background highlights and cards for linked original text (including quick star/unstar toggling). Disabling hides both. Enabled lore cards take priority where annotations overlap.
+- **Enable Foreshadowing Hover Cards**: Off by default; displays background highlights and cards for non-abandoned linked original text (including quick star/unstar toggling). Disabling hides both. Enabled lore cards take priority where annotations overlap.
 - **Default Tags**: Preset common tags (default: Character, Plot, Worldbuilding, Item, Clue)
 
 ---
@@ -826,38 +839,40 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 ### Timeline Management
 
 #### Overview
-- **Timeline Records**: Records the story's chronological progression, supporting multiple event types grouped inside a single time node
-- **Type Categories & Unified Colors**: Main plot, side plot, flashback, foreshadowing, hidden plot, and custom types share a unified accent color palette across the waterfall board, Pending Events, horizontal trajectory, and sidebar
-- **Pending Events & Time TBD Nodes**: Keep unscheduled plot points in Pending Events (with blank cards and stars), drag events in either direction between Pending Events and the timeline, or create **Time TBD** nodes and fill in their times later
-- **Chapter Association**: Records which chapter an event occurs in, isolating duplicate chapter names across volumes
-- **Per-Event Lore Associations**: Link multiple characters, locations, or other lore entries independently to each event (with legacy node-level compatibility)
-- **Quick Add**: Add events quickly from selected text
+- **Timeline Records & Free Mixed-Type Ordering**: Records the story's chronological progression; events of different types or untyped events within the same time node can be freely interleaved and reordered without being regrouped by type (fully backward-compatible with legacy `**Type**:` section headers).
+- **Multi-Node Major Events & Spanning Events**: Create global **Major Events** spanning across multiple timeline nodes, and optionally set **Continues to end node** when adding or editing regular or pending event cards. Trajectory renders a dedicated **Major Events** lane at the top and spans multi-node events across columns; Waterfall renders a left vertical span gutter with hover tooltips, covered-node highlighting, and type/lore filter integration.
+- **Theme-Harmonized Palette**: Event types (8 high-contrast interleaved hues) and lore badges (16 soft hues) derive dynamically from the active theme's accent color (`oklch`), blending naturally into light/dark and muted themes; untyped events and major events use neutral styling distinct from the first configured type.
+- **Pending Events & Time TBD Nodes**: Keep unscheduled plot points in Pending Events (with blank cards and stars), drag events in either direction between Pending Events and the timeline, or create **Time TBD** nodes and fill in their times later.
+- **Chapter Association & Append Drag**: Records which chapter an event occurs in while isolating duplicate chapter names across volumes; on desktop, holding `Ctrl` (`Cmd` on macOS) while dragging an unassociated chapter onto an event card appends the chapter to additional or non-adjacent events.
+- **Per-Event Lore Associations & Dynamic Evolution Projection**: Link multiple characters, locations, or other lore entries independently to each event (compatible with legacy node-level links). You can also enable **Show on timeline** on lore attribute changes, relation changes, ended relations, and lore exits to project them directly onto the timeline waterfall and lore trajectory with click-to-edit navigation.
+- **Quick Add & Searchable Pickers**: Add events quickly from selected text; pickers for existing time nodes, chapters, lore entries, and event types across modals support multi-keyword live filtering, keyboard navigation, and direct custom creation.
 
 #### How to Use
 
-##### Adding a Timeline Event
+##### Adding a Timeline Event, Node, or Major Event
 **Method 1: From Selected Text**
-1. Select text describing an event
-2. Right-click → `Add to Timeline`
-3. Enter the time and type, or pick an existing time node to append. Use **Link Chapter** to associate chapters with an event and **Link Lore Entry** to link lore to the event.
+1. Select text describing an event.
+2. Right-click → `Add to Timeline`.
+3. Search and select an existing time node or enter a new time, pick or create an event type, and optionally configure **Continues to end node**, **Link Chapter**, and **Link Lore Entry** via searchable pickers.
 4. Use the minus buttons to remove links, then click Save.
 
-**Method 2: In the Timeline Panel or Pending Events**
-1. Open the Timeline panel and click **Add Event**, or add an event / blank card in the Workbench timeline's **Pending Events** panel.
-2. The Pending Events modal lets you choose or create an event type and select multiple lore entries via a searchable picker in one step.
-3. Save to add the card; drag cards from Pending Events onto timeline nodes, or drag timeline events back into Pending Events.
+**Method 2: In the Timeline Board or Sidebar**
+1. Open the Timeline panel and click **Add Event**, use the top-right **New Timeline Node** / **New major event** shortcuts in the Workbench Timeline board, click **Add event card** directly from an existing node's menu, or add an event / blank card in **Pending Events**.
+2. Pending Events and node forms let you select or create an event type, set an optional end node, and pick chapters and multiple lore entries in one dialog.
+3. Drag cards from Pending Events onto timeline nodes, or drag timeline events back into Pending Events.
 
 ##### Viewing and Managing the Timeline
 1. Click the left Ribbon icon (clock icon) or run **Toggle Timeline Panel**; switch to the **Timeline** tab in the Workbench for full board management.
-2. In both the sidebar and Workbench, select multiple **types** and **linked lore entries**. Each row matches any selected option, and the two rows apply together. Click an option again to deselect it; **All Types** or **All Lore** clears only its own row. Sidebar and Workbench selections are independent and clear when switching works. Switching between Waterfall and Trajectory keeps the Workbench selections.
-3. Click an event card title to open the timeline file and precisely locate and highlight that entry. The Writing Workbench timeline board supports the same navigation.
-4. The Workbench timeline sidebar contains **Pending Events** and **Unassociated Chapters** (scrolling independently), and can be collapsed on phones and tablets to give the main timeline more room. **Unassociated Chapters** supports ascending/descending order and preserves the same volume order used by All Chapters and Chapter Overview.
-5. Each waterfall event card displays its type badge, linked lore badges, and a persistent lore edit button at the bottom: click the type badge to switch types quickly, and hover or click a lore badge to preview the entry.
-6. Node-level actions: press and hold a node's dot to drag the entire node and its events together; click the edit button on a vertical node to update the node and its events in one dialog; delete an entire node while keeping its linked chapter files intact.
+2. In both the sidebar and Workbench, select multiple **types** and **linked lore entries** (mobile Timeline filters and form selectors use lightweight anchored downward dropdowns instead of full-screen native pickers). Each row matches any selected option, and the two rows apply together. Click an option again to deselect it; **All Types** or **All Lore** clears only its own row. Sidebar and Workbench selections are independent and clear when switching works, while switching between Waterfall and Trajectory keeps Workbench selections.
+3. Click an event card title to open the timeline file and precisely locate and highlight that entry. Click a projected lore evolution or exit card to jump straight to editing that lore entry's corresponding tab.
+4. The Workbench timeline sidebar contains **Pending Events** and **Unassociated Chapters** (scrolling independently), and can be collapsed on phones and tablets to give the main timeline more room. **Unassociated Chapters** supports ascending/descending order and preserves the same volume order used by All Chapters and Chapter Overview. Drag a chapter onto an event card to link it; on desktop, hold `Ctrl` (`Cmd` on macOS) while dropping to append the chapter to that event without replacing its existing events.
+5. On both scheduled and pending event cards, actions are consolidated into the **star** toggle and the **`⋯` More actions** menu (also accessible via right-click on desktop), where you can search and link multiple chapters or lore entries, change event type, set **Continues to end node**, or delete the event; waterfall card heights adapt compactly to content. You can also click the type or lore badges at the bottom to inspect or edit quickly.
+6. In the vertical view, clicking outside after adding or editing an event saves it; dropping a chapter immediately afterward waits for the save to finish before linking, failed saves keep your input for retry, and external edits trigger conflict protection.
+7. Node-level actions: press and hold a node's dot to drag the entire node and its events together; use the node menu to **Add event card**, **Edit timeline node**, or **Delete entire node** (keeping linked chapter files intact).
 
-##### Horizontal Lore Trajectory
+##### Horizontal Trajectory (Lore Trajectory / Type Trajectory)
 
-Select **Trajectory** in the Workbench timeline to view events across time nodes and per-event lore lanes. Click a description to edit, press Enter for a new line, and click outside to save while keeping the canvas position and zoom. Copies of the same event across lore lanes update together. Event cards linked to chapters include an inline chapter summary toggle so you can expand the chapter synopsis on demand.
+Select **Trajectory** in the Workbench timeline (use the top-right toggle to switch between **Lore Trajectory** and **Type Trajectory**). A dedicated **Major Events** lane sits at the very top, while lanes below group events by associated lore or event type (including a separate Undefined type lane), with spanning events extending across their covered columns. Click a description to edit, press Enter for a new line, and click outside to save while keeping the canvas position and zoom; copies of the same event across lore lanes update together. Event cards linked to chapters include an inline chapter summary toggle, and projected lore evolution/exit cards appear along their lore lanes with click-to-edit navigation.
 
 - **Navigation**: On desktop, drag blank space to pan, use the wheel to zoom, and double-click blank space to restore 100%. On phones and tablets, drag non-editing areas with one finger to pan and pinch with two fingers to zoom. Tap a description to edit or a chapter name to open it.
 - **Fullscreen (phones and tablets only)**: Use the expand button at the top right of the trajectory to view and edit across the application window. Portrait devices show a landscape layout. Use the exit button or Escape to return while keeping the viewport.
@@ -867,26 +882,19 @@ Select **Trajectory** in the Workbench timeline to view events across time nodes
 
 ##### Timeline File Format
 ```markdown
-## Day 1
+## Day 1 <!-- wn-node: nd_demo01 -->
 
-**Type**：Main
-
-- The protagonist leaves home and embarks on an adventure [[Chapter 1]] <!-- wn-lore: Protagonist -->
-
-**Type**：Subplot
-
-- The tavern keeper receives a sealed letter [[Chapter 1]] <!-- wn-lore: Tavern Keeper -->
+- The protagonist leaves home and embarks on an adventure [[Chapter 1]] <!-- wn-type: Main --> <!-- wn-lore: Protagonist -->
+- The tavern keeper receives a sealed letter [[Chapter 1]] <!-- wn-type: Subplot --> <!-- wn-end: Day 3 --> <!-- wn-lore: Tavern Keeper -->
 
 ---
 
-## Day 3
+## Day 3 <!-- wn-node: nd_demo02 -->
 
-**Type**：Main
-
-- The protagonist meets a mysterious old man at the tavern [[Chapter 5]] <!-- wn-lore: Protagonist, Mysterious Old Man -->
+- The protagonist meets a mysterious old man at the tavern [[Chapter 5]] <!-- wn-important --> <!-- wn-type: Main --> <!-- wn-lore: Protagonist, Mysterious Old Man -->
 ```
 
-> A single time node can contain multiple `**Type**` groups for different event types. `<!-- wn-lore: ... -->` comments are managed by the plugin to store per-event lore associations without altering node headings or being treated as chapter links. Legacy block-level `<!-- wn-lore: ... -->` comments remain supported as a fallback.
+> Inline comments (`<!-- wn-type: ... -->`, `<!-- wn-end: ... -->`, `<!-- wn-lore: ... -->`, `<!-- wn-important -->`) store per-event types, end nodes, lore links, and star markers so events of different types can be freely ordered inside the same node; `<!-- wn-node: ... -->` keeps stable node references across renames or reorders, and global Major Events are persisted in a dedicated section of the same timeline note. Legacy `**Type**:` section headers and block-level `<!-- wn-lore: ... -->` comments remain fully supported.
 
 #### Related Settings
 - **Timeline File Name**: Default `Timeline`, customizable
@@ -930,7 +938,7 @@ Select **Trajectory** in the Workbench timeline to view events across time nodes
 
 ### Lore Management
 
-Lore Management brings inline quick reference, the relationship graph, and the standalone Lore Overview under one category. All three use the same lore files and cache.
+Lore Management brings inline quick reference, the Workbench Lore Board (Card overview / Appearances / Relation graph), the standalone relationship graph, and the standalone Lore Overview under one category. All views share the same lore files and cache, and support dynamic **State Evolution** and **Exit Tracking**.
 
 #### Lore Quick Reference
 
@@ -938,8 +946,9 @@ Lore Management brings inline quick reference, the relationship graph, and the s
 - **Nested Lore Database**: The lore folder supports subdirectories at any depth, and the plugin automatically scans Markdown documents within them
 - **Auto Annotation**: Create lore entries using level-2 headings (`##`) in categorized documents, and add `**Alias**: xxx` in the body. When you type canonical names or aliases in your novel text, the system automatically adds a dashed underline
 - **Single-File Entries**: If a lore document has no level-2 headings, the plugin treats its filename as one lore entry, supporting a one-file-per-entry organization style
-- **Hover/Tap Quick Reference**: Hover over annotated text on desktop or tap it on mobile to open a small window precisely positioned to that entry — no need to leave the editing page
-- **Right-Click "Write & Build"**: Select a new item or character name in the editor, right-click "Add as New Lore Entry," and quickly enter it in a dialog
+- **Chapter-Aware Hover/Tap Quick Reference**: Hover over annotated text on desktop or tap it on mobile to open a small window precisely positioned to that entry — no need to leave the editing page. When an entry has evolution history, the hover popover automatically displays its **Chapter state** for the active chapter with a one-click toggle to view the **Latest state** or jump **Back to chapter**
+- **Three-Tab Modal & Right-Click "Write & Build"**: Add and Edit Lore modals use a unified **Base Profile | Evolution | Relations** three-tab layout with live keyword filtering, searchable select-or-create pickers (category, type, related lore), and safe one-click deletion; right-click selected text in the editor → **Add as New Lore Entry** to enter it rapidly
+- **Dynamic State Evolution & Exit Tracking**: Record attribute changes (including strikethrough attribute clearing), relation changes, and ended relations by **Whole book**, **Single chapter**, **Chapter range**, **Volume**, **Time node**, or **Time range**, and mark **Exited** status with an optional exit scope in Base Profile. All evolution data is stored in plain Markdown, and each change or exit can optionally toggle **Show on timeline** to project onto the timeline waterfall and lore trajectory
 - **Alias Support**: In each entry body, use `Alias: xxx` or `别名：xxx`; the label may be bold, and either English or Chinese colons work. Separate multiple aliases with commas, enumeration commas, semicolons, slashes, or vertical bars; each alias maps to that entry
 
 ##### How to Use
@@ -950,15 +959,28 @@ Lore Management brings inline quick reference, the relationship graph, and the s
 3. Enter the name of the folder for lore files (default: "Lore")
 4. Create this folder under each work's directory and place categorized lore documents in it
 
-###### Creating Lore Documents (Dictionary Outline Mode)
-Create categorized documents under the lore folder, using `## Level-2 Headings` as the canonical entry name:
+###### Creating Lore Documents (Dictionary Outline Mode & State Evolution)
+Create categorized documents under the lore folder, using `## Level-2 Headings` as the canonical entry name. To track evolving attributes, relationships, or character exits in plain Markdown (which can also be authored entirely via the visual modal):
 
 ```markdown
 # Characters
 
 ## Zhang San
-The protagonist, a young swordsman.
 **Alias**: Brother San, Xiao Zhang
+**Type**: Protagonist
+**Exit**: Yes (Chapter: Chapter 120)
+The protagonist, a young swordsman.
+**Realm**: Qi Condensation Stage 3
+
+### Evolution
+#### Realm
+- Foundation Establishment (Chapter: Chapter 35 ~ Chapter 79) <!-- wn-tl:1 -->
+- Golden Core (Timeline: Sect Tournament) <!-- wn-tl:1 --> <!-- wn-important -->
+- ~~Realm~~ (Chapter: Chapter 120)
+
+### Relations
+- **Close Friend**: Li Si
+- ~~**Master-Disciple**: Elder Xuanji~~ (Chapter: Chapter 1 ~ Chapter 40 | End: Chapter: Chapter 40) <!-- wn-end-tl:1 -->
 
 ## Li Si
 The villain, cunning and treacherous.
@@ -969,32 +991,40 @@ Supporting character, a loyal companion.
 ```
 
 > **Tips**:
-> - Each level-2 heading (`##`) is a separate entry; the heading text is the canonical name
-> - When level-2 headings exist, level-1 (`#`) and level-3 (`###`) headings are not treated as separate entries
-> - If the entire file has no level-2 heading, its filename becomes the only entry name; aliases can still be added in the body or frontmatter
+> - Each level-2 heading (`##`) is a separate entry; the heading text is the canonical name. When level-2 headings exist, level-1 (`#`) and level-3 (`###`) headings are not treated as separate entries
+> - If the entire file has no level-2 heading, its filename becomes the only entry name; aliases, `### Evolution`, and `### Relations` are still supported
 > - Lore files may be organized in nested subfolders under the configured lore folder
 > - Aliases must be in the body of their level-2 entry. Use `Alias: xxx` or `别名：xxx` (bolding is optional); separate multiple aliases with commas, enumeration commas, semicolons, slashes, or vertical bars
+> - `<!-- wn-tl:1 -->`, `<!-- wn-end-tl:1 -->`, and `<!-- wn-important -->` comments are managed automatically when you toggle "Show on timeline" or star an evolution/exit item to project it onto the timeline
 
 ###### Using Lore Quick Reference
 1. Type a character name or alias in your text (e.g., "Zhang San" or "Brother San")
 2. The text will automatically display a dashed underline
-3. Hover to preview the lore card content, precisely positioned to the corresponding entry
+3. Hover or tap to preview the lore card content; if the entry has dynamic evolution, switch between **Chapter state** and **Latest state** at the top, or click **View evolution history** inline on evolved attributes and relations
 
 ###### Rebuild Lore Cache
 When lore files or chapters already exist but lore highlighting, Workbench statistics, or the relation graph have not updated correctly, run **Command Palette (Ctrl/Cmd + P) → `Rebuild Lore Cache`**. It rescans lore entries, refreshes chapter lore-reference statistics in bulk, and refreshes editor highlights, the Workbench, and the relation graph.
 
-###### Right-Click to Add New Lore
-1. Select a new name in the editor (e.g., "Xuan Tie Sword")
-2. Right-click → **Add as New Lore Entry**
-3. Fill in the lore name, select a categorized document, add aliases and description in the dialog
+###### Right-Click to Add & Edit Lore (Three-Tab Modal)
+1. Select a new name in the editor (e.g., "Xuan Tie Sword") or trigger via command/menu.
+2. Right-click → **Add as New Lore Entry**.
+3. In the **Base Profile** tab, enter the lore name, pick or create a category and type via searchable dropdowns, add aliases and description, and optionally mark **Exited** with an **Exit scope** (and **Show on timeline**).
 4. (Optional) Click **Select Template** to choose a Markdown file from your vault. The 10 most recently used templates remain available below for quick use; removing a record leaves the template file intact. Heading sections and field lines (e.g., `### Biography`, `**Age**: 20`, or `Identity: Scholar`) become editable fields; aliases, types, and relations use the existing controls. Saving adds the template content as sections within the same lore entry and leaves the template file unchanged. Edits survive template switches within the current dialog; closing the dialog discards the drafts.
-5. Click save; the lore entry is automatically written to the corresponding categorized document
+5. Switch to **Evolution**, click **Add attribute**, and record attribute changes (or strikethrough clears) scoped by chapter, chapter range, volume, time node, or time range, with live keyword filtering and per-change **Show on timeline** toggles.
+6. Switch to **Relations** to add or search existing lore entries, set effective scopes, optionally toggle **End relation** with an **Ended at** node, and independently control **Show on timeline**.
+7. When editing an existing entry, a safe **Delete** action is available in the footer (moves a single-file entry to trash or removes just that entry from a multi-entry document after confirmation).
 
 ###### Viewing and Editing Lore Cards
 
-Use **Settings → Writing Tools → Enable Lore Hover Cards** to control editor cards. Before this switch is explicitly set, desktop defaults to enabled and mobile to disabled; a manual setting applies across platforms. Hover over a lore name on desktop or tap it on mobile to view its card. Disabling cards keeps dashed annotations and navigation. Hover cards, Workbench cards, and Lore Overview share an edit dialog for names, types, aliases, descriptions, and relationships; headings and colon labels become separate fields. Saving updates the source document. Borrowed series lore is read-only and must be edited in its source work.
+Use **Settings → Writing Tools → Enable Lore Hover Cards** to control editor cards. Before this switch is explicitly set, desktop defaults to enabled and mobile to disabled; a manual setting applies across platforms. Hover over a lore name on desktop or tap it on mobile to view its card. Disabling cards keeps dashed annotations and navigation. Hover cards, Workbench cards, and Lore Overview share the three-tab edit dialog for base fields, evolution, exits, and relationships; headings and colon labels become separate fields. Lore cards show the latest state of each attribute and relationship with inline history expansion. Saving updates the source document. Borrowed series lore is read-only and must be edited in its source work.
 
 The board and Lore Overview also have a separate large-card preview setting (off by default), with controls for hover activation, persistence, and the maximum number of previews. It is independent of lore-name cards in the editor.
+
+###### Workbench Lore Board & Appearances View
+
+The Workbench **Lore** board offers **Card overview** (the default view), **Appearances**, and **Relation graph**, with a unified keyword search bar (Enter-to-add tags and shared recent history), category filtering, an **Important only** star filter, and multi-dimensional sorting (filter and sort preferences are remembered):
+- **Card overview**: Browse and edit lore cards, inspect latest effective states, expand inline evolution histories, and toggle star importance directly on cards.
+- **Appearances** (upgraded from the former Table view): Summarizes each entry's **Appearances** (chapter count and total mentions), **First appearance**, **Latest / Gap** ("long absent" reminders or **Exited** badge, which suppresses absence warnings), and a full-book **Distribution** heat strip. Supports sorting ascending/descending by Default, Mentions, Chapters, First, Latest, or Absent, toggling **Include unappeared**, expanding chapter details in actual chapter order (highlighting first-appearance, most-frequent, exit, and state/relation evolution chapters), and using a compact card layout on mobile.
 
 ##### Related Settings
 - **Lore Folder Name**: Default `Lore`, customizable
@@ -1005,22 +1035,21 @@ The board and Lore Overview also have a separate large-card preview setting (off
 
 ##### Overview
 - **Auto Relationship Parsing**: Generate a relationship graph of characters with a single click, based on the mutual mentions parsed by "Lore Quick Reference" (dashed lines).
-- **Explicit Relationship Definition**: In the character lore Markdown files, use `### Relations` or `### 关系` to establish explicit relationships (solid lines). It supports unordered lists, such as `- [Target Character]: Relationship Description`.
-- **Customizable Styles**: Highly customizable appearance (colors, lines, dashes, etc.), which can be deeply modified via CSS Snippets.
-- **Complete Example**: Copy and customize the [complete Lore Graph CSS snippet example](LORE_GRAPH_CSS_EXAMPLE.css), which applies to both the standalone graph and Workbench Full Lore Graph.
+- **Explicit Relationship Definition**: In the character lore Markdown files, use `### Relations` or `### 关系` to establish explicit relationships (solid lines). It supports unordered lists, such as `- **Relation**: Target Character`.
+- **Active Intervals & Separate Concurrent Arcs**: Displays only relationships that remain active at the latest story progress (hiding expired or ended relations), and renders multiple concurrent relationships between the same pair as separate curved lines.
+- **Theme-Harmonized Colors & Custom Styles**: Node type colors derive from the active theme's accent color (`oklch`, while keeping protagonist highlights), and support deep customization via CSS Snippets; copy and customize the [complete Lore Graph CSS snippet example](LORE_GRAPH_CSS_EXAMPLE.css), which applies to both the standalone graph and Workbench Full Lore Graph.
 - **Dynamic Interaction**: Double-click to jump to the character document, scroll wheel to zoom, and right-click to pan the canvas. Hover to highlight related nodes and edges.
 - **Node Lore Cards**: On desktop, hover over a node for one second to preview its lore card, then move the pointer into the card to keep reading or use its controls. Available in both the Workbench and standalone graph, controlled by **Settings → Writing Tools → Enable Lore Hover Cards**. Borrowed series lore remains read-only; dragging, panning, or zooming closes the card.
 
 ##### How to Use
 
 ###### Open Lore Graph
-1. Right-click any document **inside the Lore folder**, and select **Open Relation Graph** from the context menu.
-2. The plugin will automatically infer the novel this document belongs to, load global characters, and open the graph view in the right sidebar.
+1. Right-click any document **inside the Lore folder**, and select **Open Relation Graph** from the context menu, or switch to **Relation graph** in the Workbench Lore board.
+2. The plugin will automatically infer the novel this document belongs to, load global characters, and open the graph view in the right sidebar or Workbench.
 
 ###### Define Explicit Relationships
-1. In the lore document (e.g., `Characters.md`), find the character heading where you want to add relationships (e.g., `## Protagonist`).
-2. Create a level-3 heading named `### Relations` under the character name.
-3. Fill it out in the following format (bold text represents the **Relation Name**, followed by a colon and target characters separated by commas):
+1. In the lore document (e.g., `Characters.md`), find the character heading where you want to add relationships (e.g., `## Protagonist`), or configure them visually in the **Relations** tab of the lore edit modal.
+2. If editing Markdown directly, create a level-3 heading named `### Relations` under the character name in the following format (bold text represents the **Relation Name**, followed by a colon and target characters separated by commas; optional scope parentheses and strikethrough endings are also supported):
 ```markdown
 ## John Doe
 **Alias**: Johnny
@@ -1029,8 +1058,9 @@ The board and Lore Overview also have a separate large-card preview setting (off
 ### Relations
 - **Childhood Friend**: Jane Doe
 - **Arch-nemesis**: Bob, Alice
+- ~~**Classmate**: Eve~~ (Chapter: Chapter 1 ~ Chapter 20 | End: Chapter: Chapter 20)
 ```
-4. The Lore Graph will parse `**Relation Name**: Target Name` and draw arrows and labels with solid lines in the graph.
+3. The Lore Graph parses active relationships and draws arrows and labels with solid lines in the graph.
 
 ##### Related Settings
 - **Collapse Subheadings in Hover Card**: For long quick-reference content, collapse level-3 and deeper subheadings by default and expand them on click.
@@ -1040,9 +1070,10 @@ The board and Lore Overview also have a separate large-card preview setting (off
 #### Lore Overview
 
 ##### Overview
-- **Direct Card Extraction**: Extracts all setting cards from the Lore Board into a dedicated side panel for intuitive reference across categories.
+- **Direct Card Extraction**: Extracts all setting cards from the Lore Board into a dedicated side panel for intuitive reference across categories and latest states.
+- **Unified Search, Filtering & Sorting**: Integrates the Workbench search bar (Enter-to-add multi-keyword tags and shared recent search history), plus category filtering, an **Important only** star filter, and multi-dimensional sorting (synced/remembered alongside the Lore Board) using a lightweight anchored dropdown menu.
 - **Collapsible Category Groups**: Groups cards under collapsible headers showing the category name and item count, matching the Chapter Overview volume grid experience.
-- **Editing and Saving**: Click the pencil to open the shared lore edit dialog and save explicitly to update the source document. Closing it discards drafts. Borrowed series lore is read-only.
+- **Editing and Saving**: Click the pencil to open the shared three-tab lore edit dialog and save explicitly to update the source document. Closing it discards drafts. Borrowed series lore is read-only.
 - **Click-to-Locate Navigation**: Click any lore card title to open the source setting note in a split pane and jump directly to highlighted keyword position.
 - **Immersive Mode Component**: Can be slotted into any Immersive Mode layout slot for real-time reference and note-taking during full-screen writing.
 
@@ -1056,6 +1087,7 @@ The board and Lore Overview also have a separate large-card preview setting (off
 
 #### Overview
 - **Sidebar Mounting**: The original Chapter Overview panel is still available, mainly used to be mounted in Obsidian's left or right sidebars as an auxiliary view, or as a dedicated component in **Immersive Mode**.
+- **Unified Search & Star Filter**: Integrates the Workbench search bar at the top, supporting Enter-to-add multi-keyword tags, shared recent search history, and star filtering for important chapters.
 - **Volume Grouping Support**: Recognizes volume subdirectories within the novel folder. When volumes exist, it automatically displays collapsible volume headers with chapter counts, perfectly matching the Workbench corkboard.
 - **Status Labels**: Supports marking chapter status (To Write, Outline, Draft, Revising, Final) and directly editing chapter summaries (saved to the frontmatter `synopsis` field).
 - **Word Count**: Each card displays the chapter word count at the bottom.
@@ -1112,8 +1144,8 @@ The board and Lore Overview also have a separate large-card preview setting (off
 #### Overview
 - **Multi-Scope Search**: Supports global search, current book search, and custom scope search
 - **Current Book**: Automatically identifies the work directory of the currently open file and only searches files within that directory
-- **Custom Scope**: Tree-view multi-select to choose multiple folders and files as the search scope
-- **Result Preview**: Displays context snippets around matched keywords with highlighted matches
+- **Custom Scope**: Tree-view multi-select to choose multiple folders and files as the search scope; folders lazily render child items on expand to keep large vaults responsive
+- **Result Preview & Pagination**: Displays context snippets around matched keywords with highlighted matches, and paginates large result sets with incremental "Load more" loading
 - **One-Click Jump**: Click a search result to jump directly to the matching position in the corresponding file
 
 #### How to Use
@@ -1163,8 +1195,8 @@ Chapter goals, counts, and status summaries follow the current eligible chapter,
 ##### View Historical Statistics
 
 1. Click **View Historical Statistics** in the panel
-2. A detailed historical data window opens
-3. You can view statistics for any date
+2. A detailed historical data window opens (using anchored downward dropdown filters)
+3. View statistics for any date; the 30-day bar chart displays a continuous calendar ending today
 
 Click a day in a heatmap or daily bar chart on the homepage, Writing Status panel, or history view to open **Daily Writing Stats**. It shows active hours, total time, focus time, slack time, net words, and writing speed. Deletions reduce net words, which can be negative.
 
@@ -1189,6 +1221,7 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 | Lore, timelines, foreshadowing, tasks, custom proofreading dictionaries | Their vault Markdown documents; plugin-data backups do not replace these files |
 | Word-count cache, downloaded official dictionaries | Device-local caches that can be rebuilt or downloaded again |
 | Native File Recovery snapshots | Current device's Obsidian File Recovery storage; absent from `data.json` and history-backup JSON. Export versions for long-term retention |
+| Fast Note Sync cloud snapshots | When Snapshot Provider is set to Fast Note Sync (Cloud), historical versions fetched from your sync server for cross-device comparison, replay, and restoration |
 
 ---
 
@@ -1196,7 +1229,7 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 
 #### Opening and Comparing
 
-1. Enable Obsidian's **File Recovery** core plugin and wait for initialization. Snapshot availability depends on its save interval, retention period, and compatibility with the installed Obsidian version.
+1. **Choose Snapshot Provider**: Defaults to Obsidian's **File Recovery (Local)** core plugin (enable it and wait for initialization; availability depends on its save interval, retention period, and host compatibility). If you also use the third-party **Fast Note Sync** plugin and its server, go to **Settings → Data Output → Chapter Snapshot Source**, switch **Snapshot Provider** to **Fast Note Sync (Cloud)**, and configure **Server URL**, **Cloud Vault Name** (leave empty to default to the current vault name), and **API Token** (or click **Read from Plugin** and **Test Connection**) to use cloud history across devices.
 2. Open a Markdown chapter and run **Compare Current Chapter with Snapshot**. You can also select **Compare Snapshot** on a chapter-status event in **Writing Journey**. Events without a recorded snapshot, or snapshots that have expired, show an unavailable message.
 3. Choose the current draft or a retained version on each side. Inspect text changes and YAML attribute differences, navigate between differences, show only differences, swap sides, or use single-side view. Deleted files can still have readable historical snapshots, but have no live current draft.
 
@@ -1211,7 +1244,7 @@ Select **Replay Mode** to browse loaded versions in save-time order. Play/pause,
 - **Restore** replaces the entire chapter, including YAML, after confirmation. An existing chapter is backed up to a native snapshot first; a failed backup aborts restoration. A deleted chapter can be recreated only when its original path is known, the parent folder exists, and the path is unoccupied.
 - Restoration aborts if content, file identity, or snapshot scope changes during the operation, or open editors contain conflicting unsaved text. If the original location is uncertain, export and review the version manually.
 
-> **Sync and Backup Scope**: Native snapshots are available only on the device that created them; they do not sync with `data.json` or Writing Journey. A retained journey reference does not guarantee the snapshot text still exists. Export versions you need to keep and back them up separately.
+> **Sync and Backup Scope**: Local native snapshots are available only on the device that created them; they do not sync with `data.json` or Writing Journey. To compare or restore snapshot history across devices, configure Fast Note Sync under **Settings → Data Output → Chapter Snapshot Source**. A retained journey reference does not guarantee the snapshot text still exists. Export versions you need to keep and back them up separately.
 
 ---
 
@@ -1250,10 +1283,10 @@ Select **Replay Mode** to browse loaded versions in save-time order. Play/pause,
 - **Mobile Exclusive**: Displays floating word count and focus timer window on mobile devices.
 - **Real-Time Updates**: Automatically updates word count and target percentage while editing; enabling the focus timer also displays elapsed focus time and session writing speed.
 - **Edge Docking & Auto-Collapse**: Dragging to left/right screen edges (≤35px) automatically collapses the widget into a subtle semi-transparent handle (opacity 0.35) without obstructing typing; click or hover expands it back.
-- **Settings Customization**: Adjust the **Precise Focus Judgment Threshold** slider at the top of **Settings → Immersive Mode** on mobile to control idle timeout detection.
+- **Settings Customization**: The **Data Output** settings tab is now available on mobile (while OBS remains desktop-only); adjust the **Precise Focus Judgment Threshold** slider under **Settings → Data Output → Focus Judgment** to control idle timeout detection.
 
 #### How to Use
-1. Open **Plugin Settings → Immersive Mode**, enable **Show Focus Timer & Stats Floating Widget** at the very top, and select any of the nine stats under "Top Dashboard Display Toggles". The immersive data bar and floating widget share this selection.
+1. Open **Plugin Settings → Data Output → Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget**, and select any of the nine stats to display. The floating widget configuration is independent from the immersive mode top bar.
 2. The widget keeps the play/pause button on the left to control focus timing and shows the selected values on the right. Background colors distinguish Total, Focus, and Slack times. Stats wrap when the next value no longer fits, keeping each value on one line.
 3. Drag to left or right screen edge to trigger edge docking collapse.
 
@@ -1315,7 +1348,7 @@ For CSS examples and supported selectors, see the [OBS Overlay CSS Guide](OBS_OV
 ### Language Settings
 
 #### Overview
-- **Three Interface Languages**: Simplified Chinese, Traditional Chinese, and English, with an option to follow Obsidian
+- **Multilingual Support**: Simplified Chinese, Traditional Chinese, English, and Japanese (`日本語`), with an option to follow Obsidian
 - **Automatic Language Detection**: Automatically matches a supported language; choose one manually if detection does not match your preference
 - **Seamless Language Switching**: Custom document names are preserved when switching languages, old language documents are automatically matched, and no duplicates are generated
 - **Cross-Language Document Compatibility**: English mode can recognize old Chinese documents (e.g., `伏笔.md`), and Chinese mode can also recognize English documents
@@ -1326,7 +1359,7 @@ For CSS examples and supported selectors, see the [OBS Overlay CSS Guide](OBS_OV
 ##### Switch Language
 1. Open plugin settings → **General**
 2. Find the **语言/Language** option
-3. Select **Follow Obsidian**, **中文 (Chinese)**, **繁體中文 (Traditional Chinese)**, or **English** from the dropdown
+3. Select **Follow Obsidian**, **简体中文**, **繁體中文**, **English**, or **日本語** from the dropdown
 4. After switching, all panels, dialogs, and document labels update automatically
 
 > **Tips**:
@@ -1421,6 +1454,7 @@ This list matches the commands currently registered by the plugin. Commands mark
 ##### Foreshadowing, Timeline, Lore, and Proofreading
 - **Mark as Foreshadowing**
 - **Mark Foreshadowing as Resolved**
+- **Resolve Foreshadowing Here**
 - **Add to Timeline**
 - **Add New Lore Entry**
 - **Rebuild Lore Cache**
@@ -1466,9 +1500,11 @@ The plugin provides full feature integration across **Desktop** and **Mobile (Ph
 - **Continuous Manuscript and Auxiliary Panels**: Use manuscript and chapter status panels in Immersive Mode; snapshots, Writing Journey, and the Sticky Note List are also accessible outside it.
 
 ### Mobile (Phone & Tablet)
-- **Unified Functionality**: Phones and tablets share full mobile capabilities, including the full workbench suite, streamlined immersive & manuscript writing mode (with system status-bar hiding, left cutout clearance, and chapter status filtering), the mobile floating stats widget (with 9 configurable stats, focus timer, and edge docking/collapse), quick lookup cards, and the one-click full document copy command.
-- **Responsive Layout Adaptation**:
-  - **Phone**: Compact layouts, touch browsing, wrapping controls, collapsible timeline sidebar, and fullscreen lore trajectories.
+- **Unified Functionality**: Phones and tablets share full mobile capabilities, including the full workbench suite, streamlined immersive & manuscript writing mode (with system status-bar hiding, left cutout clearance, and chapter status filtering), end-of-paragraph real-time word count badges, the mobile **Data Output** settings tab with an independent floating stats widget (9 configurable stats, focus timer, and edge docking/collapse), quick lookup cards (with state evolution switching), and the one-click full document copy command.
+- **Responsive Layout & Interaction Adaptation**:
+  - **Pinned Modal Controls & Keyboard Avoidance**: Long edit, search, and stats modals pin their headers, tabs, and action footers while scrolling only the inner content area, automatically adapting to the virtual keyboard viewport on phones.
+  - **Lightweight Anchored Dropdowns**: Lore sorting, Historical Statistics filters, mobile Timeline filters, immersive panel switching, and snapshot version pickers use anchored downward single/multi-select dropdowns instead of full-screen native selectors.
+  - **Phone**: Compact layouts, touch browsing, wrapping controls, compact Appearances cards, collapsible timeline sidebar, and fullscreen horizontal trajectories.
   - **Tablet**: Wider layouts with additional grid columns and sidebar space.
 - **Platform Limitations**: Desktop four-region immersive auxiliary layouts and reference panes, OBS Streaming Overlay (requires local HTTP server), and multi-window desktop floating notes are desktop-exclusive.
 

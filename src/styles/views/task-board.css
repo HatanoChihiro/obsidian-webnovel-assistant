@@ -31,27 +31,29 @@
 
 .wn-task-card:hover {
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-	border-color: color-mix(in srgb, var(--interactive-accent) 50%, var(--background-modifier-border));
+	border-top-color: color-mix(in srgb, var(--interactive-accent) 50%, var(--background-modifier-border));
+	border-right-color: color-mix(in srgb, var(--interactive-accent) 50%, var(--background-modifier-border));
+	border-bottom-color: color-mix(in srgb, var(--interactive-accent) 50%, var(--background-modifier-border));
 }
 
 
-.wn-task-card-active {
-	border-top: 3px solid var(--interactive-accent);
+.wn-task-card.wn-task-card-active {
+	border-left: 3px solid var(--interactive-accent);
 }
 
 
-.wn-task-card-done {
-	border-top: 3px solid color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
+.wn-task-card.wn-task-card-done {
+	border-left: 3px solid var(--wn-status-done);
 }
 
 
-.wn-task-card-failed {
-	border-top: 3px solid color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+.wn-task-card.wn-task-card-failed {
+	border-left: 3px solid var(--wn-status-failed);
 }
 
 
-.wn-task-card-pending {
-	border-top: 3px solid var(--text-muted);
+.wn-task-card.wn-task-card-pending {
+	border-left: 3px solid var(--text-muted);
 	opacity: 0.85;
 }
 

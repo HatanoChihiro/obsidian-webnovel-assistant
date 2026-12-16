@@ -64,6 +64,7 @@ export interface TrajectoryModeOptions {
 	container: HTMLElement;
 	displayEntries: TimelineEntry[];
 	allTypes?: string[];
+	configuredTypes?: string[];
 	allLores?: string[];
 	typeFilter?: readonly string[];
 	loreFilter?: readonly string[] | ReadonlySet<string>;
@@ -275,6 +276,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		container,
 		displayEntries,
 		allTypes,
+		configuredTypes: configuredTypesProp,
 		allLores,
 		typeFilter,
 		loreFilter,
@@ -1023,7 +1025,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 	};
 
-	const configuredTypes = allTypes || [];
+	const configuredTypes = configuredTypesProp ?? (allTypes || []);
 	const allPresentTypes: string[] = [];
 	for (const col of columns) {
 		for (const itemRef of col.items) {
@@ -1033,7 +1035,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			}
 		}
 	}
-	const typePaletteOptions = [...new Set([...configuredTypes, ...allPresentTypes])];
+	const typePaletteOptions = [...new Set([...configuredTypes, ...(allTypes || []), ...allPresentTypes])];
 	const getTypeColor = (type: string) => {
 		if (!type) return '';
 		const palette = typePaletteOptions.includes(type) ? typePaletteOptions : [...typePaletteOptions, type];
@@ -1319,6 +1321,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 					new TimelineTypePickerModal(app, {
 						title: changeTypeLabel,
 						typeOptions: typePaletteOptions,
+						configuredTypes,
 						currentType: currentType || undefined,
 						onSelect: async (nextType) => {
 							await closeAllActiveEditors();

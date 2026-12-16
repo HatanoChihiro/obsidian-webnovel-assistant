@@ -70,8 +70,9 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 .wn-corkboard-title {
 	margin: 0 0 10px 0;
 	padding-left: 0;
-	font-weight: 600;
-	font-size: calc(var(--wn-font-base) + 8px);
+	font-weight: 700;
+	font-size: var(--wn-font-page-title);
+	line-height: 1.3;
 	color: var(--inline-title-color, var(--h2-color, var(--text-normal)));
 }
 
@@ -111,10 +112,12 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 .wn-corkboard-card {
 	position: relative;
 	z-index: 2;
-	background-color: var(--background-secondary);
-	border: 1px solid var(--background-modifier-border);
+	background: var(--wn-glass-card-bg);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+	border: none;
 	border-radius: 8px;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+	box-shadow: var(--wn-glass-card-shadow);
 	display: flex;
 	flex-direction: column;
 	transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -131,8 +134,7 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 
 .wn-corkboard-card:hover {
 	transform: translateY(-2px);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-	border-color: var(--interactive-accent);
+	box-shadow: var(--wn-glass-card-shadow-hover);
 }
 
 

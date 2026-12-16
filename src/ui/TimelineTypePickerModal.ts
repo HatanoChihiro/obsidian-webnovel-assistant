@@ -8,6 +8,7 @@ import { SearchableSelect, type SearchableSelectOption } from './components/Sear
 export interface TimelineTypePickerModalOptions {
 	title: string;
 	typeOptions: readonly string[];
+	configuredTypes?: readonly string[];
 	currentType?: string;
 	onSelect: (selectedType: string | undefined) => void | Promise<void>;
 	onCancel?: () => void;
@@ -43,6 +44,7 @@ export interface TimelineEndNodeOption {
 export interface TimelineEventMetaModalOptions {
 	title: string;
 	typeOptions: readonly string[];
+	configuredTypes?: readonly string[];
 	loreOptions: readonly string[];
 	currentType?: string;
 	selectedLores?: readonly string[];
@@ -205,6 +207,7 @@ export function renderSearchableLoreSection(
 
 interface TypePickerSectionOptions {
 	typeOptions: readonly string[];
+	configuredTypes?: readonly string[];
 	initialType: string;
 	inlineConfirm?: boolean;
 	onChipSelect: (value: string) => void;
@@ -247,12 +250,13 @@ export function renderTypePickerSection(
 	chipButtons.push({ value: '', el: noneBtn });
 	noneBtn.onclick = () => options.onChipSelect('');
 
+	const colorOrderedTypes = options.configuredTypes ?? orderedTypes;
 	for (const typeName of orderedTypes) {
 		const chip = grid.createEl('button', {
 			type: 'button',
 			cls: `wn-timeline-type-picker-chip${options.initialType === typeName ? ' is-selected' : ''}`
 		});
-		const color = getTimelineTypeColor(typeName, orderedTypes);
+		const color = getTimelineTypeColor(typeName, colorOrderedTypes, orderedTypes);
 		if (color) {
 			chip.setCssProps({ '--wn-timeline-type-color': color });
 		}
@@ -347,6 +351,7 @@ export class TimelineTypePickerModal extends Modal {
 
 		renderTypePickerSection(body, {
 			typeOptions: this.options.typeOptions,
+			configuredTypes: this.options.configuredTypes,
 			initialType: currentClean,
 			inlineConfirm: true,
 			onChipSelect: (value) => commit(value || undefined),
@@ -660,6 +665,7 @@ export class TimelineEventMetaModal extends Modal {
 		});
 		const typePicker = renderTypePickerSection(body, {
 			typeOptions: this.options.typeOptions,
+			configuredTypes: this.options.configuredTypes,
 			initialType: selectedType,
 			onChipSelect: (value) => {
 				selectedType = value;
