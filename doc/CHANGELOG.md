@@ -1,3 +1,43 @@
+## 🛠 v4.3.3
+
+### 功能优化
+
+- **出场统计非单章退场节点展示**：当设定退场绑定至分卷或时间线节点时，在出场统计展开后的关联章节标题栏补充显示对应的退场节点徽章。
+- **章节状态时间线显示所属大事件**：在写作实时状态面板的「时间线」卡片顶部去重展示当前章节关联时间节点所属的大事件，悬停可查看起止节点与简介；并统一优化多处长文本／多行悬浮提示为左对齐阅读。
+- **工作台看板顺序调整**：将工作台中的「设定」看板调整至「时间线」看板之前，方便优先查阅设定与时间线衔接。
+- **沉浸模式支持悬浮便签同步显示**：进入沉浸模式后，悬浮便签将同步显示在最上方，并继续接受隐藏与显示控制。
+- **悬浮便签顶层显示切换**：在桌面端悬浮便签标题栏与便签列表卡片头部新增快捷切换按钮，可将单条便签收起到便签列表仅在列表查看，或随时重新呼出至顶层悬浮显示。
+- **伏笔标签改用行内代码胶囊格式**：伏笔文档的标签行改为行内代码形式（如 ``**标签**：`标签1` `标签2` ``），避免伏笔标签进入并污染 Obsidian 原生标签库；解析仍兼容旧格式 `#标签`，并在读取旧格式伏笔文档时自动就地迁移。
+- **标注伏笔选择已有伏笔显示进度状态**：在「标注伏笔」弹窗中选择已有伏笔时，与「在此处回收」弹窗一致，在选项前展示当前进度状态并支持按状态检索。
+
+### Bug 修复
+
+- 修复时间线看板中内容较短且带有持续标志的事件卡片在高度不足时，右侧持续图标被截断的问题。
+- 修复严格章节模式下，位于例外目录的章节文件在缺少作品地标时无法打开快照对比与回放，以及在非全库排版模式下未被归类为章节文档应用排版的问题。
+- 修复设定悬浮卡片、悬浮便签及沉浸模式顶部栏的悬浮提示被面板本体遮挡的问题。
+- 修复设置页校对忽略列表移除按钮同时触发双重悬浮提示的问题。
+- 修复在章节状态面板中保存章节摘要后，不切换章节再次点击编辑时显示旧内容或空白的问题。
+
+### English Changelog
+
+#### Improvements
+
+- **Non-Chapter Exit Scope Badge in Appearance Stats**: When a lore entry's exit is bound to a volume or timeline node, the expanded associated-chapters header in Appearance Statistics now displays a badge showing the exit scope.
+- **Major Events in Chapter Status Timeline**: The Timeline section in the Writing Status Panel now displays deduplicated major events covering the current chapter's linked timeline nodes at the top, with hover tooltips showing their node range and description; also aligned multi-line and long-text tooltips left across views for easier reading.
+- **Workbench Board Order**: Moved the Lore board ahead of the Timeline board in the Workbench and corresponding settings.
+- **Floating Sticky Notes in Immersive Mode**: Floating sticky notes now remain visible above Immersive Mode while continuing to respect show/hide controls.
+- **Per-Note Floating Toggle**: Added a quick toggle button to desktop floating sticky notes and sticky note list cards to collapse individual notes into the list or pop them back to the top floating layer at any time.
+- **Inline Code Pill Format for Foreshadowing Tags**: Foreshadowing tag lines are now written as inline code pills (e.g., ``**Tags**: `tag1` `tag2` ``) to avoid polluting Obsidian's native tag index; legacy `#tag` lines remain compatible and are automatically migrated in place on read.
+- **Status Prefix When Selecting Existing Foreshadowing**: Selecting an existing foreshadowing entry in the Mark Foreshadowing modal now prefixes each option with its current progress status, matching the Mark Recovery modal.
+
+#### Bug Fixes
+
+- Fixed an issue on the Timeline Board where short event cards with a continuation indicator could clip the bottom-right continuation icon due to insufficient card height.
+- Fixed an issue in Strict Chapter Mode where chapters inside exception directories without book landmark files could not open snapshot comparison & replay, and were not treated as chapters when applying scoped typography.
+- Fixed an issue where hover tooltips on lore hover cards, floating sticky notes, and the immersive top bar could be obscured behind the panels.
+- Fixed duplicate hover tooltips on the remove buttons in the proofreading ignore lists in Settings.
+- Fixed an issue in the Chapter Status Panel where reopening inline synopsis editing after saving—without switching chapters—could show stale or blank text.
+
 ## 🛠 v4.3.2
 
 ### 功能优化

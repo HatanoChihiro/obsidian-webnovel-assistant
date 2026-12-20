@@ -542,15 +542,24 @@ export class LoreAppearanceTableRenderer {
 						cls: 'wn-lore-appearance-detail-title',
 						text: t('corkboard.lore-appearance-detail-title')
 					});
-					if (record.peakCount > 0) {
-						detailHeader.createSpan({
-							cls: 'wn-lore-appearance-detail-peak',
-							text: t('corkboard.lore-appearance-detail-peak', { count: String(record.peakCount) })
-						});
+					const loreMarkers = chapterMarkersByLore.get(record.name);
+					if (loreMarkers?.exitScopeLabel || record.peakCount > 0) {
+						const detailMeta = detailHeader.createDiv('wn-lore-appearance-detail-meta');
+						if (loreMarkers?.exitScopeLabel) {
+							detailMeta.createSpan({
+								cls: 'wn-lore-appearance-detail-exit-scope',
+								text: t('corkboard.lore-appearance-detail-exit-scope', { scope: loreMarkers.exitScopeLabel })
+							});
+						}
+						if (record.peakCount > 0) {
+							detailMeta.createSpan({
+								cls: 'wn-lore-appearance-detail-peak',
+								text: t('corkboard.lore-appearance-detail-peak', { count: String(record.peakCount) })
+							});
+						}
 					}
 
 					const cardsContainer = detailEl.createDiv('wn-lore-board-cards');
-					const loreMarkers = chapterMarkersByLore.get(record.name);
 					record.appearances.forEach((appItem, index) => {
 						const isFirstAppearance = index === 0;
 						const isPeakAppearance = record.hasPeak && appItem.count === record.peakCount;
@@ -588,7 +597,7 @@ export class LoreAppearanceTableRenderer {
 							);
 						}
 						if (tooltipParts.length > 0) {
-							setTooltip(miniCard, tooltipParts.join('\n'));
+							setTooltip(miniCard, tooltipParts.join('\n'), { classes: ['wn-tooltip-left'] });
 						}
 
 						miniCard.addEventListener('click', (e) => {

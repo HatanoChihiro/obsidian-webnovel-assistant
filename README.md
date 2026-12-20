@@ -270,7 +270,7 @@ If this plugin helps with your writing, consider supporting the author. Your sup
 
 <br />
 
-<img width="100%" alt="hero" src="assets/hero.gif" />
+<img width="100%" alt="hero" src="assets/hero_en.gif" />
 
 </div>
 
@@ -281,58 +281,58 @@ If this plugin helps with your writing, consider supporting the author. Your sup
 ### 🏠 Creative Homepage
 <sub>Full-width Dashboard · Dynamic Welcome · Novel Overview · Stats Panel · One-Click New Novel & Import Novel</sub>
 
-<img width="100%" alt="homepage" src="assets/homepage.gif" />
+<img width="100%" alt="homepage" src="assets/homepage_en.gif" />
 
 ### 🗂️ Writing Workbench
 <sub>All Chapters Panel · Timeline Board · Foreshadowing Board · Lore Board · Task Board · Writing Journey</sub><br />
 <sub>Show only the boards you need. Writing Journey records work and chapter changes with filtering, sorting, navigation, and chapter-status word-count snapshots; history from before recording began is not backfilled</sub>
 
-<img width="100%" alt="workbench" src="assets/workbench.gif" />
+<img width="100%" alt="workbench" src="assets/workbench_en.gif" />
 
 ### 🌑 Immersive Writing Mode
 <sub>Desktop fullscreen focus & streamlined mobile immersive view · Typewriter scroll & line dimming · Configurable dashboard · Four auxiliary regions & reference documents</sub><br />
 <sub>Manuscript mode lets you browse chapters continuously with status filtering and per-chapter overrides, click a passage to continue in the native editor, and resume cursor and reading positions per work; the desktop chapter status panel keeps chapter details within reach</sub>
 
-<img width="100%" alt="immersive-mode" src="assets/immersive-mode.gif" />
+<img width="100%" alt="immersive-mode" src="assets/immersive-mode_en.gif" />
 
 ### 📊 Word Count & Goals
 <sub>3 Counting Modes · Multi-direction Goal Tracking · Strict Chapter Mode · Selection Count Tooltip · Chapter Exclusion · Folder Word Counts</sub>
 
-<img width="100%" alt="word-count-gutter" src="assets/word-count-gutter.gif" />
+<img width="100%" alt="word-count-gutter" src="assets/word-count-gutter_en.gif" />
 
 ### ⏱️ Focus Time Tracking
 <sub>Workspace-aware focus/slack tracking · Heatmap & writing trends · Efficiency statistics · Daily active hours & writing-speed details</sub>
 
-<img width="100%" alt="history-chart" src="assets/history-chart.gif" />
+<img width="100%" alt="history-chart" src="assets/history-chart_en.gif" />
 
 ### 🕰️ Chapter Snapshots & Replay
 <sub>Compare the current draft with local Obsidian File Recovery snapshots · Step through versions at 1x / 3x / 5x · Pause replay to export the full Markdown text or restore the selected snapshot after confirmation and backup</sub><br />
 <sub>Requires the File Recovery core plugin; snapshots have device-local retention, do not sync with plugin data, and are not a complete keystroke history</sub>
 
-<img width="100%" alt="chapter-snapshot" src="assets/chapter-snapshot.gif" />
+<img width="100%" alt="chapter-snapshot" src="assets/chapter-snapshot_en.gif" />
 
 ### 🔍 Proofreading
 <sub>Fully local inline diagnostics · Typos & sensitive words · Synonym consistency · Text-aware Chinese/English punctuation · Optional De/Di/De rules · Review cards & confirmed one-at-a-time replacement · Per-occurrence/whole-word dismissal and ignored-item recovery</sub>
 
-<img width="100%" alt="proofreading" src="assets/proofreading.gif" />
+<img width="100%" alt="proofreading" src="assets/proofreading_en.gif" />
 
 ### 📝 Creative Assistants
 
 <table>
 <tr>
-<td width="33%" align="center" valign="top"><img width="100%" alt="foreshadowing" src="assets/foreshadowing.gif" /><br /><b>Foreshadowing Manager</b><br /><sub>Mark → Multi-stage tracking → Final resolution</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="timeline" src="assets/timeline.gif" /><br /><b>Timeline System</b><br /><sub>Pending events, multi-type nodes, per-event lore & horizontal trajectory</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="corkboard" src="assets/corkboard.gif" /><br /><b>Chapter Corkboard</b><br /><sub>Card overview, status & synopsis editing</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="foreshadowing" src="assets/foreshadowing_en.gif" /><br /><b>Foreshadowing Manager</b><br /><sub>Mark → Multi-stage tracking → Final resolution</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="timeline" src="assets/timeline_en.gif" /><br /><b>Timeline System</b><br /><sub>Pending events, multi-type nodes, per-event lore & horizontal trajectory</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="corkboard" src="assets/corkboard_en.gif" /><br /><b>Chapter Corkboard</b><br /><sub>Card overview, status & synopsis editing</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center" valign="top"><img width="100%" alt="lore-lookup" src="assets/lore-lookup.gif" /><br /><b>Lore Quick Lookup</b><br /><sub>Nested folders, file entries, auto-highlights & relation graph</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="sticky-note" src="assets/sticky-note.gif" /><br /><b>Sticky Notes</b><br /><sub>Auto-save, Markdown render</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="task" src="assets/task.gif" /><br /><b>Task Tracker</b><br /><sub>Create periodic tasks, self-driven deadlines & voluntary abandon</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="lore-lookup" src="assets/lore-lookup_en.gif" /><br /><b>Lore Quick Lookup</b><br /><sub>Nested folders, file entries, auto-highlights & relation graph</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="sticky-note" src="assets/sticky-note_en.gif" /><br /><b>Sticky Notes</b><br /><sub>Auto-save, Markdown render</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="task" src="assets/task_en.gif" /><br /><b>Task Tracker</b><br /><sub>Create periodic tasks, self-driven deadlines & voluntary abandon</sub></td>
 </tr>
 <tr>
-<td width="33%" align="center" valign="top"><img width="100%" alt="search" src="assets/search.gif" /><br /><b>Advanced Search</b><br /><sub>Search by book, global or custom scope</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="merge" src="assets/merge.gif" /><br /><b>Merge Chapters</b><br /><sub>Desktop preview & revision · Mobile preview & export</sub></td>
-<td width="33%" align="center" valign="top"><img width="100%" alt="auto-create-next" src="assets/auto-create-next.gif" /><br /><b>Smart Chapter Creation & Split</b><br /><sub>Smart increment · Cursor split · Chapter templates</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="search" src="assets/search_en.gif" /><br /><b>Advanced Search</b><br /><sub>Search by book, global or custom scope</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="merge" src="assets/merge_en.gif" /><br /><b>Merge Chapters</b><br /><sub>Desktop preview & revision · Mobile preview & export</sub></td>
+<td width="33%" align="center" valign="top"><img width="100%" alt="auto-create-next" src="assets/auto-create-next_en.gif" /><br /><b>Smart Chapter Creation & Split</b><br /><sub>Smart increment · Cursor split · Chapter templates</sub></td>
 </tr>
 </table>
 

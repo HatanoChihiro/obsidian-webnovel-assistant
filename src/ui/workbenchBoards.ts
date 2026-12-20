@@ -3,8 +3,8 @@ import type { WorkbenchBoardId } from '../types/settings';
 
 export const WORKBENCH_BOARD_IDS: readonly WorkbenchBoardId[] = [
 	'default',
-	'timeline',
 	'lore',
+	'timeline',
 	'foreshadowing',
 	'task',
 	'journey'
@@ -12,8 +12,8 @@ export const WORKBENCH_BOARD_IDS: readonly WorkbenchBoardId[] = [
 
 export const WORKBENCH_BOARD_LABEL_KEYS: Record<WorkbenchBoardId, string> = {
 	default: 'corkboard.sort-default',
-	timeline: 'corkboard.sort-timeline',
 	lore: 'corkboard.sort-lore',
+	timeline: 'corkboard.sort-timeline',
 	foreshadowing: 'corkboard.sort-foreshadowing',
 	task: 'view.task',
 	journey: 'corkboard.sort-journey'

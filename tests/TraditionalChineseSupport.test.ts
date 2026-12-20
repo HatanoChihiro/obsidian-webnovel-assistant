@@ -181,7 +181,7 @@ describe('Traditional Chinese locale support', () => {
 		const formatted = ForeshadowingParser.formatEntry(entry);
 		const parsed = ForeshadowingParser.parseEntries(formatted);
 
-		expect(formatted).toContain('**標籤**：#道具, #線索');
+		expect(formatted).toContain('**標籤**：`道具` `線索`');
 		expect(formatted).toContain('**狀態**：階段回收中');
 		expect(formatted).toContain('**回收於**：');
 		expect(parsed).toHaveLength(1);

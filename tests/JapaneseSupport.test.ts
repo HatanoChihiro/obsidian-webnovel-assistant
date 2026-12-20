@@ -119,7 +119,7 @@ describe('Japanese locale support', () => {
 		const formatted = ForeshadowingParser.formatEntry(entry);
 		const parsed = ForeshadowingParser.parseEntries(formatted);
 
-		expect(formatted).toContain('**タグ**：#アイテム, #手がかり');
+		expect(formatted).toContain('**タグ**：`アイテム` `手がかり`');
 		expect(formatted).toContain('**ステータス**：段階的回収中');
 		expect(formatted).toContain('**回収章**：');
 		expect(formatted).toContain('- [段階] [[第二話]]');

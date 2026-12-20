@@ -116,7 +116,7 @@ export type WorkbenchCharacterManager = LoreBoardCharacterManager &
 
 export type WorkbenchForeshadowingManager = ForeshadowingBoardStatusManager &
 	Pick<ForeshadowingManager, 'findForeshadowingFile' | 'parseEntries' | 'buildChapterForeshadowingMap'> &
-	Partial<Pick<ForeshadowingManager, 'addPlannedForeshadowing'>>;
+	Partial<Pick<ForeshadowingManager, 'addPlannedForeshadowing' | 'ensureNormalizedTagFormat'>>;
 
 export type WorkbenchTimelineManager = TimelineBoardTimelineManager;
 
@@ -2595,6 +2595,7 @@ export class WorkbenchView extends ItemView {
                 foreshadowingFileObj = this.plugin.foreshadowingManager.findForeshadowingFile(fmFolder);
                 if (foreshadowingFileObj) {
                     const content = await this.app.vault.cachedRead(foreshadowingFileObj);
+                    this.plugin.foreshadowingManager.ensureNormalizedTagFormat?.(foreshadowingFileObj, content);
                     foreshadowingEntriesList = this.plugin.foreshadowingManager.parseEntries(content);
                 }
             }

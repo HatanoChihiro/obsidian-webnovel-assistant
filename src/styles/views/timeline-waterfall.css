@@ -315,6 +315,10 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	min-height: 64px;
 }
 
+.wn-timeline-item-row.has-continues-btn {
+	min-height: 84px;
+}
+
 .wn-timeline-item-row.is-no-chapters {
 	min-height: 0;
 }
@@ -327,6 +331,10 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	flex: 0 0 200px;
 	min-height: 64px;
 	max-height: 160px;
+}
+
+.wn-timeline-item-row.is-no-chapters > .wn-timeline-item-desc-shell.has-continues-btn {
+	min-height: 84px;
 }
 
 .wn-timeline-item-row.is-no-chapters > .wn-timeline-cards-container {
@@ -787,6 +795,10 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 	margin: 4px 1px;
 }
 
+
+.wn-timeline-pending-card.has-continues-btn {
+	min-height: 84px;
+}
 
 .wn-timeline-pending-card.has-continues-btn .wn-timeline-item-type-row,
 .wn-timeline-pending-card.has-continues-btn .wn-timeline-pending-card-chapters {

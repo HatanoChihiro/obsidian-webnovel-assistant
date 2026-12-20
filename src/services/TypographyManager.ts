@@ -136,7 +136,8 @@ export class TypographyManager {
 		}
 
 		// 10. 非全库生效且在工作区内：判定是否为章节文档
-		const isChapter = ChapterSorter.isChapterFile(file.name);
+		const isChapter = ChapterSorter.isChapterFile(file.name)
+			|| (Boolean(settings.enableStrictChapterMode) && Boolean(this.plugin.isFileInStrictChapterException?.(file)));
 		if (isChapter) {
 			return typo.applyToChapters;
 		}

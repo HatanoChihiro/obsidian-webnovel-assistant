@@ -297,7 +297,6 @@ export class CommandManager {
 				if (!ctx.file || !ctx.ownerDocument || !this.plugin.cacheManager.isEligibleForChapterList(ctx.file)) return false;
 
 				const bookRoot = findBookRoot(this.plugin.app, this.plugin, ctx.file, true);
-				if (!bookRoot) return false;
 
 				if (checking) return true;
 
@@ -306,7 +305,7 @@ export class CommandManager {
 
 				const ownerDocument = ctx.ownerDocument;
 				void (async () => {
-					const result = await journeyService?.getJourneyLog(bookRoot);
+					const result = bookRoot ? await journeyService?.getJourneyLog(bookRoot) : null;
 					await snapshotMgr.openComparison({
 						file: ctx.file,
 						ownerDocument,
@@ -636,10 +635,12 @@ export class CommandManager {
 				if (fm.foreshadowingFileExists(file)) {
 					void (async () => {
 						let extraTags: string[] = [];
-						let existingDescriptions: string[] = [];
+						let existingDescriptions: Array<string | { description: string; status?: ForeshadowingStatus }> = [];
 						try {
 							extraTags = await fm.getExistingTags(file);
-							existingDescriptions = await fm.getExistingDescriptions(file);
+							existingDescriptions = typeof fm.getExistingDescriptionOptions === 'function'
+								? await fm.getExistingDescriptionOptions(file)
+								: await fm.getExistingDescriptions(file);
 						} catch (err) {
 							console.error('[CommandManager] load existing tags/descriptions failed:', err);
 						}
@@ -650,10 +651,12 @@ export class CommandManager {
 					new ConfirmCreateForeshadowingFileModal(this.plugin.app, fileName, folderPath, () => {
 						void (async () => {
 							let extraTags: string[] = [];
-							let existingDescriptions: string[] = [];
+							let existingDescriptions: Array<string | { description: string; status?: ForeshadowingStatus }> = [];
 							try {
 								extraTags = await fm.getExistingTags(file);
-								existingDescriptions = await fm.getExistingDescriptions(file);
+								existingDescriptions = typeof fm.getExistingDescriptionOptions === 'function'
+									? await fm.getExistingDescriptionOptions(file)
+									: await fm.getExistingDescriptions(file);
 							} catch (err) {
 								console.error('[CommandManager] load existing tags/descriptions failed:', err);
 							}
@@ -737,6 +740,7 @@ export class CommandManager {
 				void (async () => {
 					try {
 						const content = await this.plugin.app.vault.read(foreshadowFile);
+						fm.ensureNormalizedTagFormat?.(foreshadowFile, content);
 						const recoverableEntries = fm.parseEntries(content).filter(
 							entry => entry.status === ForeshadowingStatus.Planned
 								|| entry.status === ForeshadowingStatus.Pending

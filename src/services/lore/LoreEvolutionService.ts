@@ -121,6 +121,8 @@ export interface LoreChapterEventMarker {
 
 export interface LoreChapterMarkerSummary {
 	exited: boolean;
+	/** Non-chapter exit scope label (e.g. volume or timeline node) for display in detail header */
+	exitScopeLabel?: string;
 	/** Map keyed by normalized chapter basename (lowercase, without .md) */
 	byChapterName: Map<string, LoreChapterEventMarker>;
 }
@@ -1348,9 +1350,15 @@ export function collectLoreChapterMarkers(snapshot: Pick<LoreSnapshot, 'body' | 
 		Boolean(scope && (scope.kind === 'chapter' || scope.kind === 'chapter_range') && scope.start?.trim());
 
 	const exitScope = snapshot.exit?.scope;
-	if (exited && isDirectChapterScope(exitScope) && exitScope.start) {
-		const marker = getOrCreateMarker(exitScope.start);
-		if (marker) marker.isExit = true;
+	let exitScopeLabel: string | undefined;
+	if (exited && exitScope) {
+		if (isDirectChapterScope(exitScope) && exitScope.start) {
+			const marker = getOrCreateMarker(exitScope.start);
+			if (marker) marker.isExit = true;
+		} else if (isBoundScope(exitScope)) {
+			const label = formatScopeDisplayLabel(exitScope);
+			if (label) exitScopeLabel = label;
+		}
 	}
 
 	// Attribute evolutions grouped by key
@@ -1434,5 +1442,5 @@ export function collectLoreChapterMarkers(snapshot: Pick<LoreSnapshot, 'body' | 
 		}
 	}
 
-	return { exited, byChapterName };
+	return { exited, ...(exitScopeLabel ? { exitScopeLabel } : {}), byChapterName };
 }

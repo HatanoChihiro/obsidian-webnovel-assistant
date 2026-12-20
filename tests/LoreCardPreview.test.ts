@@ -1720,10 +1720,10 @@ describe('LoreCardPreview', () => {
 			for (const card of container.querySelectorAll('.wn-lore-board-mini-card')) {
 				expect(card.getAttribute('title')).toBeFalsy();
 			}
-			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(tieCards[0], 'corkboard.lore-first-and-peak-appearance');
-			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(tieCards[2], 'corkboard.lore-peak-appearance');
-			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(equalCards[0], 'corkboard.lore-first-appearance');
-			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(singleCards[0], 'corkboard.lore-first-appearance');
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(tieCards[0], 'corkboard.lore-first-and-peak-appearance', { classes: ['wn-tooltip-left'] });
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(tieCards[2], 'corkboard.lore-peak-appearance', { classes: ['wn-tooltip-left'] });
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(equalCards[0], 'corkboard.lore-first-appearance', { classes: ['wn-tooltip-left'] });
+			expect(vi.mocked(setTooltip)).toHaveBeenCalledWith(singleCards[0], 'corkboard.lore-first-appearance', { classes: ['wn-tooltip-left'] });
 		});
 	});
 });

@@ -470,6 +470,60 @@ if (fs.existsSync(manifestPath)) {
 	}
 }
 
+// 12. Duplicate Tooltip Check (HTML title + Obsidian aria-label / setTooltip on the same element in the same block)
+for (const sf of project.getSourceFiles()) {
+	const sfPath = sf.getFilePath();
+	if (!sfPath.replace(/\\/g, '/').includes('/src/ui/')) continue;
+
+	const titleTargets = new Map<string, { target: string; line: number }>();
+	const nativeTooltipTargets = new Map<string, number>();
+	const makeScopeKey = (node: Node, targetText: string) => {
+		const blockPos = node.getFirstAncestorByKind(SyntaxKind.Block)?.getStart() ?? 0;
+		return `${blockPos}:${targetText}`;
+	};
+
+	for (const assign of sf.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
+		if (assign.getOperatorToken().getText() !== '=') continue;
+		const left = assign.getLeft();
+		if (Node.isPropertyAccessExpression(left) && left.getName() === 'title') {
+			const targetText = left.getExpression().getText();
+			if (/^[A-Za-z_$][\w$.]*$/.test(targetText)) {
+				titleTargets.set(makeScopeKey(assign, targetText), { target: targetText, line: assign.getStartLineNumber() });
+			}
+		}
+	}
+
+	for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+		const expr = call.getExpression();
+		const args = call.getArguments();
+		if (Node.isIdentifier(expr) && expr.getText() === 'setTooltip' && args.length >= 1) {
+			const targetText = args[0].getText();
+			if (/^[A-Za-z_$][\w$.]*$/.test(targetText)) {
+				nativeTooltipTargets.set(makeScopeKey(call, targetText), call.getStartLineNumber());
+			}
+		} else if (Node.isPropertyAccessExpression(expr) && expr.getName() === 'setAttribute' && args.length >= 2) {
+			const attrArg = args[0];
+			const targetText = expr.getExpression().getText();
+			if ((Node.isStringLiteral(attrArg) || Node.isNoSubstitutionTemplateLiteral(attrArg)) && /^[A-Za-z_$][\w$.]*$/.test(targetText)) {
+				const attrName = attrArg.getLiteralValue();
+				if (attrName === 'title') {
+					titleTargets.set(makeScopeKey(call, targetText), { target: targetText, line: call.getStartLineNumber() });
+				} else if (attrName === 'aria-label') {
+					nativeTooltipTargets.set(makeScopeKey(call, targetText), call.getStartLineNumber());
+				}
+			}
+		}
+	}
+
+	for (const [key, { target, line: titleLine }] of titleTargets.entries()) {
+		const nativeLine = nativeTooltipTargets.get(key);
+		if (nativeLine !== undefined) {
+			console.error(`❌ [Error] Duplicate tooltip on '${target}' in ${sfPath}:${titleLine} (HTML title) and :${nativeLine} (aria-label / setTooltip). Remove 'title' and keep only Obsidian native tooltip.`);
+			hasErrors = true;
+		}
+	}
+}
+
 if (hasErrors) {
 	console.error('💥 Audit failed! Please fix the errors above before releasing.');
 	process.exit(1);

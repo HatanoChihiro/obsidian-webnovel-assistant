@@ -1420,7 +1420,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 				const tag = listContainer.createSpan({ cls: 'wn-proofreading-ignored-tag' });
 				tag.createSpan({ text: word, cls: 'wn-proofreading-ignored-word-text' });
 				const removeBtn = tag.createSpan({ text: '×', cls: 'wn-proofreading-ignored-remove-btn' });
-				removeBtn.setAttribute('title', t('setting.proofreading-unignore-word-title', { word }));
 				removeBtn.setAttribute('aria-label', t('setting.proofreading-unignore-word-title', { word }));
 				removeBtn.setAttribute('role', 'button');
 				removeBtn.addEventListener('click', () => {
@@ -1494,7 +1493,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 					if (parsed.suffix) snippetEl.createSpan({ text: ' ' + parsed.suffix });
 
 					const removeBtn = itemEl.createSpan({ text: '×', cls: 'wn-proofreading-ignored-remove-btn' });
-					removeBtn.setAttribute('title', t('setting.proofreading-unignore-context-title'));
 					removeBtn.setAttribute('aria-label', t('setting.proofreading-unignore-context-title'));
 					removeBtn.setAttribute('role', 'button');
 					removeBtn.addEventListener('click', () => {

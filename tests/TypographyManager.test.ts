@@ -281,6 +281,23 @@ describe('TypographyManager', () => {
 		expect(manager.shouldApplyTypography(outsideNovelInfoFile)).toBe(true);
 	});
 
+	it('treats files in strictChapterExceptions as chapters when strict chapter mode is enabled', () => {
+		mockPlugin.settings.typography.enableGlobal = false;
+		mockPlugin.settings.typography.applyToChapters = true;
+		mockPlugin.settings.typography.applyToOther = false;
+		mockPlugin.settings.enableStrictChapterMode = true;
+		mockPlugin.isFileInStrictChapterException = (f: TFile) => f.path.startsWith('Work Novel/Extras/');
+
+		const exceptionChapter = new TFile();
+		exceptionChapter.path = 'Work Novel/Extras/SideStory.md';
+		exceptionChapter.name = 'SideStory.md';
+
+		expect(manager.shouldApplyTypography(exceptionChapter)).toBe(true);
+
+		mockPlugin.settings.typography.applyToChapters = false;
+		expect(manager.shouldApplyTypography(exceptionChapter)).toBe(false);
+	});
+
 	it('uses exact filename matching for timeline, foreshadowing, and task documents inside workspace', () => {
 		mockPlugin.settings.typography.enableGlobal = false;
 		mockPlugin.settings.typography.applyToChapters = true;

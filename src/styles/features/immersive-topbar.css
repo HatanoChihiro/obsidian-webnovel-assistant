@@ -8,7 +8,7 @@
 	height: 40px;
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
-	z-index: 100;
+	z-index: calc(var(--layer-popover, 30) - 1);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;

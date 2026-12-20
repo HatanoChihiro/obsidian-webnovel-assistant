@@ -238,9 +238,10 @@ export class StickyNoteDataManager {
 		if (!isDesktop() || this.plugin.isUnloading) return;
 
 		const notes = this.getNotes();
+		const floatingNotes = notes.filter(n => n.isFloating !== false);
 
-		// 1. 关闭那些已经在沉浸模式中被移除的便签
-		const openNoteIds = new Set(notes.map(n => n.id));
+		// 1. 关闭那些已经被移除或取消顶层悬浮显示的便签
+		const openNoteIds = new Set(floatingNotes.map(n => n.id));
 		[...this.activeNotes].forEach(note => {
 			if (!openNoteIds.has(note.state.id)) {
 				// 静默销毁
@@ -248,9 +249,9 @@ export class StickyNoteDataManager {
 			}
 		});
 
-		// 2. 处理沉浸模式中新建或编辑过的便签
+		// 2. 处理新建、恢复顶层悬浮或编辑过的便签
 		const activeIds = new Set(this.activeNotes.map(n => n.state.id));
-		for (const noteState of notes) {
+		for (const noteState of floatingNotes) {
 			if (!activeIds.has(noteState.id)) {
 				const newNote = new FloatingStickyNote(this.plugin.app, this.plugin, { state: noteState });
 				newNote.load();

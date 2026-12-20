@@ -386,18 +386,21 @@ export class ImmersiveChapterListView extends ItemView {
 					itemEl.addClass('is-manuscript-pinned');
 					setTooltip(
 						itemEl,
-						t(isMobileDir ? 'immersive.manuscript-override-included-tooltip-mobile' : 'immersive.manuscript-override-included-tooltip')
+						t(isMobileDir ? 'immersive.manuscript-override-included-tooltip-mobile' : 'immersive.manuscript-override-included-tooltip'),
+						{ classes: ['wn-tooltip-left'] }
 					);
 				} else if (chapterOverride === 'exclude') {
 					itemEl.addClass('is-manuscript-excluded');
 					setTooltip(
 						itemEl,
-						t(isMobileDir ? 'immersive.manuscript-override-excluded-tooltip-mobile' : 'immersive.manuscript-override-excluded-tooltip')
+						t(isMobileDir ? 'immersive.manuscript-override-excluded-tooltip-mobile' : 'immersive.manuscript-override-excluded-tooltip'),
+						{ classes: ['wn-tooltip-left'] }
 					);
 				} else if (isFilteredOut) {
 					setTooltip(
 						itemEl,
-						t(isMobileDir ? 'immersive.manuscript-filtered-chapter-tooltip-mobile' : 'immersive.manuscript-filtered-chapter-tooltip')
+						t(isMobileDir ? 'immersive.manuscript-filtered-chapter-tooltip-mobile' : 'immersive.manuscript-filtered-chapter-tooltip'),
+						{ classes: ['wn-tooltip-left'] }
 					);
 				}
 				

@@ -665,6 +665,74 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 
 /* 时间线分区与节点分组 */
 
+.wn-chapter-timeline-spans {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-bottom: 6px;
+	margin-bottom: 4px;
+	border-bottom: 1px dashed color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
+}
+
+.wn-chapter-timeline-span-item {
+	display: flex;
+	flex-direction: column;
+	padding: 5px 8px;
+	border-radius: 6px;
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 28%, var(--background-modifier-border));
+	border-left: 3px solid var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-secondary-alt));
+}
+
+.wn-chapter-timeline-span-item.has-type-color {
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 32%, var(--background-modifier-border));
+	border-left-color: var(--wn-timeline-type-color);
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
+}
+
+.wn-chapter-timeline-span-head {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	font-family: var(--font-interface);
+}
+
+.wn-chapter-timeline-span-badge {
+	flex-shrink: 0;
+	padding: 1px 5px;
+	border-radius: var(--radius-s, 4px);
+	font-size: var(--wn-font-badge);
+	line-height: 1.3;
+	font-weight: 600;
+	color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+}
+
+.wn-chapter-timeline-span-item.has-type-color .wn-chapter-timeline-span-badge {
+	color: var(--wn-timeline-type-color);
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 16%, transparent);
+}
+
+.wn-chapter-timeline-span-star {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	color: var(--text-warning, var(--interactive-accent));
+}
+
+.wn-chapter-timeline-span-star svg {
+	width: 11px;
+	height: 11px;
+}
+
+.wn-chapter-timeline-span-title {
+	font-size: var(--wn-font-body);
+	font-weight: 600;
+	color: var(--text-normal);
+	word-break: break-word;
+}
+
 .wn-chapter-timeline-node {
 	display: flex;
 	flex-direction: column;

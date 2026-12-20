@@ -1429,6 +1429,7 @@ export class TimelineBoardRenderer {
 					});
 
 					if (itemEndNode && continuesTargetEndIdx !== entryIndex) {
+						itemRow.addClass('has-continues-btn');
 						descShell.addClass('has-continues-btn');
 						const endLabel = continuesTargetEndIdx !== -1 ? getTimelineNodeDisplayTime(allEntries[continuesTargetEndIdx]) : itemEndNode;
 						const continuesLabel = t('timeline.continues-to', { node: endLabel });

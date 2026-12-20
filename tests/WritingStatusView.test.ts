@@ -3597,5 +3597,112 @@ describe('WritingStatusView work retention and context isolation', () => {
 
 			await immersiveView.onClose();
 		});
+
+		it('retains saved inline synopsis across consecutive edits without switching chapters', async () => {
+			const novelA = Object.assign(new TFolder(), { name: '作品A', path: '作品A' });
+			const infoFileA = Object.assign(new TFile('作品信息.md', '作品A/作品信息.md'), { parent: novelA });
+			const chapter = Object.assign(new TFile('第1章.md', '作品A/第1章.md'), {
+				basename: '第1章',
+				extension: 'md',
+				stat: { mtime: 1000, size: 100 },
+				parent: novelA,
+				frontmatter: { status: 'writing' }
+			});
+
+			const env = createTestEnvironment([novelA, infoFileA, chapter], { disableSynthesizedNovelInfo: true });
+			const processFrontMatter = vi.fn(async (file: import('obsidian').TFile, cb: (fm: Record<string, unknown>) => void) => {
+				const fm = (file as unknown as { frontmatter: Record<string, unknown> }).frontmatter;
+				cb(fm);
+			});
+			Object.assign(env.app, { fileManager: { processFrontMatter } });
+
+			const mainLeaf = { view: { getViewType: () => 'markdown', file: chapter } } as unknown as import('obsidian').WorkspaceLeaf;
+			const immersivePlugin: WritingStatusViewPlugin = {
+				...mockPlugin,
+				cacheManager: {
+					...mockPlugin.cacheManager,
+					isEligibleForWordCount: vi.fn(() => true)
+				},
+				getVaultMarkdownFiles: vi.fn(() => [chapter]),
+				getTrackedMarkdownFiles: vi.fn(() => [chapter]),
+				immersiveModeManager: {
+					isMobileDataIsolationActive: () => false,
+					getDataScopedMainFile: () => null,
+					getMainEditorLeaf: vi.fn(() => mainLeaf)
+				} as unknown as WritingStatusViewPlugin['immersiveModeManager']
+			};
+
+			const immersiveView = createImmersiveView(env.app, immersivePlugin);
+			await immersiveView.onOpen();
+			await immersiveView.updateData(true);
+
+			const subInfo = immersiveView.chapterSubInfoEl as unknown as MockElement;
+			const getSynopsisEl = () => subInfo.querySelector('.wn-chapter-synopsis-text')!;
+			const getEditor = () => subInfo.querySelector('.wn-chapter-synopsis-editor');
+			const clickEvent = { stopPropagation: vi.fn() };
+
+			// 1. Start from empty synopsis, write and save
+			expect(getSynopsisEl().hasClass('is-empty')).toBe(true);
+			getSynopsisEl().dispatchEvent('click', clickEvent);
+			const firstEditor = getEditor()!;
+			expect(firstEditor.value).toBe('');
+			firstEditor.value = '第一版摘要';
+			firstEditor.dispatchEvent('blur');
+			await new Promise(resolve => setTimeout(resolve, 0));
+
+			expect(processFrontMatter).toHaveBeenCalledTimes(1);
+			expect((chapter as unknown as { frontmatter: Record<string, unknown> }).frontmatter.synopsis).toBe('第一版摘要');
+			expect(getSynopsisEl().textContent).toBe('第一版摘要');
+			expect(getSynopsisEl().hasClass('is-empty')).toBe(false);
+
+			// Metadata refresh hits early-return signature match without re-rendering synopsisEl
+			await immersiveView.updateData(true);
+
+			// 2. Re-open inline editor immediately: must show '第一版摘要', NOT blank
+			getSynopsisEl().dispatchEvent('click', clickEvent);
+			const secondEditor = getEditor()!;
+			expect(secondEditor.value).toBe('第一版摘要');
+
+			// Edit to a second value and save
+			secondEditor.value = '第二版摘要';
+			secondEditor.dispatchEvent('blur');
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect((chapter as unknown as { frontmatter: Record<string, unknown> }).frontmatter.synopsis).toBe('第二版摘要');
+
+			// 3. Re-open again: must show '第二版摘要'; failed save rolls back both text and next-edit value
+			const win = globalThis.window as unknown as { console?: Console };
+			const prevWinConsole = win.console;
+			win.console = console;
+			const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			try {
+				processFrontMatter.mockRejectedValueOnce(new Error('disk full'));
+				getSynopsisEl().dispatchEvent('click', clickEvent);
+				const thirdEditor = getEditor()!;
+				expect(thirdEditor.value).toBe('第二版摘要');
+				thirdEditor.value = '失败摘要';
+				thirdEditor.dispatchEvent('blur');
+				await new Promise(resolve => setTimeout(resolve, 0));
+			} finally {
+				consoleErrorSpy.mockRestore();
+				win.console = prevWinConsole;
+			}
+
+			expect(getSynopsisEl().textContent).toBe('第二版摘要');
+			getSynopsisEl().dispatchEvent('click', clickEvent);
+			const fourthEditor = getEditor()!;
+			expect(fourthEditor.value).toBe('第二版摘要');
+
+			// 4. Clear synopsis to empty and save; next edit opens blank
+			fourthEditor.value = '';
+			fourthEditor.dispatchEvent('blur');
+			await new Promise(resolve => setTimeout(resolve, 0));
+			expect((chapter as unknown as { frontmatter: Record<string, unknown> }).frontmatter.synopsis).toBeUndefined();
+			expect(getSynopsisEl().hasClass('is-empty')).toBe(true);
+
+			getSynopsisEl().dispatchEvent('click', clickEvent);
+			expect(getEditor()!.value).toBe('');
+
+			await immersiveView.onClose();
+		});
 	});
 });

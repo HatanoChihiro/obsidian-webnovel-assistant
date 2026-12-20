@@ -1,7 +1,7 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import type { App, TFile } from 'obsidian';
 import { Modal, Setting, MarkdownView } from 'obsidian';
-import type { ForeshadowingExpectedRecovery, ParsedForeshadowingEntry } from '../types/foreshadowing';
+import type { ForeshadowingExpectedRecovery, ForeshadowingStatus, ParsedForeshadowingEntry } from '../types/foreshadowing';
 import type { ChapterSorterContext } from '../services/ChapterSorter';
 import { t } from '../i18n';
 import { getForeshadowingStatusText } from '../i18n/data-keys';
@@ -26,6 +26,11 @@ export interface ForeshadowingRecoveryModalPlugin extends ChapterSorterContext {
 // 1. 标注伏笔输入对话框
 // ─────────────────────────────────────────────
 
+export type ExistingForeshadowingOption = string | {
+	description: string;
+	status?: ForeshadowingStatus;
+};
+
 /**
  * 标注伏笔时弹出的输入对话框
  * 用户填写补充说明和标签
@@ -36,7 +41,7 @@ export class ForeshadowingInputModal extends Modal {
 	private selectedContent: string;
 	private onSubmit: (description: string, tags: string[], expectedRecovery?: ForeshadowingExpectedRecovery) => void;
 	private extraTags: string[];
-	private existingDescriptions: string[];
+	private existingDescriptions: ExistingForeshadowingOption[];
 	private folderPath: string;
 
 	private descriptionEl!: HTMLTextAreaElement;
@@ -51,7 +56,7 @@ export class ForeshadowingInputModal extends Modal {
 		selectedContent: string,
 		onSubmit: (description: string, tags: string[], expectedRecovery?: ForeshadowingExpectedRecovery) => void,
 		extraTags: string[] = [],
-		existingDescriptions: string[] = [],
+		existingDescriptions: ExistingForeshadowingOption[] = [],
 		folderPath: string = ''
 	) {
 		super(app);
@@ -88,21 +93,27 @@ export class ForeshadowingInputModal extends Modal {
 			cls: 'wn-foreshadowing-preview'
 		});
 
-		// 已有伏笔说明（可选选择器）
+		// 已有伏笔说明（可选选择器，前置展示进度状态）
+		const uniqueEntries: Array<{ description: string; status?: ForeshadowingStatus }> = [];
 		const uniqueDescriptions: string[] = [];
 		if (this.existingDescriptions && this.existingDescriptions.length > 0) {
 			const seenDesc = new Set<string>();
-			for (const desc of this.existingDescriptions) {
-				const trimmed = typeof desc === 'string' ? desc.trim() : '';
+			for (const item of this.existingDescriptions) {
+				const rawDesc = typeof item === 'string' ? item : item?.description;
+				const trimmed = typeof rawDesc === 'string' ? rawDesc.trim() : '';
 				if (trimmed && !seenDesc.has(trimmed)) {
 					seenDesc.add(trimmed);
 					uniqueDescriptions.push(trimmed);
+					uniqueEntries.push({
+						description: trimmed,
+						status: typeof item === 'string' ? undefined : item.status
+					});
 				}
 			}
 		}
 
 		let descSelect: SearchableSelect | null = null;
-		if (uniqueDescriptions.length > 0) {
+		if (uniqueEntries.length > 0) {
 			new Setting(body)
 				.setName(t('modal.existing-foreshadowing-optional'))
 				.setDesc(t('modal.existing-foreshadowing-desc'));
@@ -114,11 +125,17 @@ export class ForeshadowingInputModal extends Modal {
 				placeholder: t('modal.search-existing-foreshadowing'),
 				emptyOptionLabel: t('modal.select-existing-foreshadowing'),
 				noMatchText: t('common.no-matching-foreshadowing'),
-				options: uniqueDescriptions.map(desc => ({
-					value: desc,
-					label: desc.length > 50 ? desc.slice(0, 50) + '…' : desc,
-					searchText: desc
-				})),
+				options: uniqueEntries.map(item => {
+					const shortDesc = item.description.length > 50
+						? item.description.slice(0, 50) + '…'
+						: item.description;
+					const statusLabel = item.status ? getForeshadowingStatusText(item.status) : '';
+					return {
+						value: item.description,
+						label: statusLabel ? `[${statusLabel}] ${shortDesc}` : shortDesc,
+						searchText: statusLabel ? `${statusLabel} ${item.description}` : item.description
+					};
+				}),
 				onChange: (value) => {
 					this.descriptionEl.value = value;
 					this.descriptionEl.removeClass('wn-border-error');

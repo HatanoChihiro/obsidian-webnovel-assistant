@@ -47,6 +47,7 @@ export type ForeshadowingViewManager = Pick<
 	| 'addPlannedForeshadowing'
 	| 'updateForeshadowingEntry'
 	| 'getExistingTagsByFolder'
+	| 'ensureNormalizedTagFormat'
 >>;
 
 export type ForeshadowingViewSettings = ChapterSorterSettings &
@@ -923,6 +924,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		if (!file || !this.plugin.foreshadowingManager) return null;
 
 		const content = await this.app.vault.read(file);
+		this.plugin.foreshadowingManager.ensureNormalizedTagFormat?.(file, content);
 		// 使用 Manager 的统一解析逻辑
 		return this.plugin.foreshadowingManager.parseEntries(content);
 	}

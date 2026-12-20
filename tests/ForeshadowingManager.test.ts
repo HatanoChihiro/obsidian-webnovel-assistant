@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ForeshadowingManager } from '../src/services/ForeshadowingManager';
+import { ForeshadowingParser } from '../src/utils/ForeshadowingParser';
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../src/types/foreshadowing';
 import { matchExpectedRecoveryReminders } from '../src/services/ForeshadowingReminderService';
 import type { TimelineEntry } from '../src/services/timeline/TimelineModel';
@@ -216,7 +217,8 @@ describe('ForeshadowingManager', () => {
             expect(formatted).toContain('## Who is the hidden boss?');
             expect(formatted).toContain('> [[Chapter 1]]');
             expect(formatted).toContain('> Some context here');
-            expect(formatted).toContain('#Mystery');
+            expect(formatted).toContain('**标签**：`Mystery`');
+            expect(formatted).not.toContain('#Mystery');
         });
 
         it('should format resolved entries correctly', () => {
@@ -922,6 +924,107 @@ describe('ForeshadowingManager', () => {
             const urgencies = reminders.map(r => r.urgency);
             expect(urgencies.indexOf('overdue')).toBeLessThan(urgencies.indexOf('current'));
             expect(urgencies.lastIndexOf('current')).toBeLessThan(urgencies.indexOf('upcoming'));
+        });
+    });
+
+    describe('inline code tag format and legacy migration', () => {
+        it('round-trips multiple tags as inline code pills without hashtag prefix', () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const formatted = manager.formatEntry({
+                status: ForeshadowingStatus.Pending,
+                description: 'Encrypted letter',
+                content: 'Hidden seal on envelope',
+                sourceFile: 'Chapter 1',
+                tags: ['Mystery', '#Clue', '`Prop`'],
+                createdAt: '2026-01-01 12:00'
+            });
+
+            expect(formatted).toContain('**标签**：`Mystery` `Clue` `Prop`');
+            expect(formatted).not.toContain('#Mystery');
+            expect(formatted).not.toContain('#Clue');
+
+            const parsed = manager.parseEntries(formatted);
+            expect(parsed).toHaveLength(1);
+            expect(parsed[0].tags).toEqual(['Mystery', 'Clue', 'Prop']);
+        });
+
+        it('parses legacy hashtag, spaced hashtag, plain text, and inline code tag formats', () => {
+            const content = [
+                '## Entry A',
+                '**标签**：#Alpha, #Beta',
+                '**状态**：未回收',
+                '---',
+                '## Entry B',
+                '**标签**： #Gamma #Delta',
+                '**状态**：未回收',
+                '---',
+                '## Entry C',
+                '**标签**：Epsilon, Zeta',
+                '**状态**：未回收',
+                '---',
+                '## Entry D',
+                '**标签**：`Eta` `Theta`',
+                '**状态**：未回收',
+                '---'
+            ].join('\n');
+
+            const parsed = ForeshadowingParser.parseEntries(content);
+            expect(parsed.map(e => e.tags)).toEqual([
+                ['Alpha', 'Beta'],
+                ['Gamma', 'Delta'],
+                ['Epsilon', 'Zeta'],
+                ['Eta', 'Theta']
+            ]);
+        });
+
+        it('normalizes legacy tag lines idempotently and preserves CRLF line endings', () => {
+            const legacyCrlf = [
+                '## Entry A',
+                '**标签**：#Alpha, #Beta',
+                '**状态**：未回收',
+                '## Entry B',
+                '**标签**： #Gamma #Delta',
+                '**状态**：未回收',
+                '## Entry C',
+                '**Tags**: #One, #Two',
+                '**Status**: Pending'
+            ].join('\r\n');
+
+            const normalized = ForeshadowingParser.normalizeLegacyTagLines(legacyCrlf);
+            expect(normalized).toBe([
+                '## Entry A',
+                '**标签**：`Alpha` `Beta`',
+                '**状态**：未回收',
+                '## Entry B',
+                '**标签**：`Gamma` `Delta`',
+                '**状态**：未回收',
+                '## Entry C',
+                '**Tags**: `One` `Two`',
+                '**Status**: Pending'
+            ].join('\r\n'));
+
+            // Second pass is strictly idempotent
+            expect(ForeshadowingParser.normalizeLegacyTagLines(normalized)).toBe(normalized);
+        });
+
+        it('ensureNormalizedTagFormat migrates once per session and skips already-normalized content', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const legacyFile = Object.assign(new TFile(), { path: 'Book/伏笔.md', basename: '伏笔' });
+            const cleanFile = Object.assign(new TFile(), { path: 'Book2/伏笔.md', basename: '伏笔' });
+
+            let diskContent = '## A\n**标签**：#Old1, #Old2\n**状态**：未回收\n';
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                diskContent = cb(diskContent);
+                return diskContent;
+            });
+
+            manager.ensureNormalizedTagFormat(legacyFile, diskContent);
+            manager.ensureNormalizedTagFormat(legacyFile, diskContent);
+            manager.ensureNormalizedTagFormat(cleanFile, '## B\n**标签**：`Clean`\n**状态**：未回收\n');
+            await manager.destroy();
+
+            expect(mockApp.vault.process).toHaveBeenCalledTimes(1);
+            expect(diskContent).toBe('## A\n**标签**：`Old1` `Old2`\n**状态**：未回收\n');
         });
     });
 });

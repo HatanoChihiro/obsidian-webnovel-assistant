@@ -284,6 +284,7 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 		}
 
 		for (const noteState of notes) {
+			if (noteState.isFloating === false) continue;
 			// 避免重复挂载
 			if (this.activeNotes.some(n => n.state.id === noteState.id)) continue;
 

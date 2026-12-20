@@ -810,9 +810,40 @@ describe('LoreEvolutionService', () => {
 		// 2. Chapter markers only collect direct chapter-bound exit + changes (not timeline-bound entries)
 		const markers = collectLoreChapterMarkers(snapshot);
 		expect(markers.exited).toBe(true);
+		expect(markers.exitScopeLabel).toBeUndefined();
 		const ch03Marker = markers.byChapterName.get('ch03');
 		expect(ch03Marker?.isExit).toBe(true);
 		expect(ch03Marker?.changes).toEqual(['Rank：Novice → Master', 'Ally：Beta']);
+
+		// 2b. Non-chapter exit scopes (volume / timeline) expose exitScopeLabel for detail header display
+		const volExitMarkers = collectLoreChapterMarkers({
+			body: '',
+			relations: [],
+			evolutions: [],
+			exit: { exited: true, scope: { kind: 'volume', start: 'Vol2' } }
+		});
+		expect(volExitMarkers.exited).toBe(true);
+		expect(volExitMarkers.exitScopeLabel).toContain('Vol2');
+		expect(volExitMarkers.byChapterName.size).toBe(0);
+
+		const tlExitMarkers = collectLoreChapterMarkers({
+			body: '',
+			relations: [],
+			evolutions: [],
+			exit: { exited: true, scope: { kind: 'timeline', start: 'Final Battle', nodeId: 'nd_final' } }
+		});
+		expect(tlExitMarkers.exited).toBe(true);
+		expect(tlExitMarkers.exitScopeLabel).toContain('Final Battle');
+		expect(tlExitMarkers.byChapterName.size).toBe(0);
+
+		const globalExitMarkers = collectLoreChapterMarkers({
+			body: '',
+			relations: [],
+			evolutions: [],
+			exit: { exited: true, scope: { kind: 'global' } }
+		});
+		expect(globalExitMarkers.exited).toBe(true);
+		expect(globalExitMarkers.exitScopeLabel).toBeUndefined();
 
 		// 3. Appearance analyzer cancels long-absent warning for exited lore
 		const chapters = Array.from({ length: 20 }, (_, i) => ({

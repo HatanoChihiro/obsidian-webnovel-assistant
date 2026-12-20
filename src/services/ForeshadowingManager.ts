@@ -11,6 +11,7 @@ import { SerializedWriter } from '../utils/SerializedWriter';
 import { getForeshadowingStatusText, getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 import { findBookRoot } from '../utils/path';
 import { ForeshadowingParser } from '../utils/ForeshadowingParser';
+import { Logger } from '../utils/Logger';
 import { ChapterSorter } from './ChapterSorter';
 
 /**
@@ -20,6 +21,8 @@ import { ChapterSorter } from './ChapterSorter';
 export class ForeshadowingManager {
 	/** 串行写入器：确保对伏笔文件的读改写操作是原子的 [M-E4] */
 	private writer = new SerializedWriter();
+	/** 本次会话已完成旧标签格式升级检查的伏笔文件路径 */
+	private normalizedTagFiles = new Set<string>();
 
 	constructor(
 		private app: App,
@@ -600,10 +603,24 @@ export class ForeshadowingManager {
 			});
 		});
 	}
+	public ensureNormalizedTagFormat(file: TFile, content: string): void {
+		if (this.normalizedTagFiles.has(file.path)) return;
+		this.normalizedTagFiles.add(file.path);
+		if (ForeshadowingParser.normalizeLegacyTagLines(content) === content) return;
+		void this.writer.enqueue(async () => {
+			if (typeof this.app.vault.process !== 'function') return;
+			await this.app.vault.process(file, (current) => ForeshadowingParser.normalizeLegacyTagLines(current));
+		}).catch(err => {
+			this.normalizedTagFiles.delete(file.path);
+			Logger.error('[ForeshadowingManager] 自动升级旧伏笔标签格式失败:', err);
+		});
+	}
+
 	async getExistingTagsByFolder(folderPath: string): Promise<string[]> {
 		const foreshadowFile = this.getForeshadowingFileByFolder(folderPath);
 		if (!foreshadowFile) return [];
 		const content = await this.app.vault.cachedRead(foreshadowFile);
+		this.ensureNormalizedTagFormat(foreshadowFile, content);
 		const entries = this.parseEntries(content);
 		return [...new Set(entries.flatMap(e => e.tags))];
 	}
@@ -613,22 +630,28 @@ export class ForeshadowingManager {
 		return this.getExistingTagsByFolder(folder);
 	}
 
-	async getExistingDescriptions(sourceFile: TFile): Promise<string[]> {
+	async getExistingDescriptionOptions(sourceFile: TFile): Promise<Array<{ description: string; status: ForeshadowingStatus }>> {
 		const folder = findBookRoot(this.app, this.plugin, sourceFile) || '';
 		const foreshadowFile = this.findForeshadowingFile(folder);
 		if (!foreshadowFile) return [];
 		const content = await this.app.vault.cachedRead(foreshadowFile);
+		this.ensureNormalizedTagFormat(foreshadowFile, content);
 		const entries = this.parseEntries(content);
-		const descriptions: string[] = [];
+		const options: Array<{ description: string; status: ForeshadowingStatus }> = [];
 		const seen = new Set<string>();
 		for (const entry of entries) {
 			const desc = typeof entry.description === 'string' ? entry.description.trim() : '';
 			if (desc && !seen.has(desc)) {
 				seen.add(desc);
-				descriptions.push(desc);
+				options.push({ description: desc, status: entry.status });
 			}
 		}
-		return descriptions;
+		return options;
+	}
+
+	async getExistingDescriptions(sourceFile: TFile): Promise<string[]> {
+		const options = await this.getExistingDescriptionOptions(sourceFile);
+		return options.map(opt => opt.description);
 	}
 
 	async openForeshadowingFile(targetFile: TFile): Promise<void> {
@@ -667,6 +690,7 @@ export class ForeshadowingManager {
 		if (!fFile) return map;
 
 		const content = await vault.cachedRead(fFile);
+		this.ensureNormalizedTagFormat(fFile, content);
 		const entries = this.parseEntries(content);
 		const allChapters = ChapterSorter.getAllChapters(this.app, this.plugin, folderPath);
 		const eligibleChapters = allChapters.length > 0 ? allChapters : files;

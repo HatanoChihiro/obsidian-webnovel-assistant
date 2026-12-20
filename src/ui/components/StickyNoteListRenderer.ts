@@ -3,7 +3,7 @@ import { Component, FuzzySuggestModal, MarkdownRenderer, TFile, setIcon, type Ap
 import type { StickyNoteState, ThemeScheme } from '../../types/settings';
 import { t } from '../../i18n';
 import { ConfirmCloseModal, SaveStickyNoteModal } from '../StickyNote';
-import { isMobile } from '../../utils/platform';
+import { isDesktop, isMobile } from '../../utils/platform';
 import { Logger } from '../../utils/Logger';
 import { injectSoftBreakIndentPlaceholders } from '../../utils/softBreakIndent';
 import {
@@ -299,6 +299,14 @@ export class StickyNoteListRenderer {
 			const title = note.title || t('immersive.note-default-title');
 			if (titleSpan && titleSpan.textContent !== title) titleSpan.textContent = title;
 
+			const floatBtn = card.querySelector<HTMLButtonElement>('button[data-action="toggle-floating"]');
+			if (floatBtn) {
+				const isFloating = note.isFloating !== false;
+				const floatLabel = isFloating ? t('common.note-hide-floating') : t('common.note-show-floating');
+				floatBtn.classList.toggle('is-active', isFloating);
+				floatBtn.setAttribute('aria-label', floatLabel);
+			}
+
 			const isNoteEditing = !!note.isEditing;
 			const hasEditorInDOM = card.querySelector('.wn-sticky-note-paragraph-editor') !== null;
 
@@ -451,6 +459,21 @@ export class StickyNoteListRenderer {
 		titleEl.createSpan({ text: noteData.title || t('immersive.note-default-title'), cls: 'webnovel-ellipsis' });
 
 		const actionsEl = titleEl.createDiv({ cls: 'wn-sticky-note-card-actions' });
+
+		if (isDesktop()) {
+			const isFloating = noteData.isFloating !== false;
+			const floatBtn = actionsEl.createEl('button', {
+				cls: `clickable-icon wn-sticky-note-card-action-btn${isFloating ? ' is-active' : ''}`
+			});
+			floatBtn.dataset.action = 'toggle-floating';
+			setIcon(floatBtn, 'picture-in-picture-2');
+			const floatLabel = isFloating ? t('common.note-hide-floating') : t('common.note-show-floating');
+			floatBtn.setAttribute('aria-label', floatLabel);
+			floatBtn.onclick = (e: MouseEvent) => {
+				e.stopPropagation();
+				this.toggleNoteFloating(noteData.id);
+			};
+		}
 
 		const isEditing = !!noteData.isEditing;
 		if (noteData.filePath) {
@@ -740,6 +763,20 @@ export class StickyNoteListRenderer {
 				await performRemove();
 			}).open();
 		}).open();
+	}
+
+	private toggleNoteFloating(noteId: string): void {
+		const notes = this.plugin.stickyNoteManager.getNotes();
+		const note = notes.find(item => item.id === noteId);
+		if (!note) return;
+
+		note.isFloating = note.isFloating === false;
+		this.plugin.stickyNoteManager.updateNote(note);
+		void this.plugin.stickyNoteManager.saveNotes(this.plugin.stickyNoteManager.getNotes())
+			.catch(error => {
+				Logger.error('[StickyNoteListRenderer] 切换悬浮便签状态失败:', error);
+			});
+		this.syncNotesFromManager();
 	}
 
 	private getFrontmatter(content: string): string {

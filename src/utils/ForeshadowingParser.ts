@@ -204,9 +204,10 @@ export class ForeshadowingParser {
 			lines.push('');
 		}
 
-		// 标签（有标签才显示）
-		if (entry.tags.length > 0) {
-			lines.push(`**${getForeshadowingLabel('tags')}**：${entry.tags.map(t => `#${t}`).join(', ')}`);
+		// 标签（有标签才显示，使用行内代码胶囊格式，避免污染 Obsidian 原生标签库）
+		const formattedTags = this.formatTagTokens(entry.tags);
+		if (formattedTags) {
+			lines.push(`**${getForeshadowingLabel('tags')}**：${formattedTags}`);
 			lines.push('');
 		}
 
@@ -509,7 +510,7 @@ export class ForeshadowingParser {
 			// 解析标签
 			const tagsMatch = trimmed.match(tagsRegex);
 			const tags = tagsMatch
-				? tagsMatch[1].trim().split(/[,，\s]+/).map(t => t.replace(/^#/, ''))
+				? ForeshadowingParser.parseTagTokens(tagsMatch[1])
 				: [];
 
 			// 解析状态
@@ -664,6 +665,45 @@ export class ForeshadowingParser {
 		}
 
 		return spans;
+	}
+
+	/**
+	 * 解析伏笔标签文本（兼容行内代码 `` `tag` ``、旧格式 `#tag` 与纯文本）
+	 */
+	static parseTagTokens(rawValue: string): string[] {
+		return rawValue
+			.trim()
+			.split(/[,，\s]+/)
+			.map(token => token.replace(/^`+|`+$/g, '').replace(/^#+/, '').replace(/`/g, '').trim())
+			.filter(Boolean);
+	}
+
+	/**
+	 * 将标签列表格式化为行内代码胶囊串（如 `` `tag1` `tag2` ``）
+	 */
+	static formatTagTokens(tags: readonly string[]): string {
+		const cleaned = tags
+			.map(tag => tag.replace(/^`+|`+$/g, '').replace(/^#+/, '').replace(/`/g, '').trim())
+			.filter(Boolean);
+		return cleaned.map(tag => `\`${tag}\``).join(' ');
+	}
+
+	/**
+	 * 将旧格式伏笔标签行（如 `**标签**：#A, #B` 或 `**标签**： #A #B`）就地规范化为行内代码胶囊格式（`**标签**：\`A\` \`B\``），
+	 * 避免污染 Obsidian 原生 Tag。保留原标签语言与冒号，支持 LF/CRLF，幂等无副作用。
+	 */
+	static normalizeLegacyTagLines(content: string): string {
+		const tagsLineRegex = new RegExp(
+			`^(\\*\\*(?:标签|標籤|タグ|Tags|${escapeRegex(t('foreshadowing.tags'))})\\*\\*[：:])([^\\r\\n]+)$`,
+			'gm'
+		);
+		return content.replace(tagsLineRegex, (fullMatch, prefix: string, rawValue: string) => {
+			const tags = ForeshadowingParser.parseTagTokens(rawValue);
+			if (tags.length === 0) return fullMatch;
+			const separator = prefix.endsWith(':') ? ' ' : '';
+			const normalized = `${prefix}${separator}${ForeshadowingParser.formatTagTokens(tags)}`;
+			return normalized === fullMatch ? fullMatch : normalized;
+		});
 	}
 
 	/**

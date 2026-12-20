@@ -25,7 +25,16 @@ import {
 	resolveCurrentChapterTimelineIndices,
 	type ForeshadowingReminderMatch
 } from '../services/ForeshadowingReminderService';
-import { getTimelineItemType, getTimelineNodeDisplayTime, type TimelineEntry, type TimelineManager, type ChapterTimelineNode } from '../services/TimelineManager';
+import {
+	getTimelineItemType,
+	getTimelineNodeDisplayTime,
+	resolveTimelineNodeRefIndex,
+	type TimelineEntry,
+	type TimelineManager,
+	type ChapterTimelineNode,
+	type TimelineSpan
+} from '../services/TimelineManager';
+import { parseTimelineSpans } from '../services/timeline/TimelineParser';
 import { collectTimelineTypeOptions, getTimelineTypeColor } from '../utils/timelineColors';
 import type { StatisticsManager } from '../services/StatisticsManager';
 import type { WritingJourneyService } from '../services/WritingJourneyService';
@@ -73,7 +82,7 @@ export type StatusViewCharacterManager = Pick<
 export type StatusViewForeshadowingManager = Pick<
 	ForeshadowingManager,
 	'findForeshadowingFile' | 'parseEntries'
-> & Partial<Pick<ForeshadowingManager, 'markAsPartiallyRecovered' | 'markAsRecovered'>>;
+> & Partial<Pick<ForeshadowingManager, 'markAsPartiallyRecovered' | 'markAsRecovered' | 'ensureNormalizedTagFormat'>>;
 
 export type StatusViewTimelineManager = Pick<
 	TimelineManager,
@@ -1216,6 +1225,7 @@ export class WritingStatusView extends ItemView {
 		resolvedOriginEntries: ParsedForeshadowingEntry[];
 		expectedReminders: ForeshadowingReminderMatch[];
 		timelineNodes: ChapterTimelineNode[];
+		timelineSpans: Array<{ span: TimelineSpan; rangeLabel: string }>;
 		timelineTypeOptions: string[];
 		isMatch: (target: string | undefined) => boolean;
 	} | null = null;
@@ -1332,7 +1342,8 @@ export class WritingStatusView extends ItemView {
 		synopsisCard: HTMLElement,
 		synopsisEl: HTMLElement,
 		file: TFile,
-		initialValue: string
+		initialValue: string,
+		onValueChange: (nextVal: string) => void
 	): void {
 		if (this.isEditingChapterSynopsis) return;
 		this.isEditingChapterSynopsis = true;
@@ -1368,6 +1379,7 @@ export class WritingStatusView extends ItemView {
 
 			synopsisEl.setText(nextVal || t('common.click-add-synopsis'));
 			synopsisEl.toggleClass('is-empty', !nextVal);
+			onValueChange(nextVal);
 
 			try {
 				await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
@@ -1387,6 +1399,7 @@ export class WritingStatusView extends ItemView {
 				window.console.error('[WritingStatusView] Failed to save chapter synopsis:', err);
 				synopsisEl.setText(currentVal || t('common.click-add-synopsis'));
 				synopsisEl.toggleClass('is-empty', !currentVal);
+				onValueChange(currentVal);
 				showPluginNotice(t('corkboard.synopsis-save-failed'));
 			}
 		};
@@ -1558,6 +1571,7 @@ export class WritingStatusView extends ItemView {
 		let resolvedOriginEntries: ParsedForeshadowingEntry[];
 		let expectedReminders: ForeshadowingReminderMatch[];
 		let timelineNodes: ChapterTimelineNode[];
+		let timelineSpans: Array<{ span: TimelineSpan; rangeLabel: string }>;
 		let timelineTypeOptions: string[];
 		let isMatch: (target: string | undefined) => boolean;
 		let activeAssocRef: typeof this.chapterAssociationCache = null;
@@ -1570,6 +1584,7 @@ export class WritingStatusView extends ItemView {
 			resolvedOriginEntries = cachedAssoc.resolvedOriginEntries;
 			expectedReminders = cachedAssoc.expectedReminders;
 			timelineNodes = cachedAssoc.timelineNodes;
+			timelineSpans = cachedAssoc.timelineSpans;
 			timelineTypeOptions = cachedAssoc.timelineTypeOptions;
 			isMatch = cachedAssoc.isMatch;
 			activeAssocRef = cachedAssoc;
@@ -1579,6 +1594,7 @@ export class WritingStatusView extends ItemView {
 			resolvedOriginEntries = [];
 			expectedReminders = [];
 			timelineNodes = [];
+			timelineSpans = [];
 			timelineTypeOptions = [];
 			let parsedForeshadowingEntries: ParsedForeshadowingEntry[] = [];
 			let parsedTimelineEntries: TimelineEntry[] = [];
@@ -1593,6 +1609,7 @@ export class WritingStatusView extends ItemView {
 					const content = await this.app.vault.cachedRead(fFile);
 					if (generation !== this.updateGeneration) return;
 					if (this.currentChapterFile !== file || this.currentChapterFile?.path !== file.path) return;
+					this.plugin.foreshadowingManager.ensureNormalizedTagFormat?.(fFile, content);
 					const entries = this.plugin.foreshadowingManager.parseEntries(content);
 					parsedForeshadowingEntries = entries;
 
@@ -1626,6 +1643,7 @@ export class WritingStatusView extends ItemView {
 					if (generation !== this.updateGeneration) return;
 					if (this.currentChapterFile !== file || this.currentChapterFile?.path !== file.path) return;
 					const entries = this.plugin.timelineManager.parseEntries(content, fmFolder);
+					const allSpans = parseTimelineSpans(content);
 					parsedTimelineEntries = entries;
 					timelineNodes = this.plugin.timelineManager.getTimelineNodesForChapter(
 						file,
@@ -1633,10 +1651,42 @@ export class WritingStatusView extends ItemView {
 						fmFolder,
 						tlFile
 					);
+					if (timelineNodes.length > 0 && allSpans.length > 0 && entries.length > 0) {
+						const matchedIndices: number[] = [];
+						for (const node of timelineNodes) {
+							let idx = node.entry ? entries.indexOf(node.entry) : -1;
+							if (idx < 0 && node.nodeId) {
+								idx = resolveTimelineNodeRefIndex(entries, node.nodeId);
+							}
+							if (idx < 0 && node.time) {
+								idx = resolveTimelineNodeRefIndex(entries, node.time);
+							}
+							if (idx >= 0) matchedIndices.push(idx);
+						}
+						if (matchedIndices.length > 0) {
+							const seenSpanIds = new Set<string>();
+							for (const span of allSpans) {
+								if (!span.title?.trim() || seenSpanIds.has(span.id)) continue;
+								const startIdx = resolveTimelineNodeRefIndex(entries, span.startNode);
+								const endIdx = resolveTimelineNodeRefIndex(entries, span.endNode || span.startNode);
+								if (startIdx < 0 || endIdx < 0) continue;
+								const lo = Math.min(startIdx, endIdx);
+								const hi = Math.max(startIdx, endIdx);
+								if (matchedIndices.some(idx => idx >= lo && idx <= hi)) {
+									seenSpanIds.add(span.id);
+									const startLabel = getTimelineNodeDisplayTime(entries[lo]);
+									const endLabel = getTimelineNodeDisplayTime(entries[hi]);
+									const rangeLabel = lo === hi ? startLabel : `${startLabel} ~ ${endLabel}`;
+									timelineSpans.push({ span, rangeLabel });
+								}
+							}
+						}
+					}
 					timelineTypeOptions = collectTimelineTypeOptions(
 						configuredTimelineTypes,
 						[
 							...entries,
+							...allSpans.map(sp => ({ type: sp.type })),
 							...timelineNodes.map(n => ({ type: n.type, items: n.items }))
 						]
 					);
@@ -1704,6 +1754,7 @@ export class WritingStatusView extends ItemView {
 					resolvedOriginEntries,
 					expectedReminders,
 					timelineNodes,
+					timelineSpans,
 					timelineTypeOptions,
 					isMatch
 				};
@@ -1743,6 +1794,7 @@ export class WritingStatusView extends ItemView {
 			{ cls: 'is-synopsis' }
 		);
 		const trimmedSynopsis = synopsis.trim();
+		let currentSynopsis = trimmedSynopsis;
 		const synopsisEl = synopsisCard.createDiv({
 			cls: trimmedSynopsis ? 'wn-chapter-synopsis-text wn-clickable' : 'wn-chapter-synopsis-text is-empty wn-clickable'
 		});
@@ -1750,7 +1802,9 @@ export class WritingStatusView extends ItemView {
 		setTooltip(synopsisEl, t('status.click-edit-synopsis'));
 		synopsisEl.addEventListener('click', (e) => {
 			e.stopPropagation();
-			this.startInlineSynopsisEdit(synopsisCard, synopsisEl, file, trimmedSynopsis);
+			this.startInlineSynopsisEdit(synopsisCard, synopsisEl, file, currentSynopsis, (nextVal) => {
+				currentSynopsis = nextVal;
+			});
 		});
 
 		// 点击伏笔条目，跳转到正文中对应文本位置
@@ -1932,6 +1986,39 @@ export class WritingStatusView extends ItemView {
 				'clock',
 				{ cls: 'is-timeline', count: totalTimelineItems || timelineNodes.length }
 			);
+
+			if (timelineSpans.length > 0) {
+				const spansEl = timelineDiv.createDiv('wn-chapter-timeline-spans');
+				for (const { span, rangeLabel } of timelineSpans) {
+					const spanType = span.type?.trim() || '';
+					const spanColor = getTimelineTypeColor(spanType, configuredTimelineTypes, timelineTypeOptions);
+					const spanEl = spansEl.createDiv('wn-chapter-timeline-span-item');
+					if (spanColor) {
+						spanEl.addClass('has-type-color');
+						spanEl.setCssProps({ '--wn-timeline-type-color': spanColor });
+					}
+					const headEl = spanEl.createDiv('wn-chapter-timeline-span-head');
+					headEl.createSpan({
+						cls: 'wn-chapter-timeline-span-badge',
+						text: t('timeline.major-events-lane')
+					});
+					if (span.important) {
+						const starEl = headEl.createSpan({ cls: 'wn-chapter-timeline-span-star' });
+						starEl.setAttr('aria-hidden', 'true');
+						setIcon(starEl, 'star');
+					}
+					headEl.createSpan({
+						cls: 'wn-chapter-timeline-span-title',
+						text: span.title
+					});
+					const tooltipParts: string[] = [];
+					if (rangeLabel) tooltipParts.push(rangeLabel);
+					if (span.description?.trim()) tooltipParts.push(span.description.trim());
+					if (tooltipParts.length > 0) {
+						setTooltip(spanEl, tooltipParts.join('\n'), { classes: ['wn-tooltip-left'] });
+					}
+				}
+			}
 
 			for (const node of timelineNodes) {
 				const nodeGroupEl = timelineDiv.createDiv('wn-chapter-timeline-node');

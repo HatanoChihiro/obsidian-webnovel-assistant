@@ -111,14 +111,14 @@ export function renderForeshadowingTagInput(
 }
 
 /**
- * 解析逗号/空格分隔的伏笔标签文本（去除前导 `#`）
+ * 解析逗号/空格分隔的伏笔标签文本（去除首尾反引号、前导 `#` 与残留反引号）
  */
 export function parseForeshadowingTagsInput(rawValue: string): string[] {
 	const trimmed = rawValue.trim();
 	if (!trimmed) return [];
 	return trimmed
 		.split(/[,，\s]+/)
-		.map(s => s.replace(/^#/, '').trim())
+		.map(s => s.replace(/^`+|`+$/g, '').replace(/^#+/, '').replace(/`/g, '').trim())
 		.filter(Boolean);
 }
 

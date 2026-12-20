@@ -1003,3 +1003,71 @@ describe('CommandManager - toggle-immersive-auxiliary-regions', () => {
         }
     });
 });
+
+describe('CommandManager - compare-chapter-snapshot', () => {
+    it('allows opening snapshot comparison for eligible exception-directory chapters without a book landmark', async () => {
+        const registeredCommands = new Map<string, CommandManagerRegisteredCommand>();
+        const openComparison = vi.fn().mockResolvedValue(undefined);
+        const getJourneyLog = vi.fn().mockResolvedValue({ status: 'valid', log: { events: [] } });
+        const exceptionFile = Object.assign(new TFile(), {
+            path: 'Extras/SideStory.md',
+            name: 'SideStory.md',
+            basename: 'SideStory',
+            extension: 'md',
+            parent: { path: 'Extras', isRoot: () => false, parent: { path: '', isRoot: () => true, parent: null } }
+        });
+        const ownerDocument = {} as Document;
+        const sourceEditor = {} as MarkdownView;
+
+        const mockPlugin = {
+            app: {
+                vault: {
+                    getAbstractFileByPath: vi.fn().mockReturnValue(null)
+                }
+            },
+            settings: {
+                workspaceFolders: [],
+                enableStrictChapterMode: true,
+                strictChapterExceptions: ['Extras']
+            },
+            cacheManager: {
+                isEligibleForChapterList: vi.fn().mockReturnValue(true)
+            },
+            services: {
+                getOptional: vi.fn((key: string) => {
+                    if (key === 'ChapterSnapshotManager') {
+                        return {
+                            resolveCommandContext: () => ({ file: exceptionFile, ownerDocument, sourceEditor }),
+                            openComparison
+                        };
+                    }
+                    if (key === 'WritingJourneyService') {
+                        return { getJourneyLog };
+                    }
+                    return undefined;
+                })
+            },
+            addCommand: vi.fn((cmd: CommandManagerRegisteredCommand) => {
+                registeredCommands.set(cmd.id, cmd);
+            })
+        };
+
+        const commandManager = new CommandManager(mockPlugin as unknown as WebNovelAssistantPlugin);
+        commandManager.registerAllCommands();
+
+        const cmd = registeredCommands.get('compare-chapter-snapshot');
+        expect(cmd).toBeDefined();
+        expect(cmd?.checkCallback?.(true)).toBe(true);
+        expect(cmd?.checkCallback?.(false)).toBe(true);
+
+        await vi.waitFor(() => {
+            expect(openComparison).toHaveBeenCalledWith({
+                file: exceptionFile,
+                ownerDocument,
+                sourceEditor,
+                allJourneyEvents: []
+            });
+        });
+        expect(getJourneyLog).not.toHaveBeenCalled();
+    });
+});

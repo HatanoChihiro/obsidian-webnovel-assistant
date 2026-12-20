@@ -36,6 +36,14 @@ body.is-phone .wn-timeline-item-row {
 	position: relative;
 }
 
+body.is-phone .wn-timeline-item-row:not(.is-no-chapters):not(.is-lore-evolution) {
+	min-height: 52px;
+}
+
+body.is-phone .wn-timeline-item-row.has-continues-btn {
+	min-height: 72px;
+}
+
 body.is-phone .wn-timeline-item-row.is-no-chapters {
 	height: auto;
 	min-height: 0;
@@ -54,7 +62,11 @@ body.is-phone .wn-timeline-item-row.is-no-chapters > .wn-timeline-item-desc-shel
 }
 
 body.is-phone .wn-timeline-item-row.is-no-chapters:not(.is-lore-evolution) > .wn-timeline-item-desc-shell {
-	min-height: 46px;
+	min-height: 52px;
+}
+
+body.is-phone .wn-timeline-item-row.is-no-chapters > .wn-timeline-item-desc-shell.has-continues-btn {
+	min-height: 72px;
 }
 
 body.is-phone .wn-timeline-item-row.is-no-chapters > .wn-timeline-cards-container {
@@ -109,6 +121,10 @@ body.is-phone .wn-timeline-item-type-row.is-evo-top button.wn-card-importance-bt
 	height: 20px;
 	min-height: 20px;
 	padding: 1px;
+}
+
+body.is-phone .wn-timeline-pending-card.has-continues-btn {
+	min-height: 72px;
 }
 
 body.is-phone .wn-timeline-pending-card.has-continues-btn .wn-timeline-item-type-row,

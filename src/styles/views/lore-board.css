@@ -4,7 +4,7 @@
 .wn-lore-hover-popover,
 .webnovel-lore-popover {
 	position: fixed;
-	z-index: 1000;
+	z-index: calc(var(--layer-modal, 50) - 1);
 	box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 8px;

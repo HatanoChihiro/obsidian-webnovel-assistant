@@ -440,6 +440,8 @@ export class FloatingStickyNote extends Component {
 		
 		// 创建按钮
 		const pinBtn = this.createButton(controlsEl, 'pin', this.state.isPinned);
+		const floatingBtn = this.createButton(controlsEl, 'picture-in-picture-2', this.state.isFloating !== false);
+		floatingBtn.setAttribute('aria-label', t('common.note-hide-floating'));
 		const saveBtn = this.createButton(controlsEl, 'save');
 		saveBtn.title = t('common.note-save-content');
 		saveBtn.removeClass('is-active');
@@ -512,7 +514,7 @@ export class FloatingStickyNote extends Component {
 		const popupEl = this.createPalettePopup(controlsEl);
 
 		// 绑定事件
-		this.bindHeaderEvents(pinBtn, saveBtn, syncBtn, toggleEditBtn, paletteBtn, closeBtn, popupEl, titleWrapper);
+		this.bindHeaderEvents(pinBtn, floatingBtn, saveBtn, syncBtn, toggleEditBtn, paletteBtn, closeBtn, popupEl, titleWrapper);
 		this.setupDragging(headerEl);
 		this.setupResizing();
 	}
@@ -559,6 +561,7 @@ export class FloatingStickyNote extends Component {
 
 	private bindHeaderEvents(
 		pinBtn: HTMLButtonElement,
+		floatingBtn: HTMLButtonElement,
 		saveBtn: HTMLButtonElement,
 		syncBtn: HTMLButtonElement | null,
 		toggleEditBtn: HTMLButtonElement,
@@ -577,6 +580,13 @@ export class FloatingStickyNote extends Component {
 			pinBtn.classList.toggle('is-active', this.state.isPinned);
 			this.updateVisuals();
 			this.saveState();
+		};
+
+		floatingBtn.onclick = () => {
+			this.state.content = this.textareaEl.value;
+			this.state.isFloating = false;
+			this.saveState();
+			this.destroy();
 		};
 
 		if (syncBtn) {

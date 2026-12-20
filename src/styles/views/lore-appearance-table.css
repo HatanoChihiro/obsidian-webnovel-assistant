@@ -638,9 +638,29 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	flex-wrap: wrap;
 	gap: 8px;
 	font-size: var(--wn-font-body);
 	color: var(--text-muted);
+}
+
+.wn-lore-appearance-detail-meta {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.wn-lore-appearance-detail-exit-scope {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 6px;
+	border-radius: var(--radius-s, 4px);
+	font-size: var(--wn-font-badge);
+	line-height: 1;
+	font-weight: 500;
+	color: var(--wn-status-failed);
+	background: color-mix(in srgb, var(--wn-status-failed) 14%, transparent);
 }
 
 .wn-lore-appearance-detail-peak {

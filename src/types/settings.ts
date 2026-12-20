@@ -119,6 +119,8 @@ export interface StickyNoteState {
 	isEditing: boolean;
 	/** 是否已钉住(禁止拖拽和缩放) */
 	isPinned?: boolean;
+	/** 是否在桌面端顶层悬浮显示（缺省或 true 表示悬浮显示，false 表示仅在便签列表显示） */
+	isFloating?: boolean;
 	/** 文字缩放级别 */
 	zoomLevel?: number;
 }

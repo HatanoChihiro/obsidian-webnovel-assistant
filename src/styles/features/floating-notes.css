@@ -23,7 +23,7 @@ body .wn-my-floating-sticky-note {
 	border: 1px solid rgba(0, 0, 0, 0.1);
 	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
 	border-radius: 8px;
-	z-index: 1000;
+	z-index: calc(var(--layer-modal, 50) - 1);
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;

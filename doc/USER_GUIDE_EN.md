@@ -1365,7 +1365,7 @@ For CSS examples and supported selectors, see the [OBS Overlay CSS Guide](OBS_OV
 > **Tips**:
 > - Switching languages does not affect existing custom document names
 > - Documents created in one language remain recognizable and editable in another language
-> - Foreshadowing tags now use comma separation (e.g., `#Character, #Plot`); old data with space-separated tags is automatically compatible
+> - Foreshadowing tags use inline code pills (e.g., ``**Tags**: `Character` `Plot` ``) to avoid polluting Obsidian's native tag index; legacy `#tag` entries remain compatible and are automatically migrated in place
 
 ---
 
