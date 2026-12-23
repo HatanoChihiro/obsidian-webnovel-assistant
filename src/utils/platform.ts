@@ -3,6 +3,12 @@
  */
 
 import { Platform } from 'obsidian';
+import {
+	DEFAULT_HOVER_CARD_DELAYS,
+	HOVER_CARD_DELAY_MAX_MS,
+	HOVER_CARD_DELAY_MIN_MS
+} from '../constants';
+import type { HoverCardDelayKey, HoverCardDelaySettings } from '../types/settings';
 
 export function isDesktop(): boolean {
 	return !Platform.isMobile;
@@ -42,4 +48,25 @@ export function isLorePopoverEnabled(settings?: { enableLorePopover?: boolean; e
 		return settings.enableLorePopover;
 	}
 	return !isMobile() || Boolean(settings.enableMobileLorePopover);
+}
+
+/**
+ * 将悬停卡片延迟毫秒数钳制到合法范围 [0, 2000]。
+ */
+export function clampHoverCardDelay(value: number): number {
+	return Math.min(HOVER_CARD_DELAY_MAX_MS, Math.max(HOVER_CARD_DELAY_MIN_MS, Math.round(value)));
+}
+
+/**
+ * 读取指定类别的悬停卡片显示延迟（毫秒）；未配置或非有限数值时回退默认值。
+ */
+export function resolveHoverCardDelay(
+	settings: { hoverCardDelays?: Partial<HoverCardDelaySettings> } | undefined,
+	key: HoverCardDelayKey
+): number {
+	const raw = settings?.hoverCardDelays?.[key];
+	if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+		return DEFAULT_HOVER_CARD_DELAYS[key];
+	}
+	return clampHoverCardDelay(raw);
 }

@@ -1,7 +1,7 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import { ChapterMergePreview } from './ChapterMergePreview';
 import type { App, TFolder } from 'obsidian';
-import { Modal, setIcon } from 'obsidian';
+import { Modal, setIcon, setTooltip } from 'obsidian';
 import { t } from '../i18n';
 import type { ChapterMergeItem, ChapterMergeManager } from '../services/ChapterMergeManager';
 import { ChapterMergeSelection } from '../services/ChapterMergeSelection';
@@ -351,11 +351,11 @@ export class ChapterMergeModal extends Modal {
 		const isFiltered = this.searchQuery.length > 0;
 		if (this.bulkSelectBtn) {
 			this.bulkSelectBtn.setText(isFiltered ? t('merge.bulk-select-filtered') : t('merge.bulk-select-all'));
-			this.bulkSelectBtn.title = isFiltered ? t('merge.bulk-filtered-hint') : t('merge.bulk-all-hint');
+			setTooltip(this.bulkSelectBtn, isFiltered ? t('merge.bulk-filtered-hint') : t('merge.bulk-all-hint'));
 		}
 		if (this.bulkDeselectBtn) {
 			this.bulkDeselectBtn.setText(isFiltered ? t('merge.bulk-deselect-filtered') : t('merge.bulk-deselect-all'));
-			this.bulkDeselectBtn.title = isFiltered ? t('merge.bulk-filtered-hint') : t('merge.bulk-all-hint');
+			setTooltip(this.bulkDeselectBtn, isFiltered ? t('merge.bulk-filtered-hint') : t('merge.bulk-all-hint'));
 		}
 	}
 
@@ -687,7 +687,7 @@ export class ChapterMergeModal extends Modal {
 
 			const resetBtn = btnGroup.createEl('button', { cls: 'wn-merge-card-btn-reset' });
 			setIcon(resetBtn, 'rotate-ccw');
-			resetBtn.title = t('merge.btn-reset-chapter');
+			setTooltip(resetBtn, t('merge.btn-reset-chapter'));
 			if (!item.isModified) {
 				resetBtn.disabled = true;
 			}
@@ -785,7 +785,7 @@ export class ChapterMergeModal extends Modal {
 			// 【定位到此处】按钮
 			const locateBtn = btnActions.createEl('button', { cls: 'wn-merge-rev-btn-locate' });
 			setIcon(locateBtn, 'crosshair');
-			locateBtn.title = t('merge.revision-locate');
+			setTooltip(locateBtn, t('merge.revision-locate'));
 			locateBtn.onclick = (e) => {
 				e.stopPropagation();
 				this.locateAndHighlightSentence(rev);
@@ -794,7 +794,7 @@ export class ChapterMergeModal extends Modal {
 			// 【还原此项】按钮
 			const revertBtn = btnActions.createEl('button', { cls: 'wn-merge-rev-btn-revert' });
 			setIcon(revertBtn, 'undo-2');
-			revertBtn.title = t('merge.revision-revert');
+			setTooltip(revertBtn, t('merge.revision-revert'));
 
 			revertBtn.onclick = (e) => {
 				e.stopPropagation();

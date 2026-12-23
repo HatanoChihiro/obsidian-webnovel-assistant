@@ -83,11 +83,11 @@
 
 
 body.webnovel-eye-care-enabled {
-	--wn-eye-care-background: var(--webnovel-eye-care-color, #E8F5E9);
+	--wn-eye-care-background: var(--wn-eye-care-bg, var(--webnovel-eye-care-color, var(--wn-eye-care-fallback-light)));
 }
 
 body.theme-dark.webnovel-eye-care-enabled {
-	--wn-eye-care-background: var(--webnovel-eye-care-dark-color, #202B24);
+	--wn-eye-care-background: var(--wn-eye-care-dark-bg, var(--wn-eye-care-bg, var(--webnovel-eye-care-dark-color, var(--wn-eye-care-fallback-dark))));
 }
 
 body.webnovel-eye-care-enabled .workspace-leaf-content[data-type="markdown"]:not(.is-webnovel-homepage) .view-content,

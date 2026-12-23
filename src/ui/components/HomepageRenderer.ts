@@ -1,6 +1,6 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
 import type { App, TFile } from 'obsidian';
-import { MarkdownRenderChild, setIcon } from 'obsidian';
+import { MarkdownRenderChild, setIcon, setTooltip } from 'obsidian';
 import type { TaskEntry } from '../../types/task';
 import type { NovelFolderInfo } from '../../types/homepage';
 import type { AccurateCountSettings, DailyStat } from '../../types/settings';
@@ -755,7 +755,7 @@ export class HomepageRenderer {
 					const details = `${words.toLocaleString()} ${t('common.word-char')}`;
 					if (isFuture) {
 						cell.addClass('wn-stats-heatmap-future');
-						cell.setAttribute('title', `${dateStr}: ${details}`);
+						setTooltip(cell, `${dateStr}: ${details}`, { classes: ['wn-tooltip-left'] });
 					} else {
 						bindDailyStatsTrigger(cell, {
 							app: this.app,

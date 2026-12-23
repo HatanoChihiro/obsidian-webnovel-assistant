@@ -190,6 +190,7 @@ export class PluginBootstrapper {
 
 			this.plugin.registerEvent(this.plugin.app.workspace.on('layout-change', () => {
 				this.plugin.typographyManager.updateTypography(false);
+				this.plugin.homepageManager?.handleViewMode?.('layout-change');
 			}));
 
 			this.plugin.typographyManager.updateTypography(false);
@@ -239,7 +240,7 @@ export class PluginBootstrapper {
 					: this.plugin.app.workspace.getActiveFile();
 				this.plugin.workerManager.handleActiveFileChange(scopedFile);
 				void this.plugin.editorTracker.handleFileChange();
-				this.plugin.homepageManager?.handleViewMode();
+				this.plugin.homepageManager?.handleViewMode?.('active-leaf-change');
 			}));
 			this.plugin.registerEvent(this.plugin.app.workspace.on('file-open', (file) => {
 				const imm = this.plugin.immersiveModeManager;
@@ -249,6 +250,7 @@ export class PluginBootstrapper {
 					: file;
 				this.plugin.workerManager.handleActiveFileChange(scopedFile);
 				void this.plugin.editorTracker.handleFileChange();
+				this.plugin.homepageManager?.handleViewMode?.('file-open');
 			}));
 			this.plugin.registerEvent(this.plugin.app.metadataCache.on('changed', (file) => {
 				if (file instanceof TFile && !this.plugin.cacheManager.isFileInWorkspace(file)) return;

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTypewriterExtension, preserveTypewriterViewport, type TypewriterExtensionPlugin } from '../src/editor/TypewriterExtension';
 import { EditorView, type ViewUpdate } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Transaction } from '@codemirror/state';
 
 interface MockScrollerElement {
 	scrollTop: number;
@@ -3024,6 +3024,206 @@ describe('TypewriterExtension - Focus Loss & Offscreen Coordinate Guards', () =>
 
 			// delta = (455 - 0) - 400 = +55 => scrollTop synchronously becomes 155 before paint
 			expect(env.mockScroller.scrollTop).toBe(155);
+
+			pluginInstance.destroy();
+		});
+
+		it('keeps visual typewriter focus class and decorations when focus moves into a floating popover overlay, and clears when leaving it', () => {
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(0, true);
+			const leafClasses = new Set<string>(['mod-active']);
+			const mockLeaf = {
+				classList: { contains: (cls: string) => leafClasses.has(cls) },
+				contains: () => false
+			};
+			(view.dom as unknown as { closest?: (sel: string) => unknown }).closest = (sel: string) =>
+				sel === '.workspace-leaf' ? mockLeaf : null;
+
+			const makeOverlayEl = (selector: string) => ({
+				closest: (sel: string) => sel.split(',').some(s => s.trim() === selector) ? {} : null
+			}) as unknown as Element;
+
+			const pluginInstance = (extension as unknown as {
+				create: (v: EditorView) => {
+					decorations: unknown;
+					update: (u: ViewUpdate) => void;
+					destroy: () => void;
+				};
+			}).create(view);
+
+			// Move focus from editor into lore hover popover
+			const popoverEl = makeOverlayEl('.wn-lore-hover-popover');
+			(env.mockDocument as unknown as { activeElement: Element | null }).activeElement = popoverEl;
+			(view as unknown as { hasFocus: boolean }).hasFocus = false;
+			env.mockScroller.dispatchEvent('focusout', { relatedTarget: popoverEl });
+			env.mockDocument.dispatchEvent('focusin', { target: popoverEl });
+			pluginInstance.update({
+				view,
+				state: view.state,
+				docChanged: false,
+				selectionSet: false,
+				focusChanged: true
+			} as unknown as ViewUpdate);
+
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(true);
+			expect((pluginInstance.decorations as { size: number }).size).toBeGreaterThan(0);
+
+			// Moving focus out of overlay clears keep-focus class
+			const outsideEl = { closest: () => null } as unknown as Element;
+			(env.mockDocument as unknown as { activeElement: Element | null }).activeElement = outsideEl;
+			env.mockDocument.dispatchEvent('focusout', { target: popoverEl, relatedTarget: outsideEl });
+			env.mockDocument.dispatchEvent('focusin', { target: outsideEl });
+			pluginInstance.update({
+				view,
+				state: view.state,
+				docChanged: false,
+				selectionSet: false,
+				focusChanged: false
+			} as unknown as ViewUpdate);
+
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(false);
+			expect((pluginInstance.decorations as { size: number }).size).toBe(0);
+
+			// Re-focus a floating sticky note, then blur the window -> clears keep-focus
+			const stickyEl = makeOverlayEl('.wn-my-floating-sticky-note');
+			(env.mockDocument as unknown as { activeElement: Element | null }).activeElement = stickyEl;
+			env.mockDocument.dispatchEvent('focusin', { target: stickyEl });
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(true);
+			env.mockWindow.dispatchEvent('blur');
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(false);
+
+			pluginInstance.destroy();
+		});
+
+		it('holds visual typewriter focus across transient null activeElement during pointerdown inside floating overlay, and clears on outside click or detach', () => {
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(0, true);
+			const leafClasses = new Set<string>(['mod-active']);
+			const mockLeaf = {
+				classList: { contains: (cls: string) => leafClasses.has(cls) },
+				contains: () => false
+			};
+			(view.dom as unknown as { closest?: (sel: string) => unknown }).closest = (sel: string) =>
+				sel === '.workspace-leaf' ? mockLeaf : null;
+
+			const pluginInstance = (extension as unknown as {
+				create: (v: EditorView) => {
+					decorations: unknown;
+					update: (u: ViewUpdate) => void;
+					destroy: () => void;
+				};
+			}).create(view);
+
+			const overlayState = { isConnected: true };
+			const overlayEl = {
+				get isConnected() { return overlayState.isConnected; },
+				closest: (sel: string) => sel.split(',').some(s => s.trim() === '.wn-lore-hover-popover') ? overlayEl : null
+			} as unknown as Element;
+
+			// User clicks non-focusable body/scrollbar of popover: pointerdown fires while editor has focus
+			env.mockDocument.dispatchEvent('pointerdown', { target: overlayEl });
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(true);
+
+			// Browser blurs editor with activeElement = null & relatedTarget = null before focusin settles
+			(env.mockDocument as unknown as { activeElement: Element | null }).activeElement = null;
+			(view as unknown as { hasFocus: boolean }).hasFocus = false;
+			env.mockScroller.dispatchEvent('focusout', { relatedTarget: null });
+			pluginInstance.update({
+				view,
+				state: view.state,
+				docChanged: false,
+				selectionSet: false,
+				focusChanged: true
+			} as unknown as ViewUpdate);
+
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(true);
+			expect((pluginInstance.decorations as { size: number }).size).toBeGreaterThan(0);
+
+			// Clicking outside the overlay clears the hold and drops dimming cleanly
+			const outsideEl = { closest: () => null } as unknown as Element;
+			env.mockDocument.dispatchEvent('pointerdown', { target: outsideEl });
+			pluginInstance.update({
+				view,
+				state: view.state,
+				docChanged: false,
+				selectionSet: false,
+				focusChanged: false
+			} as unknown as ViewUpdate);
+
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(false);
+			expect((pluginInstance.decorations as { size: number }).size).toBe(0);
+
+			// Re-enter via pointerdown, then detach the overlay from DOM -> hold becomes invalid
+			(view as unknown as { hasFocus: boolean }).hasFocus = true;
+			env.mockDocument.dispatchEvent('pointerdown', { target: overlayEl });
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(true);
+
+			overlayState.isConnected = false;
+			(view as unknown as { hasFocus: boolean }).hasFocus = false;
+			pluginInstance.update({
+				view,
+				state: view.state,
+				docChanged: false,
+				selectionSet: false,
+				focusChanged: true
+			} as unknown as ViewUpdate);
+
+			expect(view.dom.classList.contains('wn-typewriter-keep-focus')).toBe(false);
+			expect((pluginInstance.decorations as { size: number }).size).toBe(0);
+
+			pluginInstance.destroy();
+		});
+
+		it('caches header offset during same-line typing and defers centering while IME is composing', () => {
+			const extension = createTypewriterExtension(env.mockPlugin);
+			const view = env.createMockView(0, true);
+			const startState = EditorState.create({ doc: '第一行内容\n第二行内容', selection: { anchor: 2 } });
+			(view as unknown as { state: EditorState }).state = startState;
+			(view as unknown as { visibleRanges: Array<{ from: number; to: number }> }).visibleRanges = [{ from: 0, to: startState.doc.length }];
+			const rectSpy = vi.spyOn(env.mockScroller, 'getBoundingClientRect');
+			const pluginInstance = (extension as unknown as {
+				create: (v: EditorView) => {
+					update: (u: ViewUpdate) => void;
+					handleCompositionEnd: (v: EditorView) => void;
+					destroy: () => void;
+				};
+			}).create(view);
+
+			const initialRectCalls = rectSpy.mock.calls.length;
+			const tx = startState.update({
+				changes: { from: 2, insert: '新增' },
+				selection: { anchor: 4 },
+				annotations: Transaction.userEvent.of('input.type')
+			});
+			(view as unknown as { state: EditorState }).state = tx.state;
+			(view as unknown as { composing: boolean }).composing = true;
+			const dispatchSpy = vi.spyOn(view, 'dispatch');
+
+			pluginInstance.update({
+				view,
+				startState,
+				state: tx.state,
+				changes: tx.changes,
+				docChanged: true,
+				selectionSet: true,
+				geometryChanged: false,
+				viewportChanged: false,
+				focusChanged: false,
+				transactions: [tx]
+			} as unknown as ViewUpdate);
+
+			// Header offset was cached on mount; typing on the same line must not re-measure layout
+			expect(rectSpy.mock.calls.length).toBe(initialRectCalls);
+
+			// While composing, even flushing rAF must not dispatch scrollIntoView
+			env.mockWindow.flushRaf();
+			expect(dispatchSpy).not.toHaveBeenCalled();
+
+			// Ending composition schedules and executes centering
+			(view as unknown as { composing: boolean }).composing = false;
+			pluginInstance.handleCompositionEnd(view);
+			env.mockWindow.flushRaf();
+			expect(dispatchSpy).toHaveBeenCalled();
 
 			pluginInstance.destroy();
 		});

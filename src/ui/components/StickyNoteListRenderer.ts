@@ -4,6 +4,7 @@ import type { StickyNoteState, ThemeScheme } from '../../types/settings';
 import { t } from '../../i18n';
 import { ConfirmCloseModal, SaveStickyNoteModal } from '../StickyNote';
 import { isDesktop, isMobile } from '../../utils/platform';
+import { resolveNoteSlotIndex } from '../../utils/format';
 import { Logger } from '../../utils/Logger';
 import { injectSoftBreakIndentPlaceholders } from '../../utils/softBreakIndent';
 import {
@@ -289,8 +290,16 @@ export class StickyNoteListRenderer {
 			const note = currentNotes.find(item => item.id === noteId);
 			if (!note) return;
 
-			card.setCssStyles({ backgroundColor: note.color || '#FDF3B8' });
-			if (note.textColor) card.setCssProps({ color: note.textColor });
+			const slotIndex = resolveNoteSlotIndex(note, this.plugin.settings.noteThemes || []);
+			if (slotIndex >= 0) {
+				card.dataset.noteSlot = String(slotIndex + 1);
+			} else {
+				delete card.dataset.noteSlot;
+			}
+			card.setCssProps({
+				'--wn-note-fallback-bg': note.color || '#FDF3B8',
+				'--wn-note-fallback-text': note.textColor || '#2C3E50'
+			});
 
 			const fontSize = `${this.plugin.settings.immersive?.immersiveNoteFontSize || 14}px`;
 			card.setCssProps({ '--wn-sticky-note-font-size': fontSize });
@@ -391,6 +400,7 @@ export class StickyNoteListRenderer {
 		const theme = themes[themeIndex] || { bg: '#FDF3B8', text: '#2C3E50' };
 		this.plugin.settings.nextNoteThemeIndex = (themeIndex + 1) % Math.max(1, themes.length);
 
+		const resolvedThemeIndex = themes.length > 0 ? themeIndex % themes.length : -1;
 		const note: StickyNoteState = {
 			id: Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
 			filePath,
@@ -402,6 +412,7 @@ export class StickyNoteListRenderer {
 			height: '300px',
 			color: theme.bg,
 			textColor: theme.text,
+			...(resolvedThemeIndex >= 0 ? { themeIndex: resolvedThemeIndex } : {}),
 			isEditing: true
 		};
 
@@ -449,8 +460,16 @@ export class StickyNoteListRenderer {
 
 		noteCard.className = 'wn-immersive-sticky-card webnovel-immersive-note-card wn-sticky-note-list-card';
 		noteCard.dataset.noteId = noteData.id;
-		noteCard.setCssStyles({ backgroundColor: noteData.color || '#FDF3B8' });
-		if (noteData.textColor) noteCard.setCssProps({ color: noteData.textColor });
+		const slotIndex = resolveNoteSlotIndex(noteData, this.plugin.settings.noteThemes || []);
+		if (slotIndex >= 0) {
+			noteCard.dataset.noteSlot = String(slotIndex + 1);
+		} else {
+			delete noteCard.dataset.noteSlot;
+		}
+		noteCard.setCssProps({
+			'--wn-note-fallback-bg': noteData.color || '#FDF3B8',
+			'--wn-note-fallback-text': noteData.textColor || '#2C3E50'
+		});
 
 		const fontSize = `${this.plugin.settings.immersive?.immersiveNoteFontSize || 14}px`;
 		noteCard.setCssProps({ '--wn-sticky-note-font-size': fontSize });

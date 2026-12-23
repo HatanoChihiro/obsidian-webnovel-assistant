@@ -27,10 +27,10 @@
 	max-width: calc(100vw - 32px);
 	max-height: 78vh;
 	overflow: hidden;
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 10px;
-	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
+	background-color: var(--wn-popover-bg, var(--background-primary));
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	border-radius: var(--wn-popover-radius, 10px);
+	box-shadow: var(--wn-popover-shadow, 0 12px 36px rgba(0, 0, 0, 0.22));
 	font-family: var(--font-interface);
 	font-size: var(--wn-lore-preview-font-size);
 	line-height: 1.6;

@@ -1026,5 +1026,69 @@ describe('ForeshadowingManager', () => {
             expect(mockApp.vault.process).toHaveBeenCalledTimes(1);
             expect(diskContent).toBe('## A\n**标签**：`Old1` `Old2`\n**状态**：未回收\n');
         });
+
+        it('addPlannedForeshadowing inserts a missing --- separator before appending so entries stay separate', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const file = Object.assign(new TFile(), { path: 'Book/伏笔.md', basename: '伏笔' });
+            manager.findForeshadowingFile = vi.fn().mockReturnValue(file);
+
+            let diskContent = '## 既有伏笔\n\n**状态**：未回收';
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                diskContent = cb(diskContent);
+                return diskContent;
+            });
+
+            const res = await manager.addPlannedForeshadowing('Book', {
+                description: '新规划伏笔',
+                tags: ['线索']
+            });
+            expect(res.created).toBe(true);
+            const parsed = ForeshadowingParser.parseEntries(diskContent);
+            expect(parsed).toHaveLength(2);
+            expect(parsed[0].description).toBe('既有伏笔');
+            expect(parsed[1].description).toBe('新规划伏笔');
+            expect(parsed[1].status).toBe(ForeshadowingStatus.Planned);
+        });
+
+        it('addPlannedForeshadowing does not duplicate --- when file already ends with a separator', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const file = Object.assign(new TFile(), { path: 'Book/伏笔.md', basename: '伏笔' });
+            manager.findForeshadowingFile = vi.fn().mockReturnValue(file);
+
+            let diskContent = '## 既有伏笔\n\n**状态**：未回收\n\n---\n';
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                diskContent = cb(diskContent);
+                return diskContent;
+            });
+
+            await manager.addPlannedForeshadowing('Book', {
+                description: '新规划伏笔',
+                tags: []
+            });
+            expect(diskContent).not.toMatch(/---\s*\n\s*---/);
+            const parsed = ForeshadowingParser.parseEntries(diskContent);
+            expect(parsed).toHaveLength(2);
+        });
+
+        it('addForeshadowing inserts a missing --- separator before appending', async () => {
+            const manager = new ForeshadowingManager(mockApp, mockPlugin);
+            const file = Object.assign(new TFile(), { path: 'Book/伏笔.md', basename: '伏笔' });
+            const sourceFile = Object.assign(new TFile(), { path: 'Book/第01章.md', basename: '第01章' });
+            vi.mocked(pathUtils.findBookRoot).mockReturnValue('Book');
+            manager.findForeshadowingFile = vi.fn().mockReturnValue(file);
+            vi.spyOn(ChapterSorter, 'generateChapterLinktext').mockReturnValue('第01章');
+
+            let diskContent = '## 既有伏笔\n\n**状态**：未回收';
+            mockApp.vault.process.mockImplementation(async (_file: TFile, cb: (data: string) => string) => {
+                diskContent = cb(diskContent);
+                return diskContent;
+            });
+
+            await manager.addForeshadowing(sourceFile, '正文摘录', '新埋设伏笔', []);
+            const parsed = ForeshadowingParser.parseEntries(diskContent);
+            expect(parsed).toHaveLength(2);
+            expect(parsed[0].description).toBe('既有伏笔');
+            expect(parsed[1].description).toBe('新埋设伏笔');
+        });
     });
 });

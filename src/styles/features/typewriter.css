@@ -15,22 +15,26 @@
 	padding-top: calc(var(--wn-typewriter-content-base-top, 0px) + max(0px, var(--wn-typewriter-padding-top, 0px) - var(--wn-typewriter-banner-base-top, 0px)));
 }
 
-/* 仅在编辑器获得焦点时，对非当前行进行平滑淡化；失焦时统一保持全不透明度，彻底杜绝闪烁 */
-.cm-editor.wn-typewriter-active.cm-focused .cm-line.wn-typewriter-dimmed-line {
+/* 仅在编辑器获得焦点或焦点位于悬浮卡片/便签上时，对非当前行进行平滑淡化；其余失焦状态统一保持全不透明度，彻底杜绝闪烁 */
+.cm-editor.wn-typewriter-active:is(.cm-focused, .wn-typewriter-keep-focus) .cm-line.wn-typewriter-dimmed-line {
 	opacity: var(--wn-typewriter-opacity, 0.4);
 }
 
-.cm-editor.wn-typewriter-active.cm-focused .cm-line.wn-typewriter-current-line,
-.cm-editor.wn-typewriter-active.cm-focused .cm-line.cm-activeLine,
-.cm-editor.wn-typewriter-active.cm-focused .cm-line.wn-typewriter-current-line * {
+.cm-editor.wn-typewriter-active:is(.cm-focused, .wn-typewriter-keep-focus) .cm-line.wn-typewriter-current-line,
+.cm-editor.wn-typewriter-active:is(.cm-focused, .wn-typewriter-keep-focus) .cm-line.cm-activeLine,
+.cm-editor.wn-typewriter-active:is(.cm-focused, .wn-typewriter-keep-focus) .cm-line.wn-typewriter-current-line * {
 	opacity: 1;
+}
+
+.cm-editor.wn-typewriter-active:is(.cm-focused, .wn-typewriter-keep-focus) .cm-line.wn-typewriter-current-line {
+	background-color: var(--wn-typewriter-active-line-bg, transparent);
 }
 
 .cm-editor.wn-typewriter-active .inline-title {
 	transition: opacity 0.15s ease;
 }
 
-.cm-editor.wn-typewriter-active.cm-focused .inline-title {
+.cm-editor.wn-typewriter-active:is(.cm-focused, .wn-typewriter-keep-focus) .inline-title {
 	opacity: var(--wn-typewriter-opacity, 0.4);
 }
 

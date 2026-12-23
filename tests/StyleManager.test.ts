@@ -65,13 +65,13 @@ describe('StyleManager', () => {
 		styleManager.applyEyeCare();
 
 		expect(mainDoc.body.classList.add).toHaveBeenCalledWith('webnovel-eye-care-enabled');
-		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#E8F5E9');
+		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#E8F5E9');
 
 		expect(leafDoc.body.classList.add).toHaveBeenCalledWith('webnovel-eye-care-enabled');
-		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#E8F5E9');
+		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#E8F5E9');
 
 		expect(settingsDoc.body.classList.add).toHaveBeenCalledWith('webnovel-eye-care-enabled');
-		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#E8F5E9');
+		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#E8F5E9');
 	});
 
 	it('updates eye-care color across all accessible documents', () => {
@@ -81,9 +81,9 @@ describe('StyleManager', () => {
 		styleManager.updateSettings(settings);
 		styleManager.applyEyeCare();
 
-		expect(mainDoc.body.style.setProperty).toHaveBeenLastCalledWith('--webnovel-eye-care-color', '#FAF7EE');
-		expect(leafDoc.body.style.setProperty).toHaveBeenLastCalledWith('--webnovel-eye-care-color', '#FAF7EE');
-		expect(settingsDoc.body.style.setProperty).toHaveBeenLastCalledWith('--webnovel-eye-care-color', '#FAF7EE');
+		expect(mainDoc.body.style.setProperty).toHaveBeenLastCalledWith('--wn-eye-care-fallback-light', '#FAF7EE');
+		expect(leafDoc.body.style.setProperty).toHaveBeenLastCalledWith('--wn-eye-care-fallback-light', '#FAF7EE');
+		expect(settingsDoc.body.style.setProperty).toHaveBeenLastCalledWith('--wn-eye-care-fallback-light', '#FAF7EE');
 	});
 
 	it('styles a new document on window-open', () => {
@@ -94,7 +94,7 @@ describe('StyleManager', () => {
 		eventHandlers['window-open']({ doc: newDoc } as unknown as WorkspaceWindow, {} as Window);
 
 		expect(newDoc.body.classList.add).toHaveBeenCalledWith('webnovel-eye-care-enabled');
-		expect(newDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#E8F5E9');
+		expect(newDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#E8F5E9');
 	});
 
 	it('cleans document on window-close and prevents later duplicate cleanup or retained tracking', () => {
@@ -108,6 +108,7 @@ describe('StyleManager', () => {
 		eventHandlers['window-close']({ doc: popoutDoc } as unknown as WorkspaceWindow, {} as Window);
 
 		expect(popoutDoc.body.classList.remove).toHaveBeenCalledWith('webnovel-eye-care-enabled');
+		expect(popoutDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light');
 		expect(popoutDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-color');
 
 		// Reset mock counters to verify popoutDoc is no longer tracked
@@ -135,8 +136,10 @@ describe('StyleManager', () => {
 		expect(eventHandlers['window-close']).toBeUndefined();
 
 		expect(mainDoc.body.classList.remove).toHaveBeenCalledWith('webnovel-eye-care-enabled');
+		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light');
 		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-color');
 		expect(leafDoc.body.classList.remove).toHaveBeenCalledWith('webnovel-eye-care-enabled');
+		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light');
 		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-color');
 	});
 
@@ -150,29 +153,31 @@ describe('StyleManager', () => {
 		expect(eventHandlers['window-close']).toBeUndefined();
 
 		expect(mainDoc.body.classList.remove).toHaveBeenCalledWith('webnovel-eye-care-enabled');
+		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light');
 		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-color');
 		expect(leafDoc.body.classList.remove).toHaveBeenCalledWith('webnovel-eye-care-enabled');
+		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light');
 		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-color');
 	});
 	it('applies default dark color #202B24 alongside light color for legacy settings and propagates independent updates', () => {
 		styleManager.applyEyeCare();
 
-		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#E8F5E9');
-		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#202B24');
-		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#202B24');
-		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#202B24');
+		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#E8F5E9');
+		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#202B24');
+		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#202B24');
+		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#202B24');
 
 		settings.eyeCareColor = '#FAF7EE';
 		settings.eyeCareDarkColor = '#1A241E';
 		styleManager.updateSettings(settings);
 		styleManager.applyEyeCare();
 
-		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#FAF7EE');
-		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#1A241E');
-		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#FAF7EE');
-		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#1A241E');
-		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#FAF7EE');
-		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#1A241E');
+		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#FAF7EE');
+		expect(mainDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#1A241E');
+		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#FAF7EE');
+		expect(leafDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#1A241E');
+		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#FAF7EE');
+		expect(settingsDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#1A241E');
 	});
 
 	it('propagates both light and dark colors to new windows and cleans both on window-close, disable and destroy', () => {
@@ -181,20 +186,26 @@ describe('StyleManager', () => {
 		const popoutDoc = createMockDoc();
 		eventHandlers['window-open']({ doc: popoutDoc } as unknown as WorkspaceWindow, {} as Window);
 
-		expect(popoutDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-color', '#E8F5E9');
-		expect(popoutDoc.body.style.setProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color', '#202B24');
+		expect(popoutDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light', '#E8F5E9');
+		expect(popoutDoc.body.style.setProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark', '#202B24');
 
 		eventHandlers['window-close']({ doc: popoutDoc } as unknown as WorkspaceWindow, {} as Window);
+		expect(popoutDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-light');
+		expect(popoutDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark');
 		expect(popoutDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-color');
 		expect(popoutDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color');
 
 		styleManager.removeEyeCare();
+		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark');
 		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color');
+		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark');
 		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color');
 
 		styleManager.applyEyeCare();
 		styleManager.destroy();
+		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark');
 		expect(mainDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color');
+		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--wn-eye-care-fallback-dark');
 		expect(leafDoc.body.style.removeProperty).toHaveBeenCalledWith('--webnovel-eye-care-dark-color');
 	});
 });

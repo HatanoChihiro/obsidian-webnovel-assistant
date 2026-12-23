@@ -5,10 +5,11 @@
 /* Wn Character Match */
 
 .wn-character-match {
-	border-bottom: 1px dashed var(--interactive-accent);
+	border-bottom: var(--wn-lore-match-border, 1px dashed var(--interactive-accent));
+	color: var(--wn-lore-match-color, inherit);
 	cursor: pointer;
 }
 
 .wn-character-match:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+	background-color: var(--wn-lore-match-hover-bg, color-mix(in srgb, var(--interactive-accent) 20%, transparent));
 }

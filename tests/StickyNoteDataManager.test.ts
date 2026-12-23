@@ -195,4 +195,15 @@ describe('StickyNoteDataManager persistence', () => {
 		expect(plugin.settingsManager.saveSettings).not.toHaveBeenCalled();
 		expect(plugin.app.workspace.trigger).toHaveBeenCalledWith('webnovel:notes-changed');
 	});
+
+	it('skips empty saveNotes overwrite before initial loadNotes when settings already hold notes', async () => {
+		plugin.settings.notesData = [note];
+		const manager = new StickyNoteDataManager(plugin as never);
+
+		await manager.saveNotes([]);
+		await manager.flush();
+
+		expect(plugin.settings.notesData).toEqual([note]);
+		expect(plugin.settingsManager.saveSettings).not.toHaveBeenCalled();
+	});
 });

@@ -12,10 +12,14 @@ vi.mock('../src/ui/LoreEditModal', () => ({
 	}
 }));
 
-vi.mock('../src/utils/platform', () => ({
-	isMobile: isMobileMock,
-	getPlatformTier: () => (isMobileMock() ? 'mobile' : 'desktop')
-}));
+vi.mock('../src/utils/platform', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../src/utils/platform')>();
+	return {
+		...actual,
+		isMobile: isMobileMock,
+		getPlatformTier: () => (isMobileMock() ? 'mobile' : 'desktop')
+	};
+});
 
 vi.mock('../src/ui/components/LoreCardRenderer', () => ({
 	LoreCardRenderer: { buildCardDOM: buildCardDOMMock }

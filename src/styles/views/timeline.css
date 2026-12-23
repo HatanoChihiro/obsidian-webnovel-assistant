@@ -233,10 +233,8 @@
 .wn-timeline-content {
 	flex: 1;
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border: none;
-	border-radius: 8px;
+	border: var(--wn-glass-card-border, none);
+	border-radius: var(--wn-glass-card-radius, 8px);
 	box-shadow: var(--wn-glass-card-shadow);
 	padding: 14px 18px 14px 28px;
 	margin-bottom: 12px;

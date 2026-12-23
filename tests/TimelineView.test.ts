@@ -71,7 +71,10 @@ vi.mock('obsidian', () => {
 			unload = vi.fn();
 			register = vi.fn();
 		},
-		setTooltip: vi.fn()
+		setTooltip: vi.fn((el: HTMLElement, tooltip: string) => {
+			if (tooltip) el.setAttribute('aria-label', tooltip);
+			else el.removeAttribute('aria-label');
+		})
 	};
 });
 
@@ -781,14 +784,14 @@ describe('TimelineView', () => {
 		expect(loreBadge).not.toBeNull();
 		expect(loreBadge.hasClass('is-unresolved')).toBe(true);
 		expect(loreBadge.hasClass('has-lore-color')).toBe(false);
-		expect(loreBadge.title).toBe('timeline.unresolved-lore');
+		expect(loreBadge.getAttribute('aria-label')).toBe('timeline.unresolved-lore');
 
 		cacheReady = true;
 		loreBadge.dispatchEvent('mouseenter');
 
 		expect(loreBadge.hasClass('is-unresolved')).toBe(false);
 		expect(loreBadge.hasClass('has-lore-color')).toBe(true);
-		expect(loreBadge.title || '').toBe('');
+		expect(loreBadge.getAttribute('aria-label') || '').toBe('');
 	});
 
 });

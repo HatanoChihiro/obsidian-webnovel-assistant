@@ -1,14 +1,41 @@
 import type { PendingTimelineEvent, TimelineEntry } from '../services/TimelineManager';
 import { getTimelineEntryTypes } from '../services/TimelineManager';
 
-const TIMELINE_TYPE_HUE_OFFSETS = [0, 150, 240, 65, 300, 195, 110, 330] as const;
+const GOLDEN_ANGLE_DEG = 137.508;
 
-const TIMELINE_LORE_HUE_OFFSETS = [
+interface PaletteSpec {
+	hueOffset: number;
+	lightnessDelta: number;
+}
+
+const TIMELINE_TYPE_BASE_HUE_OFFSETS = [0, 150, 240, 65, 300, 195, 110, 330] as const;
+
+const TIMELINE_TYPE_SPECS: readonly PaletteSpec[] = Array.from({ length: 24 }, (_, idx) => {
+	if (idx < TIMELINE_TYPE_BASE_HUE_OFFSETS.length) {
+		return { hueOffset: TIMELINE_TYPE_BASE_HUE_OFFSETS[idx], lightnessDelta: 0 };
+	}
+	const step = idx - TIMELINE_TYPE_BASE_HUE_OFFSETS.length + 1;
+	const hueOffset = Math.round(((330 + step * GOLDEN_ANGLE_DEG) % 360) * 10) / 10;
+	const lightnessDelta = idx < 16 ? 0.06 : -0.06;
+	return { hueOffset, lightnessDelta };
+});
+
+const TIMELINE_LORE_BASE_HUE_OFFSETS = [
 	0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5,
 	180, 202.5, 225, 247.5, 270, 292.5, 315, 337.5
 ] as const;
 
-const TIMELINE_TYPE_FALLBACK_VARS = [
+const TIMELINE_LORE_SPECS: readonly PaletteSpec[] = Array.from({ length: 32 }, (_, idx) => {
+	if (idx < TIMELINE_LORE_BASE_HUE_OFFSETS.length) {
+		return { hueOffset: TIMELINE_LORE_BASE_HUE_OFFSETS[idx], lightnessDelta: 0 };
+	}
+	const step = idx - TIMELINE_LORE_BASE_HUE_OFFSETS.length;
+	const hueOffset = Math.round(((11.25 + step * GOLDEN_ANGLE_DEG) % 360) * 10) / 10;
+	const lightnessDelta = idx % 2 === 0 ? 0.05 : -0.05;
+	return { hueOffset, lightnessDelta };
+});
+
+const BASE_TYPE_FALLBACK_VARS = [
 	'var(--interactive-accent)',
 	'var(--color-green)',
 	'var(--color-orange)',
@@ -19,15 +46,7 @@ const TIMELINE_TYPE_FALLBACK_VARS = [
 	'var(--color-yellow)'
 ] as const;
 
-const TIMELINE_LORE_FALLBACK_VARS = [
-	'var(--color-blue)',
-	'var(--color-cyan)',
-	'var(--color-green)',
-	'var(--color-yellow)',
-	'var(--color-orange)',
-	'var(--color-red)',
-	'var(--color-pink)',
-	'var(--color-purple)',
+const BASE_LORE_FALLBACK_VARS = [
 	'var(--color-blue)',
 	'var(--color-cyan)',
 	'var(--color-green)',
@@ -38,35 +57,33 @@ const TIMELINE_LORE_FALLBACK_VARS = [
 	'var(--color-purple)'
 ] as const;
 
-export const TIMELINE_TYPE_THEME_COLORS = [
-	'var(--interactive-accent)',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 150))',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 240))',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 65))',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 300))',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 195))',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 110))',
-	'oklch(from var(--interactive-accent) l clamp(0.09, c, 0.16) calc(h + 330))'
-] as const;
+const TIMELINE_TYPE_FALLBACK_VARS: readonly string[] = TIMELINE_TYPE_SPECS.map(
+	(_, idx) => (idx === 0 ? 'var(--interactive-accent)' : BASE_TYPE_FALLBACK_VARS[idx % BASE_TYPE_FALLBACK_VARS.length])
+);
 
-export const TIMELINE_LORE_THEME_COLORS = [
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) h)',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 22.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 45))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 67.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 90))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 112.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 135))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 157.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 180))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 202.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 225))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 247.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 270))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 292.5))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 315))',
-	'oklch(from var(--interactive-accent) l clamp(0.08, c, 0.14) calc(h + 337.5))'
-] as const;
+const TIMELINE_LORE_FALLBACK_VARS: readonly string[] = TIMELINE_LORE_SPECS.map(
+	(_, idx) => BASE_LORE_FALLBACK_VARS[idx % BASE_LORE_FALLBACK_VARS.length]
+);
+
+function buildOklchExpr(spec: PaletteSpec, chromaMinVar: string, chromaMaxVar: string, defaultMin: number, defaultMax: number): string {
+	const lExpr = spec.lightnessDelta === 0
+		? 'l'
+		: spec.lightnessDelta > 0
+			? `clamp(0.42, calc(l + ${spec.lightnessDelta}), 0.78)`
+			: `clamp(0.42, calc(l - ${Math.abs(spec.lightnessDelta)}), 0.78)`;
+	const hExpr = spec.hueOffset === 0 ? 'h' : `calc(h + ${spec.hueOffset})`;
+	return `oklch(from var(--wn-palette-anchor, var(--interactive-accent)) ${lExpr} clamp(var(${chromaMinVar}, ${defaultMin}), c, var(${chromaMaxVar}, ${defaultMax})) ${hExpr})`;
+}
+
+export const TIMELINE_TYPE_THEME_COLORS: readonly string[] = TIMELINE_TYPE_SPECS.map((spec, idx) =>
+	idx === 0
+		? 'var(--wn-palette-anchor, var(--interactive-accent))'
+		: buildOklchExpr(spec, '--wn-palette-chroma-min', '--wn-palette-chroma-max', 0.09, 0.16)
+);
+
+export const TIMELINE_LORE_THEME_COLORS: readonly string[] = TIMELINE_LORE_SPECS.map((spec) =>
+	buildOklchExpr(spec, '--wn-palette-lore-chroma-min', '--wn-palette-lore-chroma-max', 0.08, 0.14)
+);
 
 const TIMELINE_EVO_FALLBACK_VARS = {
 	state: 'var(--color-cyan)',
@@ -74,8 +91,8 @@ const TIMELINE_EVO_FALLBACK_VARS = {
 } as const;
 
 const TIMELINE_EVO_THEME_COLORS = {
-	state: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 32))',
-	relation: 'oklch(from var(--interactive-accent) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 218))'
+	state: 'oklch(from var(--wn-palette-anchor, var(--interactive-accent)) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 32))',
+	relation: 'oklch(from var(--wn-palette-anchor, var(--interactive-accent)) clamp(0.45, l, 0.72) max(c, 0.14) calc(h + 218))'
 } as const;
 
 let cachedRelativeOklchSupport: boolean | null = null;
@@ -256,12 +273,24 @@ function ensureFallbackPalettes(): {
 		? win.getComputedStyle(doc.body)
 		: null;
 
-	const rawAccent = bodyStyle?.getPropertyValue('--interactive-accent').trim() || '';
+	const parseChromaBound = (prop: string, fallback: number): number => {
+		const raw = bodyStyle?.getPropertyValue(prop).trim() || '';
+		if (!raw) return fallback;
+		const parsed = Number(raw);
+		return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+	};
+
+	const rawAnchor = bodyStyle?.getPropertyValue('--wn-palette-anchor').trim() || '';
+	const rawAccent = rawAnchor || bodyStyle?.getPropertyValue('--interactive-accent').trim() || '';
+	const chromaMinRaw = parseChromaBound('--wn-palette-chroma-min', 0.09);
+	const chromaMaxRaw = parseChromaBound('--wn-palette-chroma-max', 0.16);
+	const loreChromaMinRaw = parseChromaBound('--wn-palette-lore-chroma-min', 0.08);
+	const loreChromaMaxRaw = parseChromaBound('--wn-palette-lore-chroma-max', 0.14);
 	const accentH = bodyStyle?.getPropertyValue('--accent-h').trim() || '';
 	const accentS = bodyStyle?.getPropertyValue('--accent-s').trim() || '';
 	const accentL = bodyStyle?.getPropertyValue('--accent-l').trim() || '';
 	const themeMode = doc?.body?.classList?.contains('theme-dark') ? 'dark' : 'light';
-	const key = `${themeMode}|${rawAccent}|${accentH}|${accentS}|${accentL}`;
+	const key = `${themeMode}|${rawAccent}|${accentH}|${accentS}|${accentL}|${chromaMinRaw}|${chromaMaxRaw}|${loreChromaMinRaw}|${loreChromaMaxRaw}`;
 
 	if (cachedAccentKey === key && cachedFallbackTypePalette && cachedFallbackLorePalette && cachedFallbackEvoPalette) {
 		return {
@@ -281,17 +310,22 @@ function ensureFallbackPalettes(): {
 	}
 
 	const [L, C, H] = srgbToOklch(accentRgb[0], accentRgb[1], accentRgb[2]);
-	const typeC = Math.max(0.09, Math.min(0.16, C));
-	const loreC = Math.max(0.08, Math.min(0.14, C));
+	const typeMin = Math.min(chromaMinRaw, chromaMaxRaw);
+	const typeMax = Math.max(chromaMinRaw, chromaMaxRaw);
+	const loreMin = Math.min(loreChromaMinRaw, loreChromaMaxRaw);
+	const loreMax = Math.max(loreChromaMinRaw, loreChromaMaxRaw);
+	const typeC = Math.max(typeMin, Math.min(typeMax, C));
+	const loreC = Math.max(loreMin, Math.min(loreMax, C));
 	const evoL = Math.max(0.45, Math.min(0.72, L));
 	const evoC = Math.max(0.14, C);
+	const resolveSpecL = (delta: number) => delta === 0 ? L : Math.max(0.42, Math.min(0.78, L + delta));
 
 	cachedAccentKey = key;
-	cachedFallbackTypePalette = TIMELINE_TYPE_HUE_OFFSETS.map((delta, idx) =>
-		idx === 0 ? 'var(--interactive-accent)' : oklchToSrgbCss(L, typeC, (H + delta) % 360)
+	cachedFallbackTypePalette = TIMELINE_TYPE_SPECS.map((spec, idx) =>
+		idx === 0 ? (rawAnchor ? rawAnchor : 'var(--interactive-accent)') : oklchToSrgbCss(resolveSpecL(spec.lightnessDelta), typeC, (H + spec.hueOffset) % 360)
 	);
-	cachedFallbackLorePalette = TIMELINE_LORE_HUE_OFFSETS.map((delta) =>
-		oklchToSrgbCss(L, loreC, (H + delta) % 360)
+	cachedFallbackLorePalette = TIMELINE_LORE_SPECS.map((spec) =>
+		oklchToSrgbCss(resolveSpecL(spec.lightnessDelta), loreC, (H + spec.hueOffset) % 360)
 	);
 	cachedFallbackEvoPalette = {
 		state: oklchToSrgbCss(evoL, evoC, (H + 32) % 360),

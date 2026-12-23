@@ -473,7 +473,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		// 说明（主标题 - 点击跳转到伏笔文件对应条目）
 		const descRow = card.createDiv({ cls: 'wn-foreshadowing-entry-desc' });
 		const descText = descRow.createSpan({ text: entry.description, cls: 'wn-foreshadowing-entry-desc-text' });
-		descText.title = t('common.jump-to-entry');
+		setTooltip(descText, t('common.jump-to-entry'));
 		descText.onclick = async (e) => {
 			e.stopPropagation();
 			const foreshadowingFile = this.getForeshadowingFile(folder);
@@ -556,7 +556,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 							cls: 'wn-card-chapter-link wn-clickable-link',
 							text: ` [[${ChapterSorter.extractWikilinkDisplay(c.source)}]]`
 						});
-						chapterLink.title = t('common.jump-to-reference');
+						setTooltip(chapterLink, t('common.jump-to-reference'));
 						chapterLink.onclick = async (e) => {
 							e.stopPropagation();
 							const foreshadowingFile = this.getForeshadowingFile(folder);
@@ -578,7 +578,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 				if (c.text) {
 					const textEl = quoteEl.createDiv({ cls: 'wn-foreshadowing-entry-quote-text', text: c.text });
-					textEl.title = t('common.jump-to-original');
+					setTooltip(textEl, t('common.jump-to-original'));
 					textEl.onclick = async () => {
 						const foreshadowingFile = this.getForeshadowingFile(folder);
 						const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
@@ -624,7 +624,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 						cls: `wn-foreshadowing-entry-quote-text mod-recovery-quote mod-${log.stageType}`,
 						text: log.quote
 					});
-					textEl.title = t('common.jump-to-original');
+					setTooltip(textEl, t('common.jump-to-original'));
 					textEl.onclick = async () => {
 						await this.openRecoveryLocation(log.file, [log.quote, log.note, entry.description], folder);
 					};
@@ -761,7 +761,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		const firstTime = firstContent?.time || entry.createdAt || '';
 
 		if (firstSourceName) {
-			sourceNode.title = `${t('modal.first-marked-at', { name: firstSourceName })}${firstTime ? ' · ' + firstTime : ''}`;
+			setTooltip(sourceNode, `${t('modal.first-marked-at', { name: firstSourceName })}${firstTime ? ' · ' + firstTime : ''}`, { classes: ['wn-tooltip-left'] });
 			sourceNode.onclick = async () => {
 				const foreshadowingFile = this.getForeshadowingFile(folder);
 				const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
@@ -771,7 +771,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			};
 		} else {
 			sourceNode.addClass('is-planned');
-			sourceNode.title = `${getForeshadowingStatusText('planned')}${firstTime ? ' · ' + firstTime : ''}`;
+			setTooltip(sourceNode, `${getForeshadowingStatusText('planned')}${firstTime ? ' · ' + firstTime : ''}`, { classes: ['wn-tooltip-left'] });
 		}
 
 		// 阶段/终结节点
@@ -786,7 +786,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 
 				const fileName = ChapterSorter.extractWikilinkDisplay(log.file);
 				const tooltip = `${fileName}${log.time ? ' · ' + log.time : ''}${log.note ? '\n' + log.note : ''}`;
-				node.title = tooltip;
+				setTooltip(node, tooltip, { classes: ['wn-tooltip-left'] });
 				node.onclick = async () => {
 					const foreshadowingFile = this.getForeshadowingFile(folder);
 					const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
@@ -803,7 +803,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 				setIcon(dot, 'circle');
 				const fileName = ChapterSorter.extractWikilinkDisplay(file);
 				const time = entry.recoveredAts && entry.recoveredAts[index] ? entry.recoveredAts[index] : '';
-				node.title = `${fileName}${time ? ' · ' + time : ''}`;
+				setTooltip(node, `${fileName}${time ? ' · ' + time : ''}`, { classes: ['wn-tooltip-left'] });
 				node.onclick = async () => {
 					const foreshadowingFile = this.getForeshadowingFile(folder);
 					const sourcePath = foreshadowingFile?.path || (folder ? folder + '/foreshadowing.md' : '');
@@ -820,7 +820,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			const tailNode = stepperEl.createDiv({ cls: 'wn-foreshadowing-step-item is-pending-tail' });
 			const tailDot = tailNode.createDiv({ cls: 'wn-foreshadowing-step-dot' });
 			setIcon(tailDot, 'circle');
-			tailNode.title = t('common.mark-final-recovered');
+			setTooltip(tailNode, t('common.mark-final-recovered'));
 		}
 	}
 

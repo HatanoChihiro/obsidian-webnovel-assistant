@@ -80,8 +80,8 @@ export class ChapterSplitCollisionModal extends Modal {
 			const firstOp = ops[0];
 			const lastOp = ops[ops.length - 1];
 			const previewText = ops.length === 1
-				? `${firstOp.oldBasename} → ${firstOp.newBasename}`
-				: `${firstOp.oldBasename} → ${firstOp.newBasename} … ${lastOp.oldBasename} → ${lastOp.newBasename}`;
+				? `${firstOp.oldBasename} › ${firstOp.newBasename}`
+				: `${firstOp.oldBasename} › ${firstOp.newBasename} … ${lastOp.oldBasename} › ${lastOp.newBasename}`;
 
 			new Setting(body)
 				.setName(t('modal.split-chapter-cascade-title'))

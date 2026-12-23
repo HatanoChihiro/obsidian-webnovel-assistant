@@ -852,5 +852,84 @@ type: 主要角色
 			const body = container.querySelector('.wn-lore-card-body');
 			expect(body.querySelector('.wn-lore-card-textarea')).toBeNull();
 		});
+
+		it('locks body minHeight during async evolution mode toggle re-render and clears it afterward', async () => {
+			const container = createMockEl('div', 'container');
+			const file = { basename: '人物', path: '设定/主角演变测试.md', stat: { mtime: 999 } } as unknown as TFile;
+			const chapterFile = { basename: '第01章', path: '第一卷/第01章.md' } as unknown as TFile;
+			const entry = { file, heading: '主角' };
+			const testPlugin = {
+				...mockPlugin,
+				characterManager: {
+					...mockPlugin.characterManager,
+					getLoreSnapshot: vi.fn().mockResolvedValue({
+						file,
+						heading: '主角',
+						type: '人物',
+						body: '- 身份：学徒',
+						aliases: '',
+						isBorrowed: false,
+						relations: [],
+						evolutions: [
+							{
+								title: '晋升',
+								scope: { kind: 'chapter', start: '第03章' },
+								attributes: [{ key: '身份', value: '守灯人' }],
+								note: ''
+							}
+						]
+					})
+				}
+			};
+
+			await LoreCardRenderer.buildCardDOM(container, entry, testPlugin, createMockComponent(), {
+				evolutionMode: 'chapter',
+				chapterFile,
+				progressContext: {
+					orderedChapters: [
+						{ file: chapterFile, path: '第一卷/第01章.md', basename: '第01章', index: 0, volumeKey: '第一卷' },
+						{ file: { basename: '第03章', path: '第一卷/第03章.md' }, path: '第一卷/第03章.md', basename: '第03章', index: 1, volumeKey: '第一卷' }
+					],
+					chapterIndexByPath: new Map([
+						['第一卷/第01章.md', 0],
+						['第一卷/第03章.md', 1]
+					]),
+					chapterIndexByName: new Map([
+						['第01章', 0],
+						['第03章', 1]
+					]),
+					volumeBounds: new Map(),
+					timelineNodes: [],
+					timelineNodeById: new Map(),
+					timelineNodeByName: new Map()
+				} as never
+			});
+
+			const body = container.querySelector('.wn-lore-card-body');
+			const setCssStyles = vi.fn((styles: Record<string, string>) => {
+				Object.assign(body.style, styles);
+			});
+			body.setCssStyles = setCssStyles;
+			body.getBoundingClientRect = () => ({ width: 240, height: 219.4 });
+
+			let resolveRender!: () => void;
+			vi.mocked(MarkdownRenderer.render).mockImplementationOnce(
+				() => new Promise<void>(resolve => { resolveRender = resolve; })
+			);
+
+			const toggleBtn = container.querySelector('.wn-lore-evo-status-toggle');
+			expect(toggleBtn).not.toBeNull();
+			const clickEntry = toggleBtn.addEventListener.mock.calls.find(
+				(call: unknown[]) => call[0] === 'click'
+			);
+			clickEntry[1]({ stopPropagation: vi.fn() });
+
+			expect(body.style.minHeight).toBe('220px');
+
+			resolveRender();
+			await flushMicrotasks();
+
+			expect(body.style.minHeight).toBe('');
+		});
 	});
 });

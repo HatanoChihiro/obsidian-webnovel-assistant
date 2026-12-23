@@ -139,6 +139,7 @@ export class LoreEditModal extends Modal {
 
 	private isSaving: boolean = false;
 	private isModalClosed: boolean = false;
+	private applyRecentEditOrder: (() => void) | null = null;
 
 	constructor(
 		app: App,
@@ -309,7 +310,7 @@ export class LoreEditModal extends Modal {
 		});
 
 		// ==================== TAB 2 & 3: 关系与状态演变 ====================
-		renderLoreModalRelationsAndEvolutionTabs({
+		const { applyRecentEditOrder } = renderLoreModalRelationsAndEvolutionTabs({
 			relationsPanel,
 			evolutionPanel,
 			panelsWrap,
@@ -321,6 +322,7 @@ export class LoreEditModal extends Modal {
 			focusStageTitle: this.options.focusStageTitle,
 			onChanged: refreshTabLabels
 		});
+		this.applyRecentEditOrder = applyRecentEditOrder;
 
 		// Activate requested initial tab
 		setActiveTab(this.activeTab);
@@ -414,6 +416,7 @@ export class LoreEditModal extends Modal {
 
 	onClose(): void {
 		this.isModalClosed = true;
+		this.applyRecentEditOrder = null;
 		const { contentEl } = this;
 		SingleSelectDropdown.closeInside(contentEl);
 		contentEl.empty();
@@ -421,6 +424,7 @@ export class LoreEditModal extends Modal {
 
 	async saveLore(): Promise<boolean> {
 		if (!this.plugin.characterManager.updateLoreEntry) return false;
+		this.applyRecentEditOrder?.();
 		return this.plugin.characterManager.updateLoreEntry(this.entry, {
 			oldHeading: this.snapshot ? this.snapshot.heading : this.entry.heading,
 			newHeading: this.loreName,

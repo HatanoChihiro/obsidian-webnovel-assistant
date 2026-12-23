@@ -114,5 +114,10 @@ describe('LoreAppearanceAnalyzer', () => {
 
 		const byMentionsDesc = sortLoreAppearanceRecords(result.records, 'totalMentions', 'desc', 'zh');
 		expect(byMentionsDesc.map(r => r.name)).toEqual(['晚出', '早出', '未出']);
+
+		// default sort keeps exact input order and does not sink zero-appearance entries
+		const reorderedInput = [result.records[2], result.records[0], result.records[1]];
+		const byDefault = sortLoreAppearanceRecords(reorderedInput, 'default', 'asc', 'zh');
+		expect(byDefault.map(r => r.name)).toEqual(['未出', '早出', '晚出']);
 	});
 });

@@ -59,7 +59,7 @@ body.wn-immersive-mode-active .webnovel-immersive-slot-vertical .wn-corkboard-he
 }
 
 .wn-immersive-mode-active .workspace-split {
-	background-color: color-mix(in srgb, var(--interactive-accent) 3%, var(--background-secondary));
+	background-color: var(--wn-immersive-bg, color-mix(in srgb, var(--interactive-accent) 3%, transparent));
 }
 
 /* Prevent nested workspace-split from creating double padding causing inconsistent indentation */
@@ -85,16 +85,15 @@ body.wn-immersive-mode-active .workspace-leaf.workspace-leaf {
 
 body.wn-immersive-mode-active .workspace-leaf.workspace-leaf .workspace-leaf-content {
 	position: relative;
-	background-color: var(--background-primary);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border));
-	border-radius: 12px;
+	border: var(--wn-immersive-panel-border, 1px solid color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border)));
+	border-radius: var(--wn-immersive-panel-radius, 12px);
 	box-sizing: border-box;
-	box-shadow: 0 4px 15px color-mix(in srgb, var(--interactive-accent) 8%, rgba(0, 0, 0, 0.05));
+	box-shadow: var(--wn-immersive-panel-shadow, 0 4px 15px color-mix(in srgb, var(--interactive-accent) 8%, rgba(0, 0, 0, 0.05)));
 	overflow: hidden;
 }
 
 body.wn-immersive-mode-active .workspace-leaf.workspace-leaf .workspace-leaf-content:hover {
-	box-shadow: 0 6px 20px color-mix(in srgb, var(--interactive-accent) 12%, rgba(0, 0, 0, 0.1));
+	box-shadow: var(--wn-immersive-panel-shadow-hover, 0 6px 20px color-mix(in srgb, var(--interactive-accent) 12%, rgba(0, 0, 0, 0.1)));
 }
 
 /* Settings tab style */

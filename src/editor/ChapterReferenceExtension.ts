@@ -10,7 +10,7 @@ import {
 } from '../services/ChapterReferenceService';
 import { ChapterReferencePopover } from '../ui/ChapterReferencePopover';
 import { LoreHoverPopover } from '../ui/LoreHoverPopover';
-import { isMobile, isLorePopoverEnabled } from '../utils/platform';
+import { isMobile, isLorePopoverEnabled, resolveHoverCardDelay } from '../utils/platform';
 
 export const forceReferenceUpdate = StateEffect.define<null>();
 const debouncedReferenceUpdate = StateEffect.define<null>();
@@ -40,6 +40,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		private suppressClickUntil = 0;
 		private debounceTimer: number | null = null;
 		private ownerWindow: Window | null;
+		private pendingUpdateAfterComposition = false;
 
 		constructor(private view: EditorView) {
 			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
@@ -76,6 +77,10 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					this.deferredRefresh = true;
 					return;
 				}
+				if (this.view.composing) {
+					this.pendingUpdateAfterComposition = true;
+					return;
+				}
 				this.view.dispatch({ effects: forceReferenceUpdate.of(null) });
 			});
 		}
@@ -88,7 +93,16 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 			const fileChanged = this.getFile(update.view)?.path !== this.path;
 			if (force || update.docChanged) this.closePopover();
 			if (force || debounced || update.viewportChanged || fileChanged) {
+				if (update.view.composing) {
+					if (update.docChanged && update.changes) {
+						this.decorations = this.decorations.map(update.changes);
+					}
+					this.pendingUpdateAfterComposition = true;
+					this.clearDebounce();
+					return;
+				}
 				this.clearDebounce();
+				this.pendingUpdateAfterComposition = false;
 				this.render(update.view, force);
 				return;
 			}
@@ -96,16 +110,39 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 				if (update.changes) {
 					this.decorations = this.decorations.map(update.changes);
 				}
+				if (update.view.composing) {
+					this.pendingUpdateAfterComposition = true;
+					this.clearDebounce();
+					return;
+				}
 				this.clearDebounce();
 				if (this.ownerWindow) {
 					this.debounceTimer = this.ownerWindow.setTimeout(() => {
 						this.debounceTimer = null;
 						if (this.destroyed) return;
+						if (this.view.composing) {
+							this.pendingUpdateAfterComposition = true;
+							return;
+						}
 						this.view.dispatch({ effects: debouncedReferenceUpdate.of(null) });
 					}, REFERENCE_DOC_CHANGE_DEBOUNCE_MS);
 				} else {
 					this.render(update.view, false);
 				}
+				return;
+			}
+			if (!update.view.composing && this.pendingUpdateAfterComposition) {
+				this.pendingUpdateAfterComposition = false;
+				this.render(update.view, false);
+			}
+		}
+		public handleCompositionEnd(view: EditorView): void {
+			if (this.destroyed || view.composing || !this.pendingUpdateAfterComposition) return;
+			this.pendingUpdateAfterComposition = false;
+			if (typeof view.dispatch === 'function') {
+				view.dispatch({ effects: debouncedReferenceUpdate.of(null) });
+			} else {
+				this.render(view, false);
 			}
 		}
 		private render(view: EditorView, force = false): void {
@@ -142,6 +179,10 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 						void plugin.chapterReferenceService.prefetchReferences(file).then(() => {
 							if (this.destroyed || request !== this.request || this.getFile(view) !== file || file.path !== path) return;
 							this.pending = false;
+							if (this.view.composing) {
+								this.pendingUpdateAfterComposition = true;
+								return;
+							}
 							view.dispatch({ effects: forceReferenceUpdate.of(null) });
 						}).catch(error => {
 							if (!this.destroyed && request === this.request) this.pending = false;
@@ -229,6 +270,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					}
 				}
 			}, {
+				hoverDelayMs: resolveHoverCardDelay(plugin.settings, 'editorLoreAndRef'),
 				onToggleImportance: (item, important) => plugin.chapterReferenceService.setReferenceImportance(item, important),
 				onImportanceWriteStart: () => {
 					if (this.popover === popover) {
@@ -275,6 +317,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 	}, {
 		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
+			compositionend(_event, view) { view.plugin(referencePlugin)?.handleCompositionEnd(view); },
 			mouseover(event, view) {
 				if (isMobile()) return;
 				view.plugin(referencePlugin)?.handleMouseOver(event);

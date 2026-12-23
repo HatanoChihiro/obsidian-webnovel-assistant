@@ -16,19 +16,104 @@ body.webnovel-modal-active .wn-my-floating-sticky-note {
 
    ========================================================================== */
 
+/* Sticky Note Slot Resolution (主题覆写 --wn-note-slot-N-bg/text 后自动接管，否则回退用户设置) */
+.wn-my-floating-sticky-note,
+.wn-my-sticky-swatch,
+.webnovel-immersive-note-card,
+.wn-sticky-note-list-card {
+	--note-bg-color: var(--wn-note-fallback-bg);
+	--note-text-color: var(--wn-note-fallback-text);
+}
+
+.wn-my-floating-sticky-note:focus:not(:focus-visible) {
+	outline: none;
+}
+
+.wn-my-floating-sticky-note[data-note-slot="1"],
+.wn-my-sticky-swatch[data-note-slot="1"],
+.webnovel-immersive-note-card[data-note-slot="1"],
+.wn-sticky-note-list-card[data-note-slot="1"] {
+	--note-bg-color: var(--wn-note-slot-1-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-1-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="2"],
+.wn-my-sticky-swatch[data-note-slot="2"],
+.webnovel-immersive-note-card[data-note-slot="2"],
+.wn-sticky-note-list-card[data-note-slot="2"] {
+	--note-bg-color: var(--wn-note-slot-2-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-2-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="3"],
+.wn-my-sticky-swatch[data-note-slot="3"],
+.webnovel-immersive-note-card[data-note-slot="3"],
+.wn-sticky-note-list-card[data-note-slot="3"] {
+	--note-bg-color: var(--wn-note-slot-3-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-3-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="4"],
+.wn-my-sticky-swatch[data-note-slot="4"],
+.webnovel-immersive-note-card[data-note-slot="4"],
+.wn-sticky-note-list-card[data-note-slot="4"] {
+	--note-bg-color: var(--wn-note-slot-4-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-4-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="5"],
+.wn-my-sticky-swatch[data-note-slot="5"],
+.webnovel-immersive-note-card[data-note-slot="5"],
+.wn-sticky-note-list-card[data-note-slot="5"] {
+	--note-bg-color: var(--wn-note-slot-5-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-5-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="6"],
+.wn-my-sticky-swatch[data-note-slot="6"],
+.webnovel-immersive-note-card[data-note-slot="6"],
+.wn-sticky-note-list-card[data-note-slot="6"] {
+	--note-bg-color: var(--wn-note-slot-6-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-6-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="7"],
+.wn-my-sticky-swatch[data-note-slot="7"],
+.webnovel-immersive-note-card[data-note-slot="7"],
+.wn-sticky-note-list-card[data-note-slot="7"] {
+	--note-bg-color: var(--wn-note-slot-7-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-7-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="8"],
+.wn-my-sticky-swatch[data-note-slot="8"],
+.webnovel-immersive-note-card[data-note-slot="8"],
+.wn-sticky-note-list-card[data-note-slot="8"] {
+	--note-bg-color: var(--wn-note-slot-8-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-8-text, var(--wn-note-fallback-text));
+}
+
+.wn-my-floating-sticky-note[data-note-slot="9"],
+.wn-my-sticky-swatch[data-note-slot="9"],
+.webnovel-immersive-note-card[data-note-slot="9"],
+.wn-sticky-note-list-card[data-note-slot="9"] {
+	--note-bg-color: var(--wn-note-slot-9-bg, var(--wn-note-fallback-bg));
+	--note-text-color: var(--wn-note-slot-9-text, var(--wn-note-fallback-text));
+}
+
 body .wn-my-floating-sticky-note {
 	position: fixed;
 	min-width: 200px;
 	min-height: 200px;
-	border: 1px solid rgba(0, 0, 0, 0.1);
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-	border-radius: 8px;
+	border: 1px solid var(--wn-note-border, rgba(0, 0, 0, 0.1));
+	box-shadow: var(--wn-note-shadow, 0 10px 30px rgba(0, 0, 0, 0.15));
+	border-radius: var(--wn-note-radius, 8px);
 	z-index: calc(var(--layer-modal, 50) - 1);
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
 	transition: background-color 0.2s ease, box-shadow 0.3s ease;
-	background-color: var(--note-bg-color-alpha, transparent);
+	background-color: var(--note-bg-color-alpha, color-mix(in srgb, var(--note-bg-color) calc(var(--wn-note-opacity, 0.9) * 100%), transparent));
 	resize: both;
 }
 
@@ -37,7 +122,7 @@ body .wn-my-floating-sticky-note.is-pinned {
 }
 
 body .wn-my-floating-sticky-note:hover {
-	box-shadow: 0 12px 35px rgba(0, 0, 0, 0.22);
+	box-shadow: var(--wn-note-shadow-hover, 0 12px 35px rgba(0, 0, 0, 0.22));
 	background-color: var(--note-bg-color);
 }
 
@@ -58,8 +143,8 @@ body .wn-my-sticky-header {
 }
 
 body .wn-my-floating-sticky-note:hover .wn-my-sticky-header {
-	background-color: rgba(0, 0, 0, 0.04);
-	border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+	background-color: var(--wn-note-header-bg, rgba(0, 0, 0, 0.04));
+	border-bottom: 1px solid var(--wn-note-header-border, rgba(0, 0, 0, 0.06));
 }
 
 body .wn-my-sticky-header:active {
@@ -150,13 +235,13 @@ body .wn-my-sticky-close svg {
 }
 
 body .wn-my-sticky-btn:hover {
-	background-color: rgba(0, 0, 0, 0.08);
+	background-color: var(--wn-note-btn-hover-bg, rgba(0, 0, 0, 0.08));
 	opacity: 1;
 }
 
 body .wn-my-sticky-btn.is-active {
 	color: var(--interactive-accent);
-	background-color: rgba(0, 0, 0, 0.06);
+	background-color: var(--wn-note-btn-active-bg, rgba(0, 0, 0, 0.06));
 	opacity: 1;
 }
 
@@ -172,11 +257,11 @@ body .wn-my-sticky-palette-popup {
 	position: absolute;
 	top: 32px;
 	right: 25px;
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
+	background-color: var(--wn-popover-bg, var(--background-primary));
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	border-radius: var(--wn-popover-radius, 8px);
 	padding: 8px;
-	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+	box-shadow: var(--wn-popover-shadow, 0 8px 24px rgba(0, 0, 0, 0.15));
 	z-index: var(--layer-menu, 50);
 	grid-template-columns: repeat(3, 1fr);
 	gap: 8px;
@@ -191,7 +276,9 @@ body .wn-my-sticky-swatch {
 	width: 26px;
 	height: 26px;
 	border-radius: 50%;
-	border: 1px solid rgba(0, 0, 0, 0.15);
+	border: 1px solid var(--wn-note-swatch-border, rgba(0, 0, 0, 0.15));
+	background-color: var(--note-bg-color);
+	color: var(--note-text-color);
 	cursor: pointer;
 	transition: transform 0.1s, border-color 0.1s;
 	display: flex;
@@ -204,7 +291,7 @@ body .wn-my-sticky-swatch {
 
 body .wn-my-sticky-swatch:hover {
 	transform: scale(1.15);
-	border-color: rgba(0, 0, 0, 0.5);
+	border-color: var(--wn-note-swatch-border-hover, rgba(0, 0, 0, 0.5));
 }
 
 body .wn-my-sticky-content {

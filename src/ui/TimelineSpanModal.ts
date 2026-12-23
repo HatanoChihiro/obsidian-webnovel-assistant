@@ -35,6 +35,7 @@ export interface TimelineSpanModalOptions {
 	initialSpan?: TimelineSpan;
 	nodeOptions: readonly TimelineEndNodeOption[];
 	typeOptions: readonly string[];
+	configuredTypes?: readonly string[];
 	onSubmit: (span: Omit<TimelineSpan, 'id'> & { id?: string }) => void | Promise<void>;
 	onDelete?: () => void | Promise<void>;
 	onCancel?: () => void;
@@ -130,6 +131,7 @@ export class TimelineSpanModal extends Modal {
 		let customTypeInput!: HTMLInputElement;
 		const typePicker = renderTypePickerSection(form, {
 			typeOptions: this.options.typeOptions,
+			configuredTypes: this.options.configuredTypes,
 			initialType: selectedType,
 			onChipSelect: (value) => {
 				selectedType = value;

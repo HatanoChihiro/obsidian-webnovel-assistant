@@ -54,8 +54,8 @@ describe('Character hover occurrence identity', () => {
         instance.update({ view, docChanged: true, viewportChanged: false } as ViewUpdate);
         const matches = readMatches(instance.decorations, text.length);
         expect(matches).toHaveLength(2);
-        for (const { from, to, decoration } of matches) {
-            expect(decoration.spec.attributes['data-character-occurrence']).toBe(`${from}:${to}`);
+        for (const [index, { decoration }] of matches.entries()) {
+            expect(decoration.spec.attributes['data-character-occurrence']).toBe(String(index + 1));
             expect(decoration.spec.attributes['data-character']).toBe('南总');
             expect(decoration.spec.attributes['data-bookpath']).toBe('Book1');
             expect(decoration.spec.attributes['data-sourcepath']).toBe(file.path);

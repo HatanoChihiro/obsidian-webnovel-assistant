@@ -113,10 +113,8 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 	position: relative;
 	z-index: 2;
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border: none;
-	border-radius: 8px;
+	border: var(--wn-glass-card-border, none);
+	border-radius: var(--wn-glass-card-radius, 8px);
 	box-shadow: var(--wn-glass-card-shadow);
 	display: flex;
 	flex-direction: column;

@@ -1,5 +1,5 @@
 import { Component, type TFile } from 'obsidian';
-import { isMobile, getPlatformTier, isLorePopoverEnabled } from '../utils/platform';
+import { isMobile, getPlatformTier, isLorePopoverEnabled, clampHoverCardDelay, resolveHoverCardDelay } from '../utils/platform';
 import type { AccurateCountSettings } from '../types/settings';
 import type { LoreEntry } from '../services/CharacterManager';
 import { t } from '../i18n';
@@ -24,6 +24,8 @@ export interface LoreHoverPopoverOptions {
 	chapterFile?: TFile | null;
 	/** 点击卡片编辑按钮且未指定具体标签页时的默认目标标签页 */
 	defaultEditTab?: LoreEditTabId;
+	/** 悬停触发延迟（毫秒）；未传入时默认读取 editorLoreAndRef */
+	hoverDelayMs?: number;
 }
 
 export class LoreHoverPopover extends Component {
@@ -104,17 +106,24 @@ export class LoreHoverPopover extends Component {
 		if (this.immediate) {
 			void this.show();
 		} else {
-			// 桌面端延迟 1000ms 后显示，避免鼠标快速划过时误触
-			this.showTimeout = this.ownerWindow.setTimeout(() => {
-				this.showTimeout = null;
-				// 确保鼠标没有离开
-				const isHovered = this.isTargetHovered ? this.isTargetHovered() : this.targetEl.matches(':hover');
-				if (!this.targetEl.isConnected || !isHovered) {
-					this.hide();
-					return;
-				}
+			const delayMs = typeof options?.hoverDelayMs === 'number' && Number.isFinite(options.hoverDelayMs)
+				? clampHoverCardDelay(options.hoverDelayMs)
+				: resolveHoverCardDelay(this.plugin.settings, 'editorLoreAndRef');
+			if (delayMs <= 0) {
 				void this.show();
-			}, 1000);
+			} else {
+				// 桌面端延迟后显示，避免鼠标快速划过时误触
+				this.showTimeout = this.ownerWindow.setTimeout(() => {
+					this.showTimeout = null;
+					// 确保鼠标没有离开
+					const isHovered = this.isTargetHovered ? this.isTargetHovered() : this.targetEl.matches(':hover');
+					if (!this.targetEl.isConnected || !isHovered) {
+						this.hide();
+						return;
+					}
+					void this.show();
+				}, delayMs);
+			}
 		}
 
 		// 监听鼠标离开目标元素
@@ -241,16 +250,26 @@ export class LoreHoverPopover extends Component {
 	};
 
 	private onMouseLeavePopover = () => {
-		this.scheduleClose();
+		this.scheduleClose(true);
 	};
 
-	private scheduleClose() {
+	private onMouseDownPopover = (e: MouseEvent) => {
+		const target = e.target as HTMLElement | null;
+		if (target?.closest?.('button, a, .clickable-icon, .wn-lore-card-header, .wn-lore-evo-status-bar')) {
+			e.preventDefault();
+		}
+	};
+
+	private scheduleClose(checkPopoverHover = false) {
 		if (this.closeTimeout !== null) {
 			this.ownerWindow.clearTimeout(this.closeTimeout);
 			this.closeTimeout = null;
 		}
 		this.closeTimeout = this.ownerWindow.setTimeout(() => {
 			this.closeTimeout = null;
+			if (checkPopoverHover && this.popoverEl?.matches?.(':hover')) {
+				return;
+			}
 			this.hide();
 		}, 200);
 	}
@@ -271,8 +290,13 @@ export class LoreHoverPopover extends Component {
 
 	private removeDomAndListeners() {
 		if (this.popoverEl) {
+			const activeEl = this.ownerDocument.activeElement;
+			if (activeEl && this.popoverEl.contains(activeEl) && typeof (activeEl as HTMLElement).blur === 'function') {
+				(activeEl as HTMLElement).blur();
+			}
 			this.popoverEl.removeEventListener('mouseenter', this.onMouseEnterPopover);
 			this.popoverEl.removeEventListener('mouseleave', this.onMouseLeavePopover);
+			this.popoverEl.removeEventListener('mousedown', this.onMouseDownPopover);
 			this.popoverEl.remove();
 			this.popoverEl = null;
 		}
@@ -290,8 +314,10 @@ export class LoreHoverPopover extends Component {
 		this.popoverEl = popoverEl;
 		popoverEl.addClass('webnovel-lore-popover');
 		popoverEl.addClass('wn-lore-hover-popover');
+		popoverEl.setAttribute?.('tabindex', '-1');
 		popoverEl.addEventListener('mouseenter', this.onMouseEnterPopover);
 		popoverEl.addEventListener('mouseleave', this.onMouseLeavePopover);
+		popoverEl.addEventListener('mousedown', this.onMouseDownPopover);
 
 		try {
 			if (!this.entry || !this.entry.file) {

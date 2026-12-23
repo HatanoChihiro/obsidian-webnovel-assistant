@@ -18,6 +18,59 @@ export interface LoreEvolutionEditorOptions {
 	focusStageTitle?: string;
 	filterQuery?: string;
 	onChanged?: () => void;
+	onGroupEdited?: (groupKey: string, previousGroupKey?: string) => void;
+}
+
+/**
+ * Moves evolution attribute groups edited during the current session to the end of `evolutions`
+ * (which renders at the top on next open) in their most-recent-edit order.
+ */
+export function promoteEditedEvolutionGroups(
+	evolutions: LoreEvolutionStage[],
+	editedKeys: readonly string[]
+): void {
+	if (editedKeys.length === 0 || evolutions.length <= 1) return;
+
+	const groups: Array<{ normKey: string; stages: LoreEvolutionStage[] }> = [];
+	const byKey = new Map<string, { normKey: string; stages: LoreEvolutionStage[] }>();
+
+	for (const stage of evolutions) {
+		const normKey = stage.attributes.length > 0
+			? (stage.attributes[0].key.trim().toLowerCase() || '')
+			: '';
+		if (normKey) {
+			let group = byKey.get(normKey);
+			if (!group) {
+				group = { normKey, stages: [] };
+				byKey.set(normKey, group);
+				groups.push(group);
+			}
+			group.stages.push(stage);
+		} else {
+			groups.push({ normKey: '', stages: [stage] });
+		}
+	}
+
+	let changed = false;
+	for (const rawKey of editedKeys) {
+		const normKey = rawKey.trim().toLowerCase();
+		if (!normKey) continue;
+		const group = byKey.get(normKey);
+		if (!group) continue;
+		const idx = groups.indexOf(group);
+		if (idx !== -1 && idx !== groups.length - 1) {
+			groups.splice(idx, 1);
+			groups.push(group);
+			changed = true;
+		}
+	}
+
+	if (!changed) return;
+	const reorderedStages: LoreEvolutionStage[] = [];
+	for (const group of groups) {
+		reorderedStages.push(...group.stages);
+	}
+	evolutions.splice(0, evolutions.length, ...reorderedStages);
 }
 
 interface AttributeStepDraft {
@@ -42,7 +95,7 @@ export function renderLoreEvolutionEditor(
 	container: HTMLElement,
 	options: LoreEvolutionEditorOptions
 ): void {
-	const { evolutions, scopePickerData, attributeSuggestions, onChanged } = options;
+	const { evolutions, scopePickerData, attributeSuggestions, onChanged, onGroupEdited } = options;
 	const normQuery = (options.filterQuery || '').trim().toLowerCase();
 
 	const matchesFilter = (group: AttributeGroupDraft): boolean => {
@@ -78,7 +131,7 @@ export function renderLoreEvolutionEditor(
 			for (const attr of stage.attributes) {
 				const cleanKey = attr.key.trim();
 				const step: AttributeStepDraft = {
-					id: createEvolutionStageId(),
+					id: stage.attributes.length === 1 ? stage.id : createEvolutionStageId(),
 					value: attr.value,
 					removed: attr.removed,
 					scope: stage.scope,
@@ -124,7 +177,7 @@ export function renderLoreEvolutionEditor(
 		onChanged?.();
 	};
 
-	const render = () => {
+	const render = (focusStepId?: string) => {
 		container.empty();
 		const groups = buildGroups();
 		onChanged?.();
@@ -137,16 +190,9 @@ export function renderLoreEvolutionEditor(
 			return;
 		}
 
-		const promoteGroupToLatest = (targetGroup: AttributeGroupDraft) => {
-			const idx = groups.indexOf(targetGroup);
-			if (idx !== -1 && idx !== groups.length - 1) {
-				groups.splice(idx, 1);
-				groups.push(targetGroup);
-			}
-		};
-
-		// Render newest-added / most-recently-edited attribute groups at the top while keeping `groups` in document order
+		// Render newest-added attribute groups at the top while keeping `groups` in document order
 		let renderedCount = 0;
+		const focusTarget: { input: HTMLInputElement | null } = { input: null };
 		for (let groupIdx = groups.length - 1; groupIdx >= 0; groupIdx--) {
 			const group = groups[groupIdx];
 			if (!matchesFilter(group)) continue;
@@ -169,8 +215,9 @@ export function renderLoreEvolutionEditor(
 				value: group.key,
 				allowCustomValue: true,
 				onChange: (value) => {
+					const prevKey = group.key;
 					group.key = value;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(value, prevKey);
 					syncToEvolutions(groups);
 				}
 			});
@@ -211,9 +258,12 @@ export function renderLoreEvolutionEditor(
 						: t('modal.lore-evolution-attr-val-placeholder')
 				});
 				valInput.disabled = Boolean(step.removed);
+				if (focusStepId && step.id === focusStepId) {
+					focusTarget.input = valInput;
+				}
 				valInput.addEventListener('input', () => {
 					step.value = valInput.value;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(group.key);
 					syncToEvolutions(groups);
 				});
 
@@ -228,7 +278,7 @@ export function renderLoreEvolutionEditor(
 						if (stepIdx <= 0) return;
 						const [moved] = group.steps.splice(stepIdx, 1);
 						group.steps.splice(stepIdx - 1, 0, moved);
-						promoteGroupToLatest(group);
+						onGroupEdited?.(group.key);
 						syncToEvolutions(groups);
 						render();
 					});
@@ -243,7 +293,7 @@ export function renderLoreEvolutionEditor(
 						if (stepIdx >= group.steps.length - 1) return;
 						const [moved] = group.steps.splice(stepIdx, 1);
 						group.steps.splice(stepIdx + 1, 0, moved);
-						promoteGroupToLatest(group);
+						onGroupEdited?.(group.key);
 						syncToEvolutions(groups);
 						render();
 					});
@@ -257,7 +307,7 @@ export function renderLoreEvolutionEditor(
 					setTooltip(delStepBtn, t('modal.lore-evolution-remove-attr'));
 					delStepBtn.addEventListener('click', () => {
 						group.steps.splice(stepIdx, 1);
-						promoteGroupToLatest(group);
+						onGroupEdited?.(group.key);
 						syncToEvolutions(groups);
 						render();
 					});
@@ -281,7 +331,7 @@ export function renderLoreEvolutionEditor(
 
 				timelineCheckbox.addEventListener('change', () => {
 					step.showOnTimeline = timelineCheckbox.checked;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(group.key);
 					syncToEvolutions(groups);
 				});
 
@@ -296,20 +346,21 @@ export function renderLoreEvolutionEditor(
 							step.showOnTimeline = undefined;
 						}
 						syncTimelineToggle();
-						promoteGroupToLatest(group);
+						onGroupEdited?.(group.key);
 						syncToEvolutions(groups);
 					}
 				});
 			});
 
 			addStepBtn.addEventListener('click', () => {
+				const newStepId = createEvolutionStageId();
 				group.steps.push({
-					id: createEvolutionStageId(),
+					id: newStepId,
 					value: ''
 				});
-				promoteGroupToLatest(group);
+				onGroupEdited?.(group.key);
 				syncToEvolutions(groups);
-				render();
+				render(newStepId);
 			});
 		}
 
@@ -319,6 +370,8 @@ export function renderLoreEvolutionEditor(
 				text: t('modal.lore-filter-empty')
 			});
 		}
+
+		focusTarget.input?.focus();
 	};
 
 	render();

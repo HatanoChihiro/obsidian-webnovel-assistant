@@ -1,7 +1,7 @@
 import { TFile, type App } from 'obsidian';
 import { cleanLoreHeading, type CharacterManager, type LoreEntry } from '../../services/CharacterManager';
 import type { GraphNode } from '../../services/RelationGraphManager';
-import { isLorePopoverEnabled } from '../../utils/platform';
+import { isLorePopoverEnabled, resolveHoverCardDelay } from '../../utils/platform';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../LoreHoverPopover';
 import type { LoreScopeDataPluginLike } from './lore/LoreScopePicker';
 import { GraphRenderer, type GraphRenderState } from './GraphRenderer';
@@ -176,6 +176,7 @@ export class GraphHoverAdapter {
 			bookPath || undefined,
 			{
 				defaultEditTab: 'relations',
+				hoverDelayMs: resolveHoverCardDelay(settings, 'boardLore'),
 				isTargetHovered: () => {
 					if (
 						this.disposed ||

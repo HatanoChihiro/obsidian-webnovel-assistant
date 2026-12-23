@@ -422,7 +422,7 @@ export function formatScopeDisplayLabel(scope?: LoreScopeBinding): string {
 			? (scope.openEnd ? getLoreLabel('scopeFinalChapter') : end)
 			: '';
 		return endLabel
-			? `${getLoreLabel('scopeChapter')}：${start} ~ ${endLabel}`
+			? `${getLoreLabel('scopeChapter')}：${start} › ${endLabel}`
 			: `${getLoreLabel('scopeChapter')}：${start}`;
 	}
 	if (scope.kind === 'timeline' || scope.kind === 'timeline_range') {
@@ -431,7 +431,7 @@ export function formatScopeDisplayLabel(scope?: LoreScopeBinding): string {
 			? (scope.openEnd ? getLoreLabel('scopeFinalNode') : end)
 			: '';
 		return endLabel
-			? `${getLoreLabel('scopeTimeline')}：${start} ~ ${endLabel}`
+			? `${getLoreLabel('scopeTimeline')}：${start} › ${endLabel}`
 			: `${getLoreLabel('scopeTimeline')}：${start}`;
 	}
 	return '';

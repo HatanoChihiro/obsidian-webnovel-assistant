@@ -115,6 +115,8 @@ export interface StickyNoteState {
 	color: string;
 	/** 文字颜色(十六进制,可选) */
 	textColor?: string;
+	/** 关联的便签预设色槽索引（0-based，可选；缺省时按颜色匹配回退） */
+	themeIndex?: number;
 	/** 是否处于编辑模式 */
 	isEditing: boolean;
 	/** 是否已钉住(禁止拖拽和缩放) */
@@ -374,6 +376,14 @@ export interface ObsSettings {
 /**
  * 插件设置接口
  */
+export type HoverCardDelayKey =
+	| 'editorLoreAndRef'
+	| 'boardLore'
+	| 'loreCardPreview'
+	| 'proofreading';
+
+export type HoverCardDelaySettings = Record<HoverCardDelayKey, number>;
+
 export interface AccurateCountSettings {
 	/** 界面语言 */
 	language: Locale | 'auto';
@@ -505,6 +515,9 @@ export interface AccurateCountSettings {
 	/** 移动端是否启用设定悬浮/点击卡片 */
 	enableMobileLorePopover: boolean;
 
+	/** 悬停卡片显示延迟设置（毫秒，0 表示立即弹出） */
+	hoverCardDelays?: Partial<HoverCardDelaySettings>;
+
 	/** 设定图谱是否自动关联提及的设定 */
 	loreGraphAutoLinkMentions: boolean;
 
@@ -574,7 +587,7 @@ export type LoreBoardCardSortKey =
 	| 'lastAppearance'
 	| 'absentGap';
 
-export type LoreBoardAppearanceSortKey = Exclude<LoreBoardCardSortKey, 'default'>;
+export type LoreBoardAppearanceSortKey = LoreBoardCardSortKey;
 
 export type LoreBoardSortDirection = 'asc' | 'desc';
 

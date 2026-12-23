@@ -466,7 +466,7 @@ export class LoreCardRenderer {
 					if (totalWidth <= availableWidth) {
 						visibleCount = count;
 						overflowBadge.setText(`+${hiddenCount}`);
-						overflowBadge.title = aliases.slice(count).join('、');
+						setTooltip(overflowBadge, aliases.slice(count).join('、'));
 						break;
 					}
 				}
@@ -646,7 +646,7 @@ export class LoreCardRenderer {
 
 		const titleEl = titleContainer.createDiv({ cls: 'wn-lore-card-title' });
 		titleEl.setText(entry.heading);
-		titleEl.title = isReadOnly ? entry.heading : t('corkboard.click-to-open-lore');
+		setTooltip(titleEl, isReadOnly ? entry.heading : t('corkboard.click-to-open-lore'));
 
 		titleEl.onclick = async () => {
 			if (isReadOnly) return;
@@ -720,7 +720,7 @@ export class LoreCardRenderer {
 		if (options.onExpand && !isReadOnly) {
 			const expandBtn = titleContainer.createDiv({ cls: LORE_CARD_EXPAND_BTN_CLASS });
 			setIcon(expandBtn, 'maximize-2');
-			expandBtn.title = t('corkboard.lore-expand-preview');
+			setTooltip(expandBtn, t('corkboard.lore-expand-preview'));
 			expandBtn.setAttr('aria-label', t('corkboard.lore-expand-preview'));
 			expandBtn.setAttr('role', 'button');
 			expandBtn.setAttr('tabindex', '0');
@@ -826,37 +826,50 @@ export class LoreCardRenderer {
 				let currentMode: 'latest' | 'chapter' = initialMode;
 
 				const renderDynamicView = async () => {
-					body.empty();
-					const state = resolveEffectiveLoreState({
-						baseBody: snapshot.body,
-						relations: snapshot.relations,
-						evolutions: snapshot.evolutions,
-						mode: currentMode,
-						chapterPath: chapterFile?.path,
-						ctx: progressCtx
-					});
-
-					if (initialMode === 'chapter' && chapterFile) {
-						renderLoreEvolutionStatusBar(body, {
-							mode: currentMode,
-							chapterName: chapterFile.basename,
-							hasDifferencesFromLatest: state.hasDifferencesFromLatest || currentMode === 'latest',
-							onToggleMode: () => {
-								currentMode = currentMode === 'chapter' ? 'latest' : 'chapter';
-								void renderDynamicView();
-							}
-						});
+					const prevHeight = typeof body.getBoundingClientRect === 'function'
+						? Math.ceil(body.getBoundingClientRect().height)
+						: 0;
+					const shouldLockHeight = prevHeight > 0 && typeof body.setCssStyles === 'function';
+					if (shouldLockHeight) {
+						body.setCssStyles({ minHeight: `${prevHeight}px` });
 					}
+					try {
+						body.empty();
+						const state = resolveEffectiveLoreState({
+							baseBody: snapshot.body,
+							relations: snapshot.relations,
+							evolutions: snapshot.evolutions,
+							mode: currentMode,
+							chapterPath: chapterFile?.path,
+							ctx: progressCtx
+						});
 
-					const effectiveChunk = buildEffectiveMarkdownChunk(snapshot, state);
-					if (effectiveChunk) {
-						const markdownContainer = body.createDiv({ cls: 'wn-lore-markdown' });
-						await MarkdownRenderer.render(plugin.app, effectiveChunk, markdownContainer, entry.file.path, component);
-						injectSoftBreakIndentPlaceholders(markdownContainer, false);
-						attachInlineEvolutionExpanders(markdownContainer, state);
-						LoreCardRenderer.applyCollapsibleHeadings(markdownContainer, plugin, options.collapseSubheadings);
-					} else {
-						body.createDiv({ cls: 'wn-lore-card-empty', text: t('corkboard.lore-empty-content') });
+						if (initialMode === 'chapter' && chapterFile) {
+							renderLoreEvolutionStatusBar(body, {
+								mode: currentMode,
+								chapterName: chapterFile.basename,
+								hasDifferencesFromLatest: state.hasDifferencesFromLatest || currentMode === 'latest',
+								onToggleMode: () => {
+									currentMode = currentMode === 'chapter' ? 'latest' : 'chapter';
+									void renderDynamicView();
+								}
+							});
+						}
+
+						const effectiveChunk = buildEffectiveMarkdownChunk(snapshot, state);
+						if (effectiveChunk) {
+							const markdownContainer = body.createDiv({ cls: 'wn-lore-markdown' });
+							await MarkdownRenderer.render(plugin.app, effectiveChunk, markdownContainer, entry.file.path, component);
+							injectSoftBreakIndentPlaceholders(markdownContainer, false);
+							attachInlineEvolutionExpanders(markdownContainer, state);
+							LoreCardRenderer.applyCollapsibleHeadings(markdownContainer, plugin, options.collapseSubheadings);
+						} else {
+							body.createDiv({ cls: 'wn-lore-card-empty', text: t('corkboard.lore-empty-content') });
+						}
+					} finally {
+						if (shouldLockHeight) {
+							body.setCssStyles({ minHeight: '' });
+						}
 					}
 				};
 

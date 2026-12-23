@@ -131,11 +131,11 @@ body:is(.is-phone, .is-tablet) .wn-corkboard-grid .wn-task-card .wn-task-card-he
 .wn-task-board-layout div.wn-task-card,
 .wn-task-board-layout .wn-task-card,
 .wn-task-board-layout .wn-corkboard-card {
-	max-width: 260px;
+	max-width: 100%;
 	width: 100%;
-	margin-left: auto;
-	margin-right: auto;
-	justify-self: center;
+	margin-left: 0;
+	margin-right: 0;
+	justify-self: stretch;
 	min-height: 0;
 	height: 100%;
 	align-self: stretch;

@@ -239,7 +239,8 @@ export class RelationGraphView extends ItemView {
 			getSettings: () => ({
 				enableLorePopover: this.plugin.settings?.enableLorePopover,
 				enableMobileLorePopover: this.plugin.settings?.enableMobileLorePopover ?? false,
-				lorePopoverCollapse: this.plugin.settings?.lorePopoverCollapse ?? false
+				lorePopoverCollapse: this.plugin.settings?.lorePopoverCollapse ?? false,
+				hoverCardDelays: this.plugin.settings?.hoverCardDelays
 			}),
 			getBookPath: () => this.bookPath,
 			isHidden: () => this.isGraphHidden()

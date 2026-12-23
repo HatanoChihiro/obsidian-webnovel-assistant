@@ -1,8 +1,8 @@
 import { showImportantNotice, showPluginNotice } from '../services/PluginNoticeService';
 import type { App, SettingDefinitionItem, TextAreaComponent } from 'obsidian';
-import { Modal, PluginSettingTab, SearchComponent, Setting, TFile, MarkdownView } from 'obsidian';
+import { Modal, PluginSettingTab, SearchComponent, Setting, TFile, MarkdownView, setIcon, setTooltip } from 'obsidian';
 import type { Plugin } from 'obsidian';
-import { isDesktop, getPlatformTier, isLorePopoverEnabled } from '../utils/platform';
+import { isDesktop, getPlatformTier, isLorePopoverEnabled, resolveHoverCardDelay } from '../utils/platform';
 import { ObsOverlayServer } from '../services/ObsServer';
 import { ChapterSorter } from '../services/ChapterSorter';
 import {
@@ -11,10 +11,18 @@ import {
 } from '../services/SettingsSearchService';
 import { MobileFloatingStats } from './MobileFloatingStats';
 import type { FloatingStickyNote } from './StickyNote';
-import type { MobileDashboardStatKey, ThemeScheme } from '../types/settings';
+import type { HoverCardDelayKey, MobileDashboardStatKey, ThemeScheme } from '../types/settings';
 import { detectInstalledFastNoteSyncConfig } from '../services/FastNoteSyncSnapshotClient';
 import { WORKBENCH_BOARD_IDS, getWorkbenchBoardLabel } from './workbenchBoards';
-import { VALIDATION_RULES, DEFAULT_PROOFREADING_SETTINGS, VIEW_TYPES } from '../constants';
+import {
+	VALIDATION_RULES,
+	DEFAULT_PROOFREADING_SETTINGS,
+	DEFAULT_HOVER_CARD_DELAYS,
+	HOVER_CARD_DELAY_MIN_MS,
+	HOVER_CARD_DELAY_MAX_MS,
+	HOVER_CARD_DELAY_STEP_MS,
+	VIEW_TYPES
+} from '../constants';
 import { renderManuscriptStatusCheckboxes } from './components/ManuscriptStatusCheckboxes';
 import { sanitizeMobileDashboardItems, toggleMobileDashboardItem } from '../services/MobileDashboardStats';
 import { sanitizeMobileAuxPanelState, sanitizeMobileCutoutOffset } from '../services/MobileImmersivePanelGeometry';
@@ -85,6 +93,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 	private highlightTimerWin: { clearTimeout: (id: number) => void } | null = null;
 	private highlightedRowEl: HTMLElement | null = null;
 	private fallbackNoticeEl: HTMLElement | null = null;
+	private expandedSections = new Set<string>();
 	private workspaceSaveQueue: Promise<void> = Promise.resolve();
 
 	constructor(app: App, plugin: WebNovelAssistantPlugin) {
@@ -112,6 +121,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
+		this.expandedSections.clear();
 		this.renderSettings();
 	}
 
@@ -184,22 +194,24 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 			});
 		});
 
-		// 渲染对应选项卡内容
+		// 渲染对应选项卡内容到独立容器，再自动按子标题折叠
+		const tabContentEl = containerEl.createDiv({ cls: 'wn-settings-tab-content' });
 		if (this.activeTab === 'general') {
-			this.displayGeneralSettings(containerEl);
+			this.displayGeneralSettings(tabContentEl);
 		} else if (this.activeTab === 'typography') {
-			this.displayTypographySettings(containerEl);
+			this.displayTypographySettings(tabContentEl);
 		} else if (this.activeTab === 'proofreading') {
-			this.displayProofreadingSettings(containerEl);
+			this.displayProofreadingSettings(tabContentEl);
 		} else if (this.activeTab === 'wordcount') {
-			this.displayWordCountSettings(containerEl);
+			this.displayWordCountSettings(tabContentEl);
 		} else if (this.activeTab === 'creative') {
-			this.displayCreativeSettings(containerEl);
+			this.displayCreativeSettings(tabContentEl);
 		} else if (this.activeTab === 'immersive') {
-			this.displayImmersiveModeSettings(containerEl);
+			this.displayImmersiveModeSettings(tabContentEl);
 		} else if (this.activeTab === 'obs') {
-			this.displayDataSettings(containerEl);
+			this.displayDataSettings(tabContentEl);
 		}
+		this.applyCollapsibleSections(tabContentEl);
 
 		// 同步恢复滚动位置，在浏览器完成绘制前生效，避免延迟执行导致的画面跳动
 		if (typeof containerEl.scrollTo === 'function') {
@@ -403,6 +415,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		if (!resolved) return;
 
 		const targetEl = resolved.element;
+		this.expandSectionContaining(targetEl);
 		if (typeof targetEl.scrollIntoView === 'function') {
 			targetEl.scrollIntoView({ block: 'center' });
 		}
@@ -483,10 +496,137 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		}
 	}
 
+	/**
+	 * 将 tabContentEl 内每个 `.setting-item-heading` 与其后直属条目编组为可折叠分区。
+	 * 首个子标题之前的顶层项保持常显；默认折叠，同一会话重绘保留展开状态。
+	 */
+	private applyCollapsibleSections(tabContentEl: HTMLElement): void {
+		const children = Array.from(tabContentEl.children) as HTMLElement[];
+		const sections: Array<{ headingEl: HTMLElement; bodyEls: HTMLElement[] }> = [];
+		let current: { headingEl: HTMLElement; bodyEls: HTMLElement[] } | null = null;
+
+		for (const child of children) {
+			const isHeading =
+				child.classList.contains('setting-item') &&
+				child.classList.contains('setting-item-heading');
+			if (isHeading) {
+				current = { headingEl: child, bodyEls: [] };
+				sections.push(current);
+			} else if (current) {
+				current.bodyEls.push(child);
+			}
+		}
+
+		let sectionIdx = 0;
+		for (const { headingEl, bodyEls } of sections) {
+			if (bodyEls.length === 0) continue;
+			const headingText = headingEl.querySelector('.setting-item-name')?.textContent?.trim() || `section-${sectionIdx}`;
+			const sectionKey = `${this.activeTab}::${headingText}`;
+			const bodyId = `wn-settings-section-body-${this.activeTab}-${sectionIdx++}`;
+
+			const sectionEl = tabContentEl.createDiv({ cls: 'wn-settings-section' });
+			sectionEl.setAttribute('data-section-key', sectionKey);
+			tabContentEl.insertBefore(sectionEl, headingEl);
+			sectionEl.appendChild(headingEl);
+
+			headingEl.classList.add('wn-settings-section-heading');
+			headingEl.setAttribute('role', 'button');
+			headingEl.setAttribute('tabindex', '0');
+			headingEl.setAttribute('aria-controls', bodyId);
+
+			const infoEl = headingEl.querySelector<HTMLElement>('.setting-item-info');
+			const chevronEl = headingEl.createSpan({ cls: 'wn-settings-section-chevron' });
+			chevronEl.setAttribute('aria-hidden', 'true');
+			setIcon(chevronEl, 'chevron-right');
+			if (infoEl) {
+				headingEl.insertBefore(chevronEl, infoEl);
+			} else {
+				headingEl.prepend(chevronEl);
+			}
+
+			const bodyEl = sectionEl.createDiv({ cls: 'wn-settings-section-body' });
+			bodyEl.id = bodyId;
+			let itemCount = 0;
+			for (const el of bodyEls) {
+				if (
+					el.classList.contains('setting-item') &&
+					!el.classList.contains('webnovel-settings-rule-item') &&
+					!el.classList.contains('webnovel-add-btn-row')
+				) {
+					itemCount++;
+				}
+				bodyEl.appendChild(el);
+			}
+
+			if (itemCount > 0) {
+				const countEl = headingEl.createSpan({
+					cls: 'wn-settings-section-count',
+					text: String(itemCount)
+				});
+				if (infoEl && infoEl.nextSibling) {
+					headingEl.insertBefore(countEl, infoEl.nextSibling);
+				} else if (infoEl) {
+					headingEl.appendChild(countEl);
+				} else {
+					headingEl.appendChild(countEl);
+				}
+			}
+
+			const applyState = (expanded: boolean) => {
+				sectionEl.toggleClass('is-collapsed', !expanded);
+				bodyEl.hidden = !expanded;
+				headingEl.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+			};
+			applyState(this.expandedSections.has(sectionKey));
+
+			const toggleSection = () => {
+				const nextExpanded = sectionEl.classList.contains('is-collapsed');
+				if (nextExpanded) {
+					this.expandedSections.add(sectionKey);
+				} else {
+					this.expandedSections.delete(sectionKey);
+				}
+				applyState(nextExpanded);
+			};
+
+			headingEl.addEventListener('click', (event: MouseEvent) => {
+				const eventTarget = event.target as HTMLElement | null;
+				if (eventTarget && typeof eventTarget.closest === 'function') {
+					const interactive = eventTarget.closest('button, a, input, select, textarea, .clickable-icon');
+					if (interactive && interactive !== headingEl) return;
+				}
+				toggleSection();
+			});
+			headingEl.addEventListener('keydown', (event: KeyboardEvent) => {
+				if (event.key === 'Enter' || event.key === ' ') {
+					event.preventDefault();
+					toggleSection();
+				}
+			});
+		}
+	}
+
+	private expandSectionContaining(targetEl: HTMLElement): void {
+		let curr: HTMLElement | null = targetEl;
+		while (curr) {
+			if (curr.classList?.contains('wn-settings-section')) {
+				const sectionKey = curr.getAttribute('data-section-key');
+				if (sectionKey) this.expandedSections.add(sectionKey);
+				curr.classList.remove('is-collapsed');
+				const bodyEl = curr.querySelector<HTMLElement>('.wn-settings-section-body');
+				if (bodyEl) bodyEl.hidden = false;
+				const headingEl = curr.querySelector<HTMLElement>('.wn-settings-section-heading');
+				if (headingEl) headingEl.setAttribute('aria-expanded', 'true');
+				break;
+			}
+			curr = curr.parentElement;
+		}
+	}
+
 	// ── 通用设置 ──
 	private displayGeneralSettings(containerEl: HTMLElement): void {
 		// 语言切换
-		new Setting(containerEl).setName(t('setting.language')).setDesc(t('setting.language-desc'))
+		new Setting(containerEl).setName(t('setting.language'))
 			.addDropdown(dropdown => {
 				dropdown.addOption('zh-CN', '中文 (Chinese)');
 				dropdown.addOption('zh-TW', '繁體中文 (Traditional Chinese)');
@@ -559,7 +699,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		if (this.plugin.settings.enableHomepage) {
 			new Setting(containerEl)
 				.setName(t('setting.open-homepage-on-startup'))
-				.setDesc(t('setting.open-homepage-on-startup-desc'))
 				.addToggle(toggle => toggle
 					.setValue(this.plugin.settings.openHomepageOnStartup)
 					.onChange(async (value) => {
@@ -890,7 +1029,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.workbench-boards-visibility'))
-			.setDesc(t('setting.workbench-boards-visibility-desc'));
+			.setHeading();
 
 		const currentVisibility = this.plugin.settings.workbenchBoardVisibility || {
 			default: true,
@@ -983,7 +1122,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.show-status-bar-progress'))
-			.setDesc(t('setting.show-status-bar-progress-desc'))
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.showGoal)
 				.onChange(async (value) => {
@@ -994,7 +1132,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.show-explorer-counts'))
-			.setDesc(t('setting.show-explorer-counts-desc'))
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.showExplorerCounts)
 				.onChange(async (value) => {
@@ -1029,7 +1166,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		if (this.plugin.settings.enableWordCountGutter) {
 			new Setting(containerEl)
 				.setName(t('setting.word-count-interval'))
-				.setDesc(t('setting.word-count-interval-desc'))
 				.addText(text => text
 					.setValue((this.plugin.settings.wordCountInterval || 2000).toString())
 					.onChange(async (v) => {
@@ -1046,14 +1182,12 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.default-chapter-goal'))
-			.setDesc(t('setting.default-chapter-goal-desc'))
 			.addText(text => text.setValue(this.plugin.settings.defaultGoal.toString()).onChange(async (v) => {
 				const p = parseInt(v, 10); if (!isNaN(p)) { this.plugin.settings.defaultGoal = p; await this.plugin.saveSettings(); }
 			}));
 
 		new Setting(containerEl)
 			.setName(t('setting.daily-goal'))
-			.setDesc(t('setting.daily-goal-desc'))
 			.addText(text => text.setValue((this.plugin.settings.dailyGoal || 5000).toString()).onChange(async (v) => {
 				const p = parseInt(v, 10); if (!isNaN(p)) { this.plugin.settings.dailyGoal = p; await this.plugin.saveSettings(); }
 			}));
@@ -1067,12 +1201,73 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		this.displayTimelineSettings(containerEl);
 		this.displayTaskSettings(containerEl);
 		this.displayLoreSettings(containerEl);
+		if (isDesktop()) {
+			this.displayHoverCardDelaySettings(containerEl);
+		}
+	}
+
+	// ── 悬停卡片显示延迟设置 ──
+	private displayHoverCardDelaySettings(containerEl: HTMLElement): void {
+		new Setting(containerEl)
+			.setName(t('setting.hover-card-delays'))
+			.setDesc(t('setting.hover-card-delays-desc'))
+			.setHeading();
+
+		const items: Array<{ key: HoverCardDelayKey; nameKey: string; descKey: string }> = [
+			{
+				key: 'editorLoreAndRef',
+				nameKey: 'setting.hover-delay-editor-lore-ref',
+				descKey: 'setting.hover-delay-editor-lore-ref-desc'
+			},
+			{
+				key: 'boardLore',
+				nameKey: 'setting.hover-delay-board-lore',
+				descKey: 'setting.hover-delay-board-lore-desc'
+			},
+			{
+				key: 'loreCardPreview',
+				nameKey: 'setting.hover-delay-lore-card-preview',
+				descKey: 'setting.hover-delay-lore-card-preview-desc'
+			},
+			{
+				key: 'proofreading',
+				nameKey: 'setting.hover-delay-proofreading',
+				descKey: 'setting.hover-delay-proofreading-desc'
+			}
+		];
+
+		for (const item of items) {
+			new Setting(containerEl)
+				.setName(t(item.nameKey))
+				.setDesc(t(item.descKey))
+				.addSlider(slider => slider
+					.setLimits(HOVER_CARD_DELAY_MIN_MS, HOVER_CARD_DELAY_MAX_MS, HOVER_CARD_DELAY_STEP_MS)
+					.setValue(resolveHoverCardDelay(this.plugin.settings, item.key))
+					.then(attachLegacySliderValue)
+					.onChange(async (value: number) => {
+						this.plugin.settings.hoverCardDelays = {
+							...DEFAULT_HOVER_CARD_DELAYS,
+							...this.plugin.settings.hoverCardDelays,
+							[item.key]: value
+						};
+						await this.plugin.saveSettings();
+					}));
+		}
+
+		new Setting(containerEl)
+			.setName(t('setting.hover-card-delays-reset'))
+			.setDesc(t('setting.hover-card-delays-reset-desc'))
+			.addButton(btn => btn
+				.setButtonText(t('setting.hover-card-delays-reset-btn'))
+				.onClick(async () => {
+					this.plugin.settings.hoverCardDelays = { ...DEFAULT_HOVER_CARD_DELAYS };
+					await this.plugin.saveSettings();
+					this.renderSettings();
+				}));
 	}
 
 	// ── 校对设置 ──
 	private displayProofreadingSettings(containerEl: HTMLElement): void {
-		new Setting(containerEl).setName(t('setting.proofreading-title')).setHeading();
-
 		// 启用校对总开关
 		new Setting(containerEl)
 			.setName(t('setting.proofreading-enable'))
@@ -1575,8 +1770,10 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 				const rules = this.plugin.settings.chapterNamingRules;
 				const orderBtns = s.settingEl.createDiv({ cls: 'wn-settings-order-btns' });
-				const upBtn = orderBtns.createEl('button', { text: '▲', attr: { title: t('setting.move-up') }, cls: 'wn-settings-order-btn' });
-				const downBtn = orderBtns.createEl('button', { text: '▼', attr: { title: t('setting.move-down') }, cls: 'wn-settings-order-btn' });
+				const upBtn = orderBtns.createEl('button', { text: '▲', cls: 'wn-settings-order-btn' });
+				const downBtn = orderBtns.createEl('button', { text: '▼', cls: 'wn-settings-order-btn' });
+				setTooltip(upBtn, t('setting.move-up'));
+				setTooltip(downBtn, t('setting.move-down'));
 				if (index === 0) upBtn.disabled = true;
 				if (index === rules.length - 1) downBtn.disabled = true;
 				upBtn.onclick = async () => {
@@ -1726,7 +1923,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.editor-typewriter-offset'))
-			.setDesc(t('setting.editor-typewriter-offset-desc'))
 			.addSlider(slider => slider
 				.setLimits(-30, 30, 1)
 				.setValue(this.plugin.settings.editorTypewriter?.centerOffset ?? 0)
@@ -1746,7 +1942,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.editor-typewriter-opacity'))
-			.setDesc(t('setting.editor-typewriter-opacity-desc'))
 			.addSlider(slider => slider
 				.setLimits(0.1, 1.0, 0.05)
 				.setValue(this.plugin.settings.editorTypewriter?.unfocusedOpacity ?? 0.4)
@@ -1801,7 +1996,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 					this.plugin.stickyNoteManager.refreshImmersiveNotes();
 				}));
 
-		const colorSetting = new Setting(containerEl).setName(t('setting.theme-colors')).setDesc(t('setting.theme-colors-desc'));
+		const colorSetting = new Setting(containerEl).setName(t('setting.theme-colors'));
 		const colorContainer = colorSetting.controlEl.createDiv({ cls: 'wn-settings-color-grid' });
 		this.plugin.settings.noteThemes.forEach((theme: ThemeScheme, index: number) => {
 			const themeDiv = colorContainer.createDiv({ cls: 'wn-settings-color-item' });
@@ -1814,11 +2009,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 	// ── 沉浸模式设置 ──
 	private displayImmersiveLayoutBuilder(containerEl: HTMLElement): void {
-		new Setting(containerEl)
-			.setName(t('setting.immersive-layout-builder'))
-			.setDesc(t('setting.immersive-layout-builder-desc'))
-			.setHeading();
-
 		const builderContainer = containerEl.createDiv('wn-layout-builder-container');
 		this.renderLayoutBuilder(builderContainer);
 	}
@@ -1969,7 +2159,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.immersive-hide-properties'))
-			.setDesc(t('setting.immersive-hide-properties-desc'))
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.immersive.immersiveHideProperties)
 				.onChange(async (value) => {
@@ -2050,7 +2239,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.immersive-typewriter-offset'))
-			.setDesc(t('setting.immersive-typewriter-offset-desc'))
 			.addSlider(slider => slider
 				.setLimits(-30, 30, 1)
 				.setValue(this.plugin.settings.immersive.typewriterCenterOffset ?? 0)
@@ -2063,7 +2251,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.immersive-typewriter-opacity'))
-			.setDesc(t('setting.immersive-typewriter-opacity-desc'))
 			.addSlider(slider => slider
 				.setLimits(0.1, 1.0, 0.05)
 				.setValue(this.plugin.settings.immersive.typewriterUnfocusedOpacity ?? 0.4)
@@ -2096,7 +2283,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.immersive-pomodoro-interval'))
-			.setDesc(t('setting.immersive-pomodoro-interval-desc'))
 			.addSlider(slider => slider
 				.setLimits(20, 180, 5)
 				.setValue(this.plugin.settings.immersive.pomodoroInterval ?? 30)
@@ -2512,8 +2698,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 	private displayDataSettings(containerEl: HTMLElement): void {
 		this.displaySnapshotSourceSettings(containerEl);
 
-		new Setting(containerEl).setName(t('setting.history-backup')).setHeading();
-
 		new Setting(containerEl)
 			.setName(t('setting.history-backup-actions'))
 			.setDesc(t('setting.history-backup-actions-desc'))
@@ -2523,8 +2707,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 			.addButton(button => button
 				.setButtonText(t('setting.history-restore-button'))
 				.onClick(() => this.openHistoryRestorePicker(containerEl.ownerDocument)));
-
-		new Setting(containerEl).setName(t('setting.focus-judgment')).setHeading();
 
 		new Setting(containerEl)
 			.setName(t('setting.idle-threshold'))
@@ -2546,7 +2728,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 	}
 
 	private displayMobileFloatingStatsSettings(containerEl: HTMLElement): void {
-		new Setting(containerEl).setName(t('setting.mobile-floating-stats-heading')).setHeading();
+		new Setting(containerEl).setName(t('setting.mobile-floating-stats-title')).setHeading();
 
 		new Setting(containerEl)
 			.setName(t('setting.show-floating-stats'))
@@ -2617,8 +2799,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 			const nativeService = this.plugin.services?.getOptional?.('NativeSnapshotService') ?? this.plugin.nativeSnapshotService;
 			nativeService?.clearCloudCache?.();
 		};
-
-		new Setting(containerEl).setName(t('setting.snapshot-source-heading')).setHeading();
 
 		new Setting(containerEl)
 			.setName(t('setting.snapshot-provider'))
@@ -2823,7 +3003,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.overlay-opacity'))
-			.setDesc(t('setting.overlay-opacity-desc'))
 			.addSlider(slider => slider
 				.setLimits(0, 1, 0.05)
 				.setValue(this.plugin.settings.obs.obsOverlayOpacity ?? 0.85)
@@ -2835,7 +3014,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.custom-css'))
-			.setDesc(t('setting.custom-css-desc'))
 			.addTextArea(text => {
 				text.setPlaceholder(t('common.custom-css-placeholder'))
 					.setValue(this.plugin.settings.obs.obsCustomCss)
@@ -2964,7 +3142,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 		if (this.plugin.settings.eyeCareEnabled) {
 			new Setting(containerEl)
 				.setName(t('setting.eyecare-bg-color'))
-				.setDesc(t('setting.eyecare-bg-color-desc'))
 				.addColorPicker(picker => picker
 					.setValue(this.plugin.settings.eyeCareColor || '#E8F5E9')
 					.onChange(async (value) => {
@@ -2988,7 +3165,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 			new Setting(containerEl)
 				.setName(t('setting.eyecare-dark-bg-color'))
-				.setDesc(t('setting.eyecare-dark-bg-color-desc'))
 				.addColorPicker(picker => picker
 					.setValue(this.plugin.settings.eyeCareDarkColor || '#202B24')
 					.onChange(async (value) => {
@@ -3030,8 +3206,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		if (!typo.enabled) return;
 
-		new Setting(containerEl).setName(t('setting.typography-scope-heading')).setHeading();
-
 		new Setting(containerEl)
 			.setName(t('setting.typography-enable-global'))
 			.setDesc(t('setting.typography-enable-global-desc'))
@@ -3046,7 +3220,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.typography-apply-chapters'))
-			.setDesc(t('setting.typography-apply-chapters-desc'))
 			.addToggle(toggle => toggle
 				.setValue(typo.applyToChapters)
 				.setDisabled(typo.enableGlobal ?? false)
@@ -3058,7 +3231,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.typography-apply-other'))
-			.setDesc(t('setting.typography-apply-other-desc'))
 			.addToggle(toggle => toggle
 				.setValue(typo.applyToOther ?? false)
 				.setDisabled(typo.enableGlobal ?? false)
@@ -3081,7 +3253,7 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.typography-scope-functional'))
-			.setDesc(t('setting.typography-scope-functional-desc'));
+			;
 
 		new Setting(containerEl)
 			.setName(t('setting.typography-apply-lore'))
@@ -3263,7 +3435,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName(t('setting.typography-justify-text'))
-			.setDesc(t('setting.typography-justify-text-desc'))
 			.addToggle(toggle => toggle
 				.setValue(typo.justifyText)
 				.onChange(async (value) => {

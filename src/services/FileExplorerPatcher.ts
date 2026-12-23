@@ -160,6 +160,9 @@ export class FileExplorerPatcher {
 
 		if (scanResult.newlyPatchedCount > 0 || containerChanged || dragSortChanged) {
 			this.refreshAllExplorers();
+			if (scanResult.newlyPatchedCount > 0) {
+				this.plugin.characterManager?.refreshFileTreeOrder?.();
+			}
 		}
 
 		return scanResult;
@@ -451,8 +454,8 @@ export class FileExplorerPatcher {
 		// 因此去掉了 create 事件和 metadataCache changed 事件的无用监听。
 		this.vaultEventRefs.push(this.app.vault.on('delete', (file) => {
 			if (!this.enabled || this.destroyed) return;
+			let changed = false;
 			if (file && file.path && this.plugin.settings.customSortOrder) {
-				let changed = false;
 				const deletedPath = file.path;
 
 				if (this.plugin.settings.customSortOrder[deletedPath] !== undefined) {
@@ -481,13 +484,15 @@ export class FileExplorerPatcher {
 				this.fileRefreshTimer = null;
 				if (!this.enabled || this.destroyed) return;
 				this.refreshAllExplorers();
+				if (changed) {
+					this.plugin.characterManager?.refreshFileTreeOrder?.();
+				}
 			}, 100);
 		}));
 		this.vaultEventRefs.push(this.app.vault.on('rename', (file, oldPath) => {
 			if (!this.enabled || this.destroyed) return;
+			let changed = false;
 			if (this.plugin.settings.customSortOrder && oldPath) {
-				let changed = false;
-
 				const orderValue = this.plugin.settings.customSortOrder[oldPath];
 				if (orderValue !== undefined) {
 					delete this.plugin.settings.customSortOrder[oldPath];
@@ -521,6 +526,9 @@ export class FileExplorerPatcher {
 				this.fileRefreshTimer = null;
 				if (!this.enabled || this.destroyed) return;
 				this.refreshAllExplorers();
+				if (changed) {
+					this.plugin.characterManager?.refreshFileTreeOrder?.();
+				}
 			}, 100);
 		}));
 	}
@@ -1108,6 +1116,7 @@ export class FileExplorerPatcher {
 		this.plugin.settings.customSortOrder = newOrder;
 		this.plugin.saveSettings().catch(() => {});
 		this.refreshAllExplorers();
+		this.plugin.characterManager?.refreshFileTreeOrder?.();
 	}
 
 	private getFileNameFromEl(el: HTMLElement, view?: FileExplorerView | null): string | null {

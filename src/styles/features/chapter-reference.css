@@ -8,45 +8,49 @@
 
 /* 1. 时间线匹配 */
 .wn-reference-match.wn-reference-timeline {
-	background-color: color-mix(in srgb, var(--text-accent) 15%, transparent);
+	background-color: var(--wn-ref-timeline-bg, color-mix(in srgb, var(--text-accent) 15%, transparent));
 }
 
 .wn-reference-match.wn-reference-timeline:hover {
-	background-color: color-mix(in srgb, var(--text-accent) 22%, transparent);
+	background-color: var(--wn-ref-timeline-hover-bg, color-mix(in srgb, var(--text-accent) 22%, transparent));
 }
 
 /* 2. 伏笔匹配 */
 .wn-reference-match.wn-reference-foreshadowing {
-	background-color: color-mix(in srgb, var(--text-warning) 15%, transparent);
+	background-color: var(--wn-ref-foreshadowing-bg, color-mix(in srgb, var(--text-warning) 15%, transparent));
 }
 
 .wn-reference-match.wn-reference-foreshadowing:hover {
-	background-color: color-mix(in srgb, var(--text-warning) 22%, transparent);
+	background-color: var(--wn-ref-foreshadowing-hover-bg, color-mix(in srgb, var(--text-warning) 22%, transparent));
 }
 
 /* 3. 混合匹配 */
 .wn-reference-match.wn-reference-merged {
-	background-color: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	background-color: var(--wn-ref-merged-bg, color-mix(in srgb, var(--interactive-accent) 18%, transparent));
 }
 
 .wn-reference-match.wn-reference-merged:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+	background-color: var(--wn-ref-merged-hover-bg, color-mix(in srgb, var(--interactive-accent) 25%, transparent));
 }
 
 /* Popover container */
 .wn-reference-popover {
 	position: fixed;
 	z-index: var(--layer-popover, 100);
-	background-color: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m, 8px);
-	box-shadow: var(--shadow-s, 0 4px 12px rgba(0, 0, 0, 0.15));
+	background-color: var(--wn-popover-bg, var(--background-primary));
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	border-radius: var(--wn-popover-radius, var(--radius-m, 8px));
+	box-shadow: var(--wn-popover-shadow, var(--shadow-s, 0 4px 12px rgba(0, 0, 0, 0.15)));
 	padding: 8px;
 	width: min(360px, calc(100vw - 24px));
 	box-sizing: border-box;
 	overflow-y: auto;
 	font-family: var(--font-interface);
 	font-size: var(--font-ui-small, 12px);
+}
+
+.wn-reference-popover:focus:not(:focus-visible) {
+	outline: none;
 }
 
 .wn-reference-popover-list {

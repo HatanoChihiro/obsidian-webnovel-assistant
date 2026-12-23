@@ -1,3 +1,4 @@
+import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
 import type {
 	ForeshadowingExpectedRecovery,
@@ -197,7 +198,9 @@ export class ForeshadowingExpectedRecoveryPicker {
 			});
 			this.startChapterInput = startInput;
 
-			row.createSpan({ text: '~', cls: 'wn-foreshadowing-expected-tilde' });
+			const sep = row.createSpan({ cls: 'wn-foreshadowing-expected-tilde' });
+			sep.setAttr('aria-hidden', 'true');
+			setIcon(sep, 'chevron-right');
 
 			const endInput = row.createEl('input', {
 				type: 'number',
@@ -265,7 +268,9 @@ export class ForeshadowingExpectedRecoveryPicker {
 					this.emitChange();
 				}
 			});
-			rangeEl.createSpan({ text: '~', cls: 'wn-foreshadowing-expected-tilde' });
+			const sep = rangeEl.createSpan({ cls: 'wn-foreshadowing-expected-tilde' });
+			sep.setAttr('aria-hidden', 'true');
+			setIcon(sep, 'chevron-right');
 			new SearchableSelect({
 				container: rangeEl,
 				cls: 'wn-foreshadowing-expected-node-select',

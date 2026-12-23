@@ -8,7 +8,7 @@ import { SettingsManager } from '../src/core/SettingsManager';
 import { DEFAULT_SETTINGS } from '../src/constants';
 import { parseDirectorySettingLines, formatDirectorySettingLines } from '../src/utils/settingHelpers';
 import { sanitizeWorkbenchSearchHistory, rememberWorkbenchSearchHistory } from '../src/services/WorkbenchFilterIndex';
-import { isLorePopoverEnabled } from '../src/utils/platform';
+import { isLorePopoverEnabled, resolveHoverCardDelay } from '../src/utils/platform';
 import { Notice, Platform } from 'obsidian';
 import { mockNoticeMessages, resetNoticeMessages } from './mocks/obsidian';
 import { configurePluginNotices, showPluginNotice } from '../src/services/PluginNoticeService';
@@ -402,6 +402,217 @@ describe('SettingsManager', () => {
 		await manager.flush();
 		expect(saveData).toHaveBeenCalledTimes(1);
 		expect(saveData).toHaveBeenLastCalledWith(expect.objectContaining({ defaultGoal: 6000 }));
+	});
+
+	it.each([null, {}, [], { unrelated: 1 }])('ignores empty or invalid external snapshots in reloadExternalSettings (%j)', async badSnapshot => {
+		const initial = cloneDefaults();
+		initial.defaultGoal = 4200;
+		initial.historyData = { '2026-12-01': { focusMs: 1000, slackMs: 0, addedWords: 500 } };
+		initial.notesData = [{ id: 'n1', content: 'note', x: 0, y: 0, color: '#fff', collapsed: false }];
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const loadData = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(badSnapshot);
+		const plugin: { settings?: typeof initial; loadData: ReturnType<typeof vi.fn>; saveData: ReturnType<typeof vi.fn> } = {
+			loadData,
+			saveData
+		};
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+
+		expect(await manager.reloadExternalSettings()).toBe(false);
+		expect(plugin.settings?.defaultGoal).toBe(4200);
+		expect(plugin.settings?.historyData).toEqual(initial.historyData);
+		expect(plugin.settings?.notesData).toEqual(initial.notesData);
+		expect(saveData).not.toHaveBeenCalled();
+	});
+
+	it('skips reloadExternalSettings while dirty or during concurrent local saves', async () => {
+		const initial = cloneDefaults();
+		initial.defaultGoal = 3000;
+		const remote = cloneDefaults();
+		remote.defaultGoal = 9999;
+		let resolveRead!: (value: unknown) => void;
+		const loadData = vi.fn()
+			.mockResolvedValueOnce(initial)
+			.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const plugin: { settings?: typeof initial; loadData: ReturnType<typeof vi.fn>; saveData: ReturnType<typeof vi.fn> } = {
+			loadData,
+			saveData
+		};
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+
+		const reloadPromise = manager.reloadExternalSettings();
+		plugin.settings!.defaultGoal = 3333;
+		const savePromise = manager.saveSettings();
+		resolveRead(remote);
+
+		expect(await reloadPromise).toBe(false);
+		await savePromise;
+		await manager.flush();
+		expect(plugin.settings?.defaultGoal).toBe(3333);
+		expect(saveData).toHaveBeenLastCalledWith(expect.objectContaining({ defaultGoal: 3333 }));
+	});
+
+	it('rejects external snapshots that simultaneously wipe both historyData and notesData', async () => {
+		const initial = cloneDefaults();
+		initial.historyData = { '2026-12-01': { focusMs: 1000, slackMs: 0, addedWords: 800 } };
+		initial.notesData = [{ id: 'n1', content: 'keep me', x: 0, y: 0, color: '#fff', collapsed: false }];
+		const wiped = cloneDefaults();
+		wiped.historyData = {};
+		wiped.notesData = [];
+		const loadData = vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(wiped);
+		const saveData = vi.fn().mockResolvedValue(undefined);
+		const plugin: { settings?: typeof initial; loadData: ReturnType<typeof vi.fn>; saveData: ReturnType<typeof vi.fn> } = {
+			loadData,
+			saveData
+		};
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+
+		expect(await manager.reloadExternalSettings()).toBe(false);
+		expect(plugin.settings?.historyData).toEqual(initial.historyData);
+		expect(plugin.settings?.notesData).toEqual(initial.notesData);
+		expect(saveData).not.toHaveBeenCalled();
+	});
+
+	it('backs up data.json.bak before saves and auto-restores when data.json is empty or corrupted', async () => {
+		const files = new Map<string, string>();
+		const adapter = {
+			exists: vi.fn(async (p: string) => files.has(p)),
+			read: vi.fn(async (p: string) => {
+				const content = files.get(p);
+				if (content === undefined) throw new Error('ENOENT');
+				return content;
+			}),
+			write: vi.fn(async (p: string, content: string) => { files.set(p, content); })
+		};
+		const basePath = '.obsidian/plugins/webnovel-assistant';
+		const dataPath = `${basePath}/data.json`;
+		const backupPath = `${basePath}/data.json.bak`;
+
+		const initial = cloneDefaults();
+		initial.defaultGoal = 2500;
+		initial.historyData = { '2026-12-01': { focusMs: 500, slackMs: 0, addedWords: 300 } };
+		files.set(dataPath, JSON.stringify(initial));
+
+		const saveData = vi.fn(async (snapshot: Record<string, unknown>) => {
+			files.set(dataPath, JSON.stringify(snapshot));
+		});
+		const loadData = vi.fn(async () => JSON.parse(files.get(dataPath) ?? 'null'));
+
+		const plugin: {
+			settings?: typeof initial;
+			app: { vault: { adapter: typeof adapter; configDir: string } };
+			manifest: { dir: string; id: string };
+			loadData: typeof loadData;
+			saveData: typeof saveData;
+		} = {
+			app: { vault: { adapter, configDir: '.obsidian' } },
+			manifest: { dir: basePath, id: 'webnovel-assistant' },
+			loadData,
+			saveData
+		};
+
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		plugin.settings = await manager.loadSettings();
+		plugin.settings.defaultGoal = 4800;
+		await manager.saveSettings();
+		await manager.flush();
+
+		expect(files.has(backupPath)).toBe(true);
+		expect(JSON.parse(files.get(backupPath)!).defaultGoal).toBe(2500);
+
+		// Simulate data.json being truncated to invalid JSON
+		files.set(dataPath, '{corrupted');
+		const recoveredManager = new SettingsManager(plugin as never, cloneDefaults());
+		const recovered = await recoveredManager.loadSettings();
+		expect(recoveredManager.hasLoadFailed()).toBe(false);
+		expect(recovered.defaultGoal).toBe(2500);
+		expect(recovered.historyData).toEqual(initial.historyData);
+
+		// Simulate data.json existing as null with no backup -> locks writes instead of resetting
+		files.delete(backupPath);
+		files.set(dataPath, 'null');
+		const lockedSave = vi.fn().mockResolvedValue(undefined);
+		const lockedPlugin = {
+			app: { vault: { adapter, configDir: '.obsidian' } },
+			manifest: { dir: basePath, id: 'webnovel-assistant' },
+			loadData: vi.fn().mockResolvedValue(null),
+			saveData: lockedSave
+		};
+		const lockedManager = new SettingsManager(lockedPlugin as never, cloneDefaults());
+		await lockedManager.loadSettings();
+		expect(lockedManager.hasLoadFailed()).toBe(true);
+		await lockedManager.saveSettings();
+		await lockedManager.flush();
+		expect(lockedSave).not.toHaveBeenCalled();
+	});
+
+	it('blocks saves before initial loadSettings completes and writes emergency backups on suspicious resets or corruption', async () => {
+		const files = new Map<string, string>();
+		const adapter = {
+			exists: vi.fn(async (p: string) => files.has(p)),
+			read: vi.fn(async (p: string) => {
+				const content = files.get(p);
+				if (content === undefined) throw new Error('ENOENT');
+				return content;
+			}),
+			write: vi.fn(async (p: string, content: string) => { files.set(p, content); })
+		};
+		const basePath = '.obsidian/plugins/webnovel-assistant';
+		const dataPath = `${basePath}/data.json`;
+		const backupPath = `${basePath}/data.json.bak`;
+
+		const saveData = vi.fn(async (snapshot: Record<string, unknown>) => {
+			files.set(dataPath, JSON.stringify(snapshot));
+		});
+		const healthy = cloneDefaults();
+		healthy.defaultGoal = 3500;
+		healthy.historyData = { '2026-12-01': { focusMs: 1200, slackMs: 0, addedWords: 1500 } };
+		files.set(dataPath, JSON.stringify(healthy));
+
+		const plugin: {
+			settings?: typeof healthy;
+			app: { vault: { adapter: typeof adapter; configDir: string } };
+			manifest: { dir: string; id: string };
+			loadData: ReturnType<typeof vi.fn>;
+			saveData: typeof saveData;
+		} = {
+			app: { vault: { adapter, configDir: '.obsidian' } },
+			manifest: { dir: basePath, id: 'webnovel-assistant' },
+			loadData: vi.fn(async () => JSON.parse(files.get(dataPath) ?? 'null')),
+			saveData
+		};
+
+		// 1. Pre-load writes are blocked
+		const manager = new SettingsManager(plugin as never, cloneDefaults());
+		await manager.saveSettings();
+		await manager.flush();
+		expect(saveData).not.toHaveBeenCalled();
+
+		// 2. Load healthy data, then simulate accidental history wipe in memory
+		plugin.settings = await manager.loadSettings();
+		plugin.settings.historyData = {};
+		await manager.saveSettings();
+		await manager.flush();
+		await manager.saveSettings();
+		await manager.flush();
+
+		expect(saveData).not.toHaveBeenCalled();
+		expect(files.has(backupPath)).toBe(true);
+		const recoveryKeys = Array.from(files.keys()).filter(k => k.includes('data.json.recovery-') && k.endsWith('.bak'));
+		expect(recoveryKeys.length).toBeGreaterThan(0);
+		expect(JSON.parse(files.get(recoveryKeys[0])!).historyData).toEqual(healthy.historyData);
+
+		// 3. Corrupted data.json is preserved as data.json.corrupted-*.bak before auto-restore
+		files.set(dataPath, '{broken-json');
+		const recoverManager = new SettingsManager(plugin as never, cloneDefaults());
+		const recovered = await recoverManager.loadSettings();
+		expect(recovered.historyData).toEqual(healthy.historyData);
+		const corruptedKeys = Array.from(files.keys()).filter(k => k.includes('data.json.corrupted-') && k.endsWith('.bak'));
+		expect(corruptedKeys.length).toBeGreaterThan(0);
+		expect(files.get(corruptedKeys[0])).toBe('{broken-json');
 	});
 
 	it('validates and repairs invalid persisted immersive pomodoro interval settings to default', async () => {
@@ -852,15 +1063,16 @@ describe('settings search', () => {
 		for (const tier of ['desktop', 'mobile', 'tablet'] as const) {
 			const entries = SETTINGS_SEARCH_CATALOGUE.filter(entry => isEntryAvailableOnPlatform(entry, tier));
 			expect(entries.some(entry => entry.category === 'immersive')).toBe(true);
-			expect(entries.some(entry => entry.titleKey === 'setting.immersive-layout-builder')).toBe(tier === 'desktop');
 			expect(entries.some(entry => entry.titleKey === 'setting.immersive-dashboard-toggles')).toBe(true);
 			expect(entries.some(entry => entry.titleKey === 'setting.show-typewriter-controls')).toBe(tier === 'desktop');
 			expect(entries.some(entry => entry.titleKey === 'setting.show-manuscript-control')).toBe(tier === 'desktop');
 			expect(entries.some(entry => entry.titleKey === 'setting.show-total-time')).toBe(true);
+			expect(entries.some(entry => entry.titleKey === 'setting.mobile-floating-stats-title')).toBe(tier !== 'desktop');
 			expect(entries.some(entry => entry.titleKey === 'setting.show-floating-stats')).toBe(tier !== 'desktop');
 			if (tier !== 'desktop') {
 				const floatingEntry = entries.find(entry => entry.titleKey === 'setting.show-floating-stats');
 				expect(floatingEntry?.category).toBe('obs');
+				expect(floatingEntry?.sectionKey).toBe('setting.mobile-floating-stats-title');
 			}
 			expect(entries.some(entry => entry.titleKey === 'setting.immersive-typewriter-enable')).toBe(true);
 			expect(entries.some(entry => entry.titleKey === 'setting.immersive-manuscript-mode')).toBe(true);
@@ -987,5 +1199,34 @@ describe('settings search', () => {
 			translate: translateWith(en)
 		});
 		expect(mobilePomodoroResults.some(r => r.entry.titleKey === 'setting.immersive-pomodoro-enabled')).toBe(true);
+	});
+
+	it('resolves hover card delays with exact defaults, zero immediate, clamping, and search coverage', () => {
+		expect(resolveHoverCardDelay(undefined, 'editorLoreAndRef')).toBe(1000);
+		expect(resolveHoverCardDelay(undefined, 'boardLore')).toBe(500);
+		expect(resolveHoverCardDelay(undefined, 'loreCardPreview')).toBe(400);
+		expect(resolveHoverCardDelay(undefined, 'proofreading')).toBe(300);
+
+		expect(resolveHoverCardDelay({ hoverCardDelays: { boardLore: 0 } }, 'boardLore')).toBe(0);
+		expect(resolveHoverCardDelay({ hoverCardDelays: { boardLore: -100 } }, 'boardLore')).toBe(0);
+		expect(resolveHoverCardDelay({ hoverCardDelays: { proofreading: 5000 } }, 'proofreading')).toBe(2000);
+		expect(resolveHoverCardDelay({ hoverCardDelays: { loreCardPreview: Number.NaN } }, 'loreCardPreview')).toBe(400);
+
+		for (const key of [
+			'setting.hover-card-delays',
+			'setting.hover-delay-editor-lore-ref',
+			'setting.hover-delay-board-lore',
+			'setting.hover-delay-lore-card-preview',
+			'setting.hover-delay-proofreading',
+			'setting.hover-card-delays-reset'
+		]) {
+			const entry = SETTINGS_SEARCH_CATALOGUE.find(item => item.titleKey === key);
+			expect(entry, key).toBeDefined();
+			expect(entry?.category).toBe('creative');
+			expect(entry?.platform).toBe('desktop');
+			expect(isEntryAvailableOnPlatform(entry!, 'desktop'), `${key} desktop`).toBe(true);
+			expect(isEntryAvailableOnPlatform(entry!, 'mobile'), `${key} mobile`).toBe(false);
+			expect(isEntryAvailableOnPlatform(entry!, 'tablet'), `${key} tablet`).toBe(false);
+		}
 	});
 });

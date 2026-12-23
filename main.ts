@@ -225,6 +225,7 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 							}
 						}
 					}
+					homepageManager.handleViewMode('layout-change');
 				} catch (err) {
 					console.error('[Plugin] 创作主页初始化失败:', err);
 				}

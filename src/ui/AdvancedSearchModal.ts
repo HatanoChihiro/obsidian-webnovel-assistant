@@ -322,7 +322,6 @@ export class AdvancedSearchModal extends Modal {
 			
 			checkbox.checked = this.selectedFolders.has(path);
 			checkbox.disabled = false;
-			checkbox.title = '';
 		});
 	}
 

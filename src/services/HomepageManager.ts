@@ -1,11 +1,16 @@
 import { Logger } from '../utils/Logger';
-import { MarkdownView, type App } from 'obsidian';
+import type { MarkdownView, App, WorkspaceLeaf } from 'obsidian';
 import { TFile, normalizePath, TFolder, Vault } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { NovelMetadata, NovelFolderInfo } from '../types/homepage';
 import { NOVEL_INFO_LABEL_MAP, NOVEL_STATUS_MAP, getNovelInfoLabel, getNovelStatusText, getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 import { t } from '../i18n';
 import type { HomepageRenderChild } from '../ui/components/HomepageRenderer';
+
+interface LeafViewModeState {
+	mode: 'source' | 'preview';
+	source: boolean;
+}
 
 const DEFAULT_NOVEL_META: NovelMetadata = {
 	name: '',
@@ -716,71 +721,126 @@ export class HomepageManager {
 		await Promise.all(renders);
 	}
 
-	private _leafOriginalStates = new WeakMap<object, Record<string, unknown>>();
+	private _homeLeaves = new WeakSet<WorkspaceLeaf>();
+	private _leafPrevModes = new WeakMap<WorkspaceLeaf, LeafViewModeState>();
+	private _leafLastNonHomeModes = new WeakMap<WorkspaceLeaf, LeafViewModeState>();
+	private _fileLastModes = new Map<string, LeafViewModeState>();
 	private _homepageTimer: number | null = null;
+	private _pendingHomepageRefresh = false;
 
-	public handleViewMode(): void {
-		if (!this.plugin.settings.enableHomepage) return;
+	private getDefaultViewMode(): LeafViewModeState {
+		const getConfig = typeof this.app.vault.getConfig === 'function'
+			? (key: string) => this.app.vault.getConfig(key)
+			: null;
+		const mode: 'source' | 'preview' = getConfig?.('defaultViewMode') === 'preview' ? 'preview' : 'source';
+		const source = mode === 'source' ? getConfig?.('livePreview') === false : false;
+		return { mode, source };
+	}
+
+	public handleViewMode(trigger: 'file-open' | 'active-leaf-change' | 'layout-change' = 'active-leaf-change'): void {
+		if (this.plugin.isUnloading || !this.plugin.settings.enableHomepage) return;
 		const homepagePath = this.getHomepageFilePath();
 		if (!homepagePath) return;
 
-		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-		if (!view) return;
+		if (trigger === 'active-leaf-change' || trigger === 'file-open') {
+			this._pendingHomepageRefresh = true;
+		}
+		if (this._homepageTimer !== null) {
+			window.clearTimeout(this._homepageTimer);
+		}
+		this._homepageTimer = window.setTimeout(() => {
+			this._homepageTimer = null;
+			const shouldRefresh = this._pendingHomepageRefresh;
+			this._pendingHomepageRefresh = false;
+			this.enforceViewMode(homepagePath, shouldRefresh);
+		}, 60);
+	}
 
-		const leaf = view.leaf;
-		const activeFile = view.file;
-		const isOnHomepage = activeFile && activeFile.path === homepagePath;
+	private enforceViewMode(homepagePath: string, shouldRefresh: boolean): void {
+		if (this.plugin.isUnloading || !this.plugin.settings.enableHomepage) return;
 
-		if (isOnHomepage) {
-			const leafContent = view.containerEl.closest('.workspace-leaf-content') || view.containerEl;
-			leafContent.classList.add('is-webnovel-homepage');
+		let hasVisibleHomepage = false;
+		let enteredHomepage = false;
 
-			if (!this._leafOriginalStates.has(leaf)) {
-				const stateToSave = view.getState();
-				if (stateToSave.mode === 'preview') {
-					stateToSave.mode = this.app.vault.getConfig('defaultViewMode') || 'source';
-					stateToSave.source = false;
+		this.app.workspace.iterateAllLeaves(leaf => {
+			const view = leaf.view;
+			if (view?.getViewType?.() !== 'markdown') {
+				if (this._homeLeaves.has(leaf)) {
+					this._homeLeaves.delete(leaf);
+					this._leafPrevModes.delete(leaf);
+					const leafContent = view?.containerEl?.closest?.('.workspace-leaf-content') || view?.containerEl;
+					leafContent?.classList?.remove('is-webnovel-homepage');
 				}
-				this._leafOriginalStates.set(leaf, stateToSave);
+				return;
 			}
-			if (view.getMode() !== 'preview') {
-				if (this._homepageTimer) window.clearTimeout(this._homepageTimer);
-				this._homepageTimer = window.setTimeout(() => {
-					this._homepageTimer = null;
-					const latestView = this.app.workspace.getActiveViewOfType(MarkdownView);
-					if (latestView && latestView.file?.path === homepagePath) {
-						const state = latestView.getState();
-						state.mode = 'preview';
-						void latestView.leaf.setViewState({ type: 'markdown', state, active: true });
+
+			const mdView = view as MarkdownView;
+			const filePath = mdView.file?.path;
+			if (!filePath) return;
+
+			const viewState = typeof leaf.getViewState === 'function' ? leaf.getViewState() : null;
+			const state = viewState?.state;
+			if (!viewState || !state) return;
+			const rawMode = state.mode;
+			if (rawMode !== 'source' && rawMode !== 'preview') return;
+
+			const curMode: LeafViewModeState = { mode: rawMode, source: Boolean(state.source) };
+			const leafContent = mdView.containerEl?.closest?.('.workspace-leaf-content') || mdView.containerEl;
+
+			if (filePath === homepagePath) {
+				hasVisibleHomepage = true;
+				leafContent?.classList?.add('is-webnovel-homepage');
+
+				if (!this._homeLeaves.has(leaf)) {
+					enteredHomepage = true;
+					if (curMode.mode !== 'preview') {
+						this._leafPrevModes.set(leaf, curMode);
+					} else {
+						const lastNonHome = this._leafLastNonHomeModes.get(leaf);
+						if (lastNonHome && lastNonHome.mode !== 'preview') {
+							this._leafPrevModes.set(leaf, lastNonHome);
+						}
 					}
-				}, 50);
+					this._homeLeaves.add(leaf);
+				}
+
+				if (curMode.mode !== 'preview') {
+					const nextState: Record<string, unknown> = { ...state, mode: 'preview' };
+					delete nextState.source;
+					void leaf.setViewState({ ...viewState, state: nextState });
+				}
+			} else if (this._homeLeaves.has(leaf)) {
+				leafContent?.classList?.remove('is-webnovel-homepage');
+				this._homeLeaves.delete(leaf);
+
+				const target = this._fileLastModes.get(filePath)
+					?? this._leafPrevModes.get(leaf)
+					?? this.getDefaultViewMode();
+				this._leafPrevModes.delete(leaf);
+
+				const needRestore = curMode.mode !== target.mode
+					|| (target.mode === 'source' && curMode.source !== target.source);
+				if (needRestore) {
+					const nextState: Record<string, unknown> = { ...state, mode: target.mode };
+					if (target.mode === 'source') {
+						nextState.source = target.source;
+					} else {
+						delete nextState.source;
+					}
+					void leaf.setViewState({ ...viewState, state: nextState });
+				}
+
+				this._leafLastNonHomeModes.set(leaf, target);
+				this._fileLastModes.set(filePath, target);
+			} else {
+				leafContent?.classList?.remove('is-webnovel-homepage');
+				this._leafLastNonHomeModes.set(leaf, curMode);
+				this._fileLastModes.set(filePath, curMode);
 			}
+		});
+
+		if (hasVisibleHomepage && (enteredHomepage || shouldRefresh)) {
 			void this.refreshHomepageViews();
-		} else {
-			const leafContent = view.containerEl.closest('.workspace-leaf-content') || view.containerEl;
-			leafContent.classList.remove('is-webnovel-homepage');
-
-			if (this._leafOriginalStates.has(leaf)) {
-				const originalState = this._leafOriginalStates.get(leaf);
-				this._leafOriginalStates.delete(leaf);
-
-				if (originalState) {
-					const currentState = view.getState();
-					if (currentState.mode !== originalState.mode || currentState.source !== originalState.source) {
-						if (this._homepageTimer) window.clearTimeout(this._homepageTimer);
-						this._homepageTimer = window.setTimeout(() => {
-							this._homepageTimer = null;
-							const latestView = this.app.workspace.getActiveViewOfType(MarkdownView);
-							if (latestView && latestView.leaf === leaf && latestView.file?.path !== homepagePath) {
-								const newState = latestView.getState();
-								newState.mode = originalState.mode;
-								newState.source = originalState.source;
-								void latestView.leaf.setViewState({ type: 'markdown', state: newState, active: true });
-							}
-						}, 50);
-					}
-				}
-			}
 		}
 	}
 
@@ -791,7 +851,11 @@ export class HomepageManager {
 			window.clearTimeout(this._homepageTimer);
 			this._homepageTimer = null;
 		}
-		this._leafOriginalStates = new WeakMap();
+		this._pendingHomepageRefresh = false;
+		this._homeLeaves = new WeakSet();
+		this._leafPrevModes = new WeakMap();
+		this._leafLastNonHomeModes = new WeakMap();
+		this._fileLastModes.clear();
 	}
 
 	/**

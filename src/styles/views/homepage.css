@@ -116,11 +116,11 @@
 
 .wn-homepage-ongoing-item {
 	background: linear-gradient(135deg, color-mix(in srgb, var(--interactive-accent) 9%, color-mix(in srgb, var(--background-secondary) 68%, transparent)), color-mix(in srgb, var(--background-secondary) 52%, transparent));
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border-radius: 12px;
+	backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	-webkit-backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	border-radius: var(--wn-glass-card-radius, 12px);
 	padding: 18px 22px;
-	border: none;
+	border: var(--wn-glass-card-border, none);
 	margin-bottom: 16px;
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 	cursor: pointer;
@@ -298,11 +298,11 @@
 	flex: 0 0 160px;
 	max-width: 160px;
 	background: linear-gradient(145deg, color-mix(in srgb, var(--interactive-accent) 8%, color-mix(in srgb, var(--background-secondary) 68%, transparent)), color-mix(in srgb, var(--interactive-accent) 2%, color-mix(in srgb, var(--background-secondary) 52%, transparent)));
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border-radius: 8px;
+	backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	-webkit-backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	border-radius: var(--wn-glass-card-radius, 8px);
 	padding: 14px 18px;
-	border: none;
+	border: var(--wn-glass-card-border, none);
 	box-shadow: var(--wn-glass-card-shadow);
 	cursor: pointer;
 	transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -486,11 +486,11 @@
 
 .wn-homepage-data-card {
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border: none;
+	backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	-webkit-backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	border: var(--wn-glass-card-border, none);
 	box-shadow: var(--wn-glass-card-shadow);
-	border-radius: 8px;
+	border-radius: var(--wn-glass-card-radius, 8px);
 	padding: 14px 16px;
 	display: flex;
 	flex-direction: column;

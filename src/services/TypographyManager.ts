@@ -90,9 +90,16 @@ export class TypographyManager {
 			return false;
 		}
 
-		// 2. 创作主页 (homepagePath) 绝对强制排除排版
-		const homepagePath = settings.homepagePath || '创作主页.md';
-		if (file.path === homepagePath || file.name === '创作主页.md') {
+		// 2. 创作主页（含多语言默认名、自定义路径及 frontmatter homepage: true）绝对强制排除排版
+		const dynamicHomepagePath = this.plugin.homepageManager?.getHomepageFilePath?.();
+		const configuredHomepagePath = settings.homepagePath || '创作主页.md';
+		const isHomepageFrontmatter = Boolean(this.app.metadataCache?.getFileCache?.(file)?.frontmatter?.homepage);
+		if (
+			(dynamicHomepagePath && file.path === dynamicHomepagePath)
+			|| file.path === configuredHomepagePath
+			|| file.name === '创作主页.md'
+			|| isHomepageFrontmatter
+		) {
 			return false;
 		}
 

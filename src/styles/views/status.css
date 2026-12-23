@@ -34,12 +34,12 @@
 
 .wn-status-card {
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border-radius: 10px;
+	backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	-webkit-backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	border-radius: var(--wn-glass-card-radius, 10px);
 	padding: 16px;
 	margin-bottom: 16px;
-	border: none;
+	border: var(--wn-glass-card-border, none);
 	box-shadow: var(--wn-glass-card-shadow);
 }
 
@@ -712,18 +712,6 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 .wn-chapter-timeline-span-item.has-type-color .wn-chapter-timeline-span-badge {
 	color: var(--wn-timeline-type-color);
 	background: color-mix(in srgb, var(--wn-timeline-type-color) 16%, transparent);
-}
-
-.wn-chapter-timeline-span-star {
-	display: inline-flex;
-	align-items: center;
-	flex-shrink: 0;
-	color: var(--text-warning, var(--interactive-accent));
-}
-
-.wn-chapter-timeline-span-star svg {
-	width: 11px;
-	height: 11px;
 }
 
 .wn-chapter-timeline-span-title {

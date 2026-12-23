@@ -17,6 +17,8 @@ import {
 } from '../../../services/lore/LoreAppearanceAnalyzer';
 import { getDeterministicChapterDisplayOrder } from '../../../utils/chapterDisplayOrder';
 import { getLeafForFileNavigation, openFileAndFocus, smartLocateAndHighlight } from '../../../utils/leaf';
+import { isLorePopoverEnabled, isMobile, resolveHoverCardDelay } from '../../../utils/platform';
+import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../../LoreHoverPopover';
 import { GraphRenderer } from '../GraphRenderer';
 import { LORE_APPEARANCE_SORT_OPTIONS, renderLoreSortControls } from './LoreSortToolbar';
 
@@ -41,12 +43,12 @@ export interface LoreAppearanceTableOptions {
 	initialIncludeZeroAppearance?: boolean;
 	enableSmartChapterSort: boolean;
 	customSortOrder?: Record<string, number>;
+	orderedLoreEntries?: readonly LoreEntry[];
 	getCharacterFile: (bookPath: string, name: string) => LoreEntry | null | undefined;
 	getLoreSnapshot?: (entry: LoreEntry, contextBookPath?: string) => Promise<LoreSnapshot | null>;
 	describeLoreGroup: (entry: LoreEntry) => LoreAppearanceGroupInfo;
-	sortLoreFileGroups: <T extends { displayName: string }>(groups: [string, T][]) => [string, T][];
 	onActiveFileChange: (nextPath: string) => void;
-	onEditLore?: (entry: LoreEntry) => void;
+	popoverPlugin?: LoreHoverPopoverPlugin;
 	onSortChange?: (nextKey: LoreAppearanceSortKey, nextDir: LoreAppearanceSortDirection) => void;
 	onIncludeZeroAppearanceChange?: (includeZero: boolean) => void;
 }
@@ -65,10 +67,10 @@ export class LoreAppearanceTableRenderer {
 			matchedLoreHeadings,
 			enableSmartChapterSort,
 			customSortOrder,
+			orderedLoreEntries,
 			getCharacterFile,
 			getLoreSnapshot,
 			describeLoreGroup,
-			sortLoreFileGroups,
 			onActiveFileChange
 		} = options;
 
@@ -82,18 +84,16 @@ export class LoreAppearanceTableRenderer {
 		const loreSources: LoreAppearanceSourceItem[] = [];
 		const seenHeadings = new Set<string>();
 		const entriesToResolve: LoreEntry[] = [];
-		const borrowedByLoreName = new Set<string>();
-		for (const key of allCharacters) {
-			const entry = getCharacterFile(currentBookPath, key);
+		const candidateEntries: Array<LoreEntry | null | undefined> = orderedLoreEntries
+			? [...orderedLoreEntries]
+			: allCharacters.map(key => getCharacterFile(currentBookPath, key));
+		for (const entry of candidateEntries) {
 			if (!entry || !entry.heading) continue;
 			if (matchedLoreHeadings && !matchedLoreHeadings.has(entry.heading)) continue;
 			if (seenHeadings.has(entry.heading)) continue;
 			seenHeadings.add(entry.heading);
 			entriesToResolve.push(entry);
 			const groupInfo = describeLoreGroup(entry);
-			if (groupInfo.isBorrowed) {
-				borrowedByLoreName.add(entry.heading);
-			}
 			loreSources.push({
 				name: entry.heading,
 				entry,
@@ -186,6 +186,15 @@ export class LoreAppearanceTableRenderer {
 		let includeZeroAppearance = options.initialIncludeZeroAppearance ?? true;
 		const expandedNames = new Set<string>();
 		let activeSortDropdown: { close: () => void } | null = null;
+		const ownerWin = container.ownerDocument?.defaultView ?? window;
+		const pendingHoverTimers = new Set<number>();
+		const clearPendingHoverTimers = (): void => {
+			for (const timerId of pendingHoverTimers) {
+				ownerWin.clearTimeout(timerId);
+			}
+			pendingHoverTimers.clear();
+		};
+		options.ownerComponent?.register?.(() => clearPendingHoverTimers());
 
 		const tabContainer = container.createDiv('wn-lore-appearance-tabs-host');
 		const wrapper = container.createDiv('wn-lore-board-layout wn-lore-board-layout-table wn-lore-appearance');
@@ -219,6 +228,7 @@ export class LoreAppearanceTableRenderer {
 		};
 
 		const renderAll = (): void => {
+			clearPendingHoverTimers();
 			// 1. 分类选项卡（按“包含未出场”过滤后的实时计数）
 			const baseRecords = filterLoreAppearanceRecords(analysis.records, {
 				activeGroupKey: '',
@@ -237,7 +247,7 @@ export class LoreAppearanceTableRenderer {
 			if (activeGroupKey !== '' && !tabGroupMap.has(activeGroupKey)) {
 				activeGroupKey = '';
 			}
-			const sortedTabGroups = sortLoreFileGroups(Array.from(tabGroupMap.entries()));
+			const sortedTabGroups = Array.from(tabGroupMap.entries());
 
 			tabContainer.empty();
 			if (sortedTabGroups.length >= 2) {
@@ -406,26 +416,69 @@ export class LoreAppearanceTableRenderer {
 				}
 
 				const targetEntry = record.entry ?? getCharacterFile(currentBookPath, record.name);
-				const canEditLore = Boolean(options.onEditLore && targetEntry && !borrowedByLoreName.has(record.name));
 				const titleBtn = colLore.createEl('button', {
 					cls: 'wn-lore-appearance-name-btn',
 					type: 'button',
 					text: record.name
 				});
-				setTooltip(
-					titleBtn,
-					canEditLore
-						? t('modal.edit-lore')
-						: t('corkboard.lore-appearance-open-lore-tooltip')
-				);
+				setTooltip(titleBtn, t('corkboard.click-to-open-lore'));
+				let hoverTimer: number | null = null;
+				const clearRowHoverTimer = (): void => {
+					if (hoverTimer !== null) {
+						ownerWin.clearTimeout(hoverTimer);
+						pendingHoverTimers.delete(hoverTimer);
+						hoverTimer = null;
+					}
+				};
 				titleBtn.addEventListener('click', (e) => {
 					e.stopPropagation();
-					if (canEditLore && targetEntry && options.onEditLore) {
-						options.onEditLore(targetEntry);
-						return;
+					clearRowHoverTimer();
+					if (titleBtn.ownerDocument) {
+						LoreHoverPopover.closeForDocument(titleBtn.ownerDocument);
 					}
 					openLoreEntry(record);
 				});
+				if (!isMobile() && options.popoverPlugin && targetEntry) {
+					const popoverPlugin = options.popoverPlugin;
+					titleBtn.addEventListener('mouseenter', () => {
+						clearRowHoverTimer();
+						if (!isLorePopoverEnabled(popoverPlugin.settings)) return;
+						const delayMs = resolveHoverCardDelay(popoverPlugin.settings, 'boardLore');
+						const openPopover = (): void => {
+							const isHovered = typeof titleBtn.matches !== 'function' || titleBtn.matches(':hover');
+							if (
+								!titleBtn.isConnected
+								|| !isHovered
+								|| isMobile()
+								|| !isLorePopoverEnabled(popoverPlugin.settings)
+							) {
+								return;
+							}
+							new LoreHoverPopover(
+								titleBtn,
+								targetEntry,
+								popoverPlugin,
+								true,
+								options.bookPath || undefined
+							);
+						};
+						if (delayMs <= 0) {
+							openPopover();
+							return;
+						}
+						hoverTimer = ownerWin.setTimeout(() => {
+							if (hoverTimer !== null) {
+								pendingHoverTimers.delete(hoverTimer);
+								hoverTimer = null;
+							}
+							openPopover();
+						}, delayMs);
+						pendingHoverTimers.add(hoverTimer);
+					});
+					titleBtn.addEventListener('mouseleave', () => {
+						clearRowHoverTimer();
+					});
+				}
 
 				if (record.important) {
 					const starEl = colLore.createSpan({ cls: 'wn-lore-appearance-important-mark' });

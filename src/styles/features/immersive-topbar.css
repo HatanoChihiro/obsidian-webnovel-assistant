@@ -6,15 +6,15 @@
 	left: 0;
 	right: 0;
 	height: 40px;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
+	background: var(--wn-immersive-topbar-bg, var(--interactive-accent));
+	color: var(--wn-immersive-topbar-color, var(--text-on-accent));
 	z-index: calc(var(--layer-popover, 30) - 1);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	padding: 0 16px;
 	font-family: var(--font-interface);
-	box-shadow: 0 2px 8px color-mix(in srgb, var(--interactive-accent) 30%, rgba(0, 0, 0, 0.15));
+	box-shadow: var(--wn-immersive-topbar-shadow, 0 2px 8px color-mix(in srgb, var(--interactive-accent) 30%, rgba(0, 0, 0, 0.15)));
 }
 
 .wn-immersive-top-bar-left {
@@ -38,17 +38,17 @@
 .wn-immersive-top-bar-center .wn-stat-item {
 	flex-shrink: 0;
 	white-space: nowrap;
-	background: color-mix(in srgb, var(--text-on-accent) 15%, var(--interactive-accent));
+	background: var(--wn-immersive-topbar-pill-bg, color-mix(in srgb, var(--text-on-accent) 15%, var(--interactive-accent)));
 	padding: 4px 10px;
 	border-radius: 12px;
 }
 
 .wn-immersive-top-bar-center .wn-stat-item.focus {
-	background: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 25%, var(--interactive-accent));
+	background: var(--wn-immersive-topbar-focus-bg, color-mix(in srgb, var(--text-success, var(--interactive-accent)) 25%, var(--interactive-accent)));
 }
 
 .wn-immersive-top-bar-center .wn-stat-item.slack {
-	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent));
+	background: var(--wn-immersive-topbar-slack-bg, color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent)));
 }
 
 .wn-immersive-top-bar-right button.wn-immersive-exit-btn {

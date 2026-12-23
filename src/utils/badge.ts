@@ -6,7 +6,7 @@
  */
 
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../types/foreshadowing';
-import { isLorePopoverEnabled } from './platform';
+import { isLorePopoverEnabled, resolveHoverCardDelay } from './platform';
 import { getTimelineLoreColor } from './timelineColors';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../ui/LoreHoverPopover';
 import type { CharacterManager } from '../services/CharacterManager';
@@ -154,8 +154,8 @@ export function renderLoreBadges(
 	const clearUnresolvedState = (badgeEl: HTMLElement, realLoreName: string) => {
 		if (badgeEl.hasClass('is-unresolved')) {
 			badgeEl.removeClass('is-unresolved');
-			badgeEl.title = '';
-			badgeEl.removeAttribute('title');
+			setTooltip(badgeEl, '');
+			badgeEl.removeAttribute('aria-label');
 			if (colorizeByName) {
 				applyLoreBadgeColor(badgeEl, realLoreName);
 			}
@@ -175,15 +175,23 @@ export function renderLoreBadges(
 				clearUnresolvedState(badgeEl, realLoreName);
 			}
 			if (!isLorePopoverEnabled(plugin.settings)) return;
-			hoverTimeout = ownerWindow.setTimeout(() => {
-				hoverTimeout = null;
-				if (!badgeEl.isConnected || !badgeEl.matches(':hover')) return;
+			const delayMs = resolveHoverCardDelay(plugin.settings, 'boardLore');
+			const openBadgePopover = () => {
+				if (!badgeEl.isConnected || (delayMs > 0 && !badgeEl.matches(':hover'))) return;
 				const entry = plugin.characterManager.getCharacterFile(bookPath, realLoreName);
 				if (entry) {
 					clearUnresolvedState(badgeEl, realLoreName);
 					new LoreHoverPopover(badgeEl, entry, plugin, true, bookPath, popoverOptions);
 				}
-			}, 500);
+			};
+			if (delayMs <= 0) {
+				openBadgePopover();
+				return;
+			}
+			hoverTimeout = ownerWindow.setTimeout(() => {
+				hoverTimeout = null;
+				openBadgePopover();
+			}, delayMs);
 		});
 		badgeEl.addEventListener('mouseleave', () => {
 			if (hoverTimeout !== null) {
@@ -212,7 +220,7 @@ export function renderLoreBadges(
 		}
 		const badgeEl = parent.createSpan({ cls, text: loreName });
 		if (isUnresolved) {
-			badgeEl.title = t('timeline.unresolved-lore');
+			setTooltip(badgeEl, t('timeline.unresolved-lore'));
 		} else if (colorizeByName) {
 			applyLoreBadgeColor(badgeEl, realLoreName);
 		}

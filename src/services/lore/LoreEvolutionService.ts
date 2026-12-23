@@ -95,6 +95,10 @@ export interface EffectiveLoreState {
 export interface TimelineEvolutionCardChange {
 	kind: 'attr_set' | 'attr_remove' | 'rel_add' | 'rel_remove' | 'exit';
 	summary: string;
+	label?: string;
+	target?: string;
+	fromValue?: string;
+	toValue?: string;
 }
 
 export interface TimelineEvolutionCard {
@@ -1156,17 +1160,24 @@ export function collectTimelineEvolutionCards(
 					if (step.removed) {
 						addChangeToBucket(mergedStateByAnchor, step.anchor, {
 							kind: 'attr_remove',
-							summary: `~~${step.key}~~`
+							summary: `~~${step.key}~~`,
+							label: step.key,
+							...(prevVal ? { toValue: prevVal } : {})
 						}, step.docOrder, step.important);
 					} else if (prevVal !== undefined && prevVal !== '' && prevVal !== step.value) {
 						addChangeToBucket(mergedStateByAnchor, step.anchor, {
 							kind: 'attr_set',
-							summary: `${step.key}：${prevVal} → ${step.value}`
+							summary: `${step.key}：${prevVal} › ${step.value}`,
+							label: step.key,
+							fromValue: prevVal,
+							toValue: step.value
 						}, step.docOrder, step.important, endInfo);
 					} else {
 						addChangeToBucket(mergedStateByAnchor, step.anchor, {
 							kind: 'attr_set',
-							summary: `${step.key}：${step.value}`
+							summary: `${step.key}：${step.value}`,
+							label: step.key,
+							toValue: step.value
 						}, step.docOrder, step.important, endInfo);
 					}
 				}
@@ -1215,17 +1226,26 @@ export function collectTimelineEvolutionCards(
 					const showStart = resolveDefaultShowOnTimeline(rel.scope, rel.showOnTimeline);
 					const showEnd = resolveDefaultShowOnTimeline(rel.removedAt, rel.showRemovedOnTimeline);
 					if (!isGlobal && showStart && anchor !== null) {
-						const summary = prevLabel && prevLabel !== rel.label
-							? `${prevLabel} → ${rel.label}：${rel.target}`
+						const hasTransition = Boolean(prevLabel && prevLabel !== rel.label);
+						const summary = hasTransition
+							? `${prevLabel} › ${rel.label}：${rel.target}`
 							: `${rel.label}：${rel.target}`;
-						addChangeToBucket(mergedRelByAnchor, anchor, { kind: 'rel_add', summary }, docOrder, isImp, endInfo);
+						addChangeToBucket(mergedRelByAnchor, anchor, {
+							kind: 'rel_add',
+							summary,
+							target: rel.target,
+							...(hasTransition ? { fromValue: prevLabel } : {}),
+							toValue: rel.label
+						}, docOrder, isImp, endInfo);
 					}
 					if (showEnd) {
 						const remAnchor = resolveTimelineAnchorForScope(rel.removedAt);
 						if (remAnchor !== null) {
 							addChangeToBucket(mergedRelByAnchor, remAnchor, {
 								kind: 'rel_remove',
-								summary: `${rel.label}：${rel.target}`
+								summary: `${rel.label}：${rel.target}`,
+								target: rel.target,
+								toValue: rel.label
 							}, docOrder, isImp);
 						}
 					}
@@ -1245,19 +1265,26 @@ export function collectTimelineEvolutionCards(
 					if (rel.removed) {
 						addChangeToBucket(mergedRelByAnchor, anchor, {
 							kind: 'rel_remove',
-							summary: `${rel.label}：${rel.target}`
+							summary: `${rel.label}：${rel.target}`,
+							target: rel.target,
+							toValue: rel.label
 						}, docOrder, isImp);
 						prevLabel = undefined;
 					} else if (prevLabel && prevLabel !== rel.label) {
 						addChangeToBucket(mergedRelByAnchor, anchor, {
 							kind: 'rel_add',
-							summary: `${prevLabel} → ${rel.label}：${rel.target}`
+							summary: `${prevLabel} › ${rel.label}：${rel.target}`,
+							target: rel.target,
+							fromValue: prevLabel,
+							toValue: rel.label
 						}, docOrder, isImp, endInfo);
 						prevLabel = rel.label;
 					} else {
 						addChangeToBucket(mergedRelByAnchor, anchor, {
 							kind: 'rel_add',
-							summary: `${rel.label}：${rel.target}`
+							summary: `${rel.label}：${rel.target}`,
+							target: rel.target,
+							toValue: rel.label
 						}, docOrder, isImp, endInfo);
 						prevLabel = rel.label;
 					}
@@ -1384,7 +1411,7 @@ export function collectLoreChapterMarkers(snapshot: Pick<LoreSnapshot, 'body' | 
 					if (step.removed) {
 						marker.changes.push(`~~${step.key}~~`);
 					} else if (prevVal !== undefined && prevVal !== '' && prevVal !== step.value) {
-						marker.changes.push(`${step.key}：${prevVal} → ${step.value}`);
+						marker.changes.push(`${step.key}：${prevVal} › ${step.value}`);
 					} else {
 						marker.changes.push(`${step.key}：${step.value}`);
 					}
@@ -1412,7 +1439,7 @@ export function collectLoreChapterMarkers(snapshot: Pick<LoreSnapshot, 'body' | 
 					const startMarker = getOrCreateMarker(rel.scope.start!);
 					if (startMarker) {
 						const summary = prevLabel && prevLabel !== rel.label
-							? `${prevLabel} → ${rel.label}：${rel.target}`
+							? `${prevLabel} › ${rel.label}：${rel.target}`
 							: `${rel.label}：${rel.target}`;
 						startMarker.changes.push(summary);
 					}
@@ -1431,7 +1458,7 @@ export function collectLoreChapterMarkers(snapshot: Pick<LoreSnapshot, 'body' | 
 					if (rel.removed) {
 						marker.changes.push(`~~${rel.label}：${rel.target}~~`);
 					} else if (prevLabel && prevLabel !== rel.label) {
-						marker.changes.push(`${prevLabel} → ${rel.label}：${rel.target}`);
+						marker.changes.push(`${prevLabel} › ${rel.label}：${rel.target}`);
 					} else {
 						marker.changes.push(`${rel.label}：${rel.target}`);
 					}

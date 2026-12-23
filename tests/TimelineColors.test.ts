@@ -118,4 +118,40 @@ describe('timelineColors relative oklch compatibility', () => {
 		expect(getTimelineEvolutionColor('state')).toBe('var(--color-cyan)');
 		expect(getTimelineEvolutionColor('relation')).toBe('var(--color-pink)');
 	});
+
+	it('expands palettes with golden-angle stepping and honors --wn-palette-anchor / chroma knobs in fallback mode', () => {
+		expect(TIMELINE_TYPE_THEME_COLORS).toHaveLength(24);
+		expect(TIMELINE_LORE_THEME_COLORS).toHaveLength(32);
+		expect(TIMELINE_TYPE_THEME_COLORS[0]).toBe('var(--wn-palette-anchor, var(--interactive-accent))');
+
+		(globalThis as { CSS?: { supports: (prop: string, value: string) => boolean } }).CSS = {
+			supports: vi.fn(() => false)
+		};
+
+		let chromaMax = '0.16';
+		const vars: Record<string, string> = {
+			'--interactive-accent': '#7f6df2',
+			'--wn-palette-anchor': '#4a7ab5',
+			'--wn-palette-chroma-min': '0.04'
+		};
+		const mockWin = {
+			getComputedStyle: vi.fn(() => ({
+				getPropertyValue: (prop: string) => (prop === '--wn-palette-chroma-max' ? chromaMax : (vars[prop] ?? '')),
+				color: ''
+			}))
+		};
+		const mockDoc = {
+			defaultView: mockWin,
+			body: { classList: { contains: () => false } }
+		};
+		(globalThis as { activeDocument?: unknown }).activeDocument = mockDoc;
+		(globalThis as { activeWindow?: unknown }).activeWindow = mockWin;
+		resetTimelineColorCache();
+
+		const vivid = getTimelineTypeThemeColors();
+		expect(vivid[0]).toBe('#4a7ab5');
+		chromaMax = '0.05';
+		const muted = getTimelineTypeThemeColors();
+		expect(muted[1]).not.toBe(vivid[1]);
+	});
 });

@@ -2,13 +2,14 @@ import { Component, setIcon, setTooltip } from 'obsidian';
 import { t } from '../../i18n';
 import type { AccurateCountSettings } from '../../types/settings';
 import type { LoreEntry } from '../../services/CharacterManager';
-import { isMobile } from '../../utils/platform';
+import { isMobile, clampHoverCardDelay, resolveHoverCardDelay } from '../../utils/platform';
 import { LoreCardRenderer, type LoreCardRendererPlugin } from './LoreCardRenderer';
 
 export interface LoreCardPreviewPlugin extends Omit<LoreCardRendererPlugin, 'app'> {
 	app: LoreCardRendererPlugin['app'];
 	settings: LoreCardRendererPlugin['settings'] &
-		Pick<AccurateCountSettings, 'loreCardPreviewEnabled' | 'loreCardHoverPreview' | 'loreCardPreviewPersistent' | 'loreCardPreviewMaxCount'>;
+		Pick<AccurateCountSettings, 'loreCardPreviewEnabled' | 'loreCardHoverPreview' | 'loreCardPreviewPersistent' | 'loreCardPreviewMaxCount'> &
+		Partial<Pick<AccurateCountSettings, 'hoverCardDelays'>>;
 }
 
 export interface LoreCardPreviewOptions {
@@ -83,7 +84,7 @@ export class LoreCardPreview extends Component {
 	private readonly options: LoreCardPreviewOptions;
 	private readonly ownerDocument: Document;
 	private readonly ownerWindow: Window;
-	private readonly showDelayMs: number;
+	private readonly overrideShowDelayMs?: number;
 	private readonly closeGraceMs: number;
 
 	private panelEl: HTMLElement | null = null;
@@ -165,7 +166,7 @@ export class LoreCardPreview extends Component {
 		this.options = options;
 		this.ownerDocument = targetEl.ownerDocument ?? activeDocument;
 		this.ownerWindow = this.ownerDocument.defaultView ?? window;
-		this.showDelayMs = options.showDelayMs ?? 400;
+		this.overrideShowDelayMs = options.showDelayMs;
 		this.closeGraceMs = options.closeGraceMs ?? 200;
 		this.hasBeenConnected = this.targetEl.isConnected;
 
@@ -266,6 +267,13 @@ export class LoreCardPreview extends Component {
 		}
 	}
 
+	private getShowDelayMs(): number {
+		if (typeof this.overrideShowDelayMs === 'number' && Number.isFinite(this.overrideShowDelayMs)) {
+			return clampHoverCardDelay(this.overrideShowDelayMs);
+		}
+		return resolveHoverCardDelay(this.plugin.settings, 'loreCardPreview');
+	}
+
 	private onTargetEnter = (): void => {
 		this.clearCloseTimeout();
 		if (this.panelEl || this.isDisposed) return;
@@ -274,12 +282,17 @@ export class LoreCardPreview extends Component {
 		this.hasBeenConnected = true;
 		this.observeTargetAncestors();
 		if (this.showTimeout !== null) return;
+		const delayMs = this.getShowDelayMs();
+		if (delayMs <= 0) {
+			void this.show();
+			return;
+		}
 		this.showTimeout = this.ownerWindow.setTimeout(() => {
 			this.showTimeout = null;
 			if (this.isDisposed || this.panelEl) return;
 			if (!this.targetEl.isConnected) return;
 			void this.show();
-		}, this.showDelayMs);
+		}, delayMs);
 	};
 
 	private onTargetLeave = (): void => {
@@ -584,7 +597,7 @@ export class LoreCardPreview extends Component {
 		const badge = heading.createSpan({ cls: 'wn-lore-preview-badge', text: t('corkboard.lore-preview-title') });
 		badge.setAttr('aria-hidden', 'true');
 		const title = heading.createDiv({ cls: 'wn-lore-preview-title', text: this.entry.heading });
-		title.title = this.entry.heading;
+		setTooltip(title, this.entry.heading, { classes: ['wn-lore-preview-tooltip'] });
 
 		// 置顶开关：置顶后不随鼠标移开 / 滚动 / 点击外部关闭，并压在其它预览之上
 		const pinBtn = header.createDiv({ cls: 'wn-lore-preview-pin clickable-icon' });

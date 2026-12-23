@@ -101,3 +101,27 @@ export function formatDuration(ms: number): string {
 	if (h > 0) return `${h}h ${m}m`;
 	return `${m}m`;
 }
+
+/**
+ * 解析便签对应的预设色槽索引（0-based）
+ * 优先使用显式记录的 themeIndex；旧数据缺省时按背景色大小写不敏感匹配 noteThemes
+ */
+export function resolveNoteSlotIndex(
+	note: { themeIndex?: number; color?: string },
+	noteThemes: readonly { bg: string }[]
+): number {
+	if (!noteThemes || noteThemes.length === 0) {
+		return -1;
+	}
+	if (
+		typeof note.themeIndex === 'number' &&
+		Number.isInteger(note.themeIndex) &&
+		note.themeIndex >= 0 &&
+		note.themeIndex < noteThemes.length
+	) {
+		return note.themeIndex;
+	}
+	const targetColor = note.color?.trim().toLowerCase();
+	if (!targetColor) return -1;
+	return noteThemes.findIndex(theme => theme.bg.trim().toLowerCase() === targetColor);
+}

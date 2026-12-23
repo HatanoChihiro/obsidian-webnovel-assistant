@@ -3,6 +3,20 @@
  * 集中管理所有魔法值，便于维护和调整
  */
 
+/**
+ * 悬停卡片显示延迟配置默认值与范围（毫秒）
+ */
+export const HOVER_CARD_DELAY_MIN_MS = 0;
+export const HOVER_CARD_DELAY_MAX_MS = 2000;
+export const HOVER_CARD_DELAY_STEP_MS = 50;
+
+export const DEFAULT_HOVER_CARD_DELAYS = {
+	editorLoreAndRef: 1000,
+	boardLore: 500,
+	loreCardPreview: 400,
+	proofreading: 300
+} as const;
+
 // ==========================================
 // 缓存配置
 // ==========================================
@@ -423,6 +437,9 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 	loreCardPreviewPersistent: false,
 	loreCardPreviewMaxCount: 3,
 	enableMobileLorePopover: false,
+	hoverCardDelays: {
+		...DEFAULT_HOVER_CARD_DELAYS
+	},
 	loreGraphAutoLinkMentions: false,
 	loreGraphEnableGlobal: false,
 	advancedSearchQuery: '',

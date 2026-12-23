@@ -89,7 +89,7 @@ function resolveExpectedLabel(
 		const endIdx = resolveExpectedTimelineIndex(lookup, expected.endNodeId, expected.endNode);
 		const startName = (startIdx !== -1 ? timelineEntries[startIdx]?.time?.trim() : '') || expected.startNode?.trim() || '';
 		const endName = (endIdx !== -1 ? timelineEntries[endIdx]?.time?.trim() : '') || expected.endNode?.trim() || '';
-		if (startName && endName) return `${startName} ~ ${endName}`;
+		if (startName && endName) return `${startName} › ${endName}`;
 		return startName || endName;
 	}
 	return ForeshadowingParser.formatExpectedRecoveryText(expected);

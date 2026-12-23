@@ -2,26 +2,7 @@
    WebNovel Assistant - 重要卡片标记与高亮样式 (Important Card Highlight)
    ========================================================================== */
 
-/* 变量必须在卡片所在文档中就地解析，不能依赖主窗口 :root 的继承链。 */
-button.wn-card-importance-btn,
-button.wn-workbench-filter-important-toggle,
-.wn-foreshadowing-board-card,
-.wn-foreshadowing-entry-card,
-.wn-corkboard-card,
-.wn-lore-card,
-.wn-lore-appearance-item,
-.wn-task-card,
-.wn-timeline-item-desc,
-.wn-timeline-item-desc-shell,
-.wn-timeline-pending-card,
-.wn-trajectory-event,
-.wn-reference-popover-item {
-	--wn-important-color: color-mix(in srgb, var(--color-yellow, var(--text-warning, var(--interactive-accent))) 80%, var(--text-normal));
-	--wn-important-border: color-mix(in srgb, var(--wn-important-color) 60%, var(--background-modifier-border));
-	--wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 70%, var(--background-modifier-border));
-	--wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 24%, transparent);
-	--wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 34%, transparent);
-}
+/* --wn-important-* 变量默认声明在 base/variables.css 的 body 上，确保全窗口生效且可被主题覆写。 */
 
 /* 1. 统一重要标记按钮 (Star Control Button) */
 button.wn-card-importance-btn {
@@ -214,9 +195,18 @@ body.is-phone .webnovel-lore-popover .wn-lore-card-header {
 .wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important),
 .wn-timeline-pending-card.is-important,
 .wn-trajectory-event.is-important {
+	box-shadow: 0 0 0 1px var(--wn-important-shadow), 0 2px 8px -2px var(--wn-important-shadow);
+}
+
+.wn-foreshadowing-board-card:is(.is-important, .wn-card-is-important),
+.wn-foreshadowing-entry-card:is(.is-important, .wn-card-is-important),
+.wn-task-card:is(.is-important, .wn-card-is-important),
+.wn-reference-popover-item:is(.is-important, .wn-card-is-important),
+.wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important),
+.wn-timeline-pending-card.is-important,
+.wn-trajectory-event.is-important {
 	outline: 1px solid var(--wn-important-border);
 	outline-offset: -1px;
-	box-shadow: 0 0 0 1px var(--wn-important-shadow), 0 2px 8px -2px var(--wn-important-shadow);
 }
 
 .wn-foreshadowing-board-card:is(.is-important, .wn-card-is-important):hover,
@@ -228,6 +218,37 @@ body.is-phone .webnovel-lore-popover .wn-lore-card-header {
 .wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important):hover,
 .wn-timeline-pending-card.is-important:hover,
 .wn-trajectory-event.is-important:hover {
-	outline-color: var(--wn-important-border-hover);
 	box-shadow: 0 0 0 1px var(--wn-important-shadow-hover), 0 3px 10px -2px var(--wn-important-shadow-hover);
+}
+
+.wn-foreshadowing-board-card:is(.is-important, .wn-card-is-important):hover,
+.wn-foreshadowing-entry-card:is(.is-important, .wn-card-is-important):hover,
+.wn-task-card:is(.is-important, .wn-card-is-important):hover,
+.wn-reference-popover-item:is(.is-important, .wn-card-is-important):hover,
+.wn-timeline-item-desc-shell:is(.is-important, .wn-card-is-important):hover,
+.wn-timeline-pending-card.is-important:hover,
+.wn-trajectory-event.is-important:hover {
+	outline-color: var(--wn-important-border-hover);
+}
+
+/* 多段不透明子区卡片改用内贴 ::after 描边，避免被内部定位区遮挡或被最左侧容器裁切。 */
+.wn-corkboard-card:is(.is-important, .wn-card-is-important),
+.wn-lore-card:is(.is-important, .wn-card-is-important) {
+	position: relative;
+}
+
+.wn-corkboard-card:is(.is-important, .wn-card-is-important)::after,
+.wn-lore-card:is(.is-important, .wn-card-is-important)::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	border: 1px solid var(--wn-important-border);
+	pointer-events: none;
+	z-index: 5;
+}
+
+.wn-corkboard-card:is(.is-important, .wn-card-is-important):hover::after,
+.wn-lore-card:is(.is-important, .wn-card-is-important):hover::after {
+	border-color: var(--wn-important-border-hover);
 }

@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { Modal, Setting } from 'obsidian';
+import { Modal, Setting, setTooltip } from 'obsidian';
 import { formatCount, formatDuration } from '../utils/format';
 import { t } from '../i18n';
 import { bindDailyStatsTrigger } from './DailyStatsModal';
@@ -383,19 +383,18 @@ this.scrollWrapper = body.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' });
 		const existingLegend = this.heatHeadingEl.querySelector(".wn-stats-heatmap-legend-inline");
 		if (existingLegend) existingLegend.remove();
 		const legendRow = this.heatHeadingEl.createDiv({ cls: 'wn-stats-heatmap-legend-inline' });
-		// Negative words legend cell
-const negCell = legendRow.createDiv({ cls: "wn-stats-heatmap-legend-cell wn-heat-negative" });
-negCell.setAttribute("title", t('modal.legend-negative'));
+		const negCell = legendRow.createDiv({ cls: "wn-stats-heatmap-legend-cell wn-heat-negative" });
+		setTooltip(negCell, t('modal.legend-negative'));
 
-HEAT_LEVELS.forEach(level => {
+		HEAT_LEVELS.forEach(level => {
 			const cell = legendRow.createDiv({ cls: `wn-stats-heatmap-legend-cell ${level.cls}` });
 			const nextLevel = HEAT_LEVELS[HEAT_LEVELS.indexOf(level) + 1];
 			if (level.min === 0) {
-				cell.setAttribute('title', t('modal.legend-0'));
+				setTooltip(cell, t('modal.legend-0'));
 			} else if (nextLevel) {
-				cell.setAttribute('title', t('modal.legend-range', { min: level.min, max: nextLevel.min - 1 }));
+				setTooltip(cell, t('modal.legend-range', { min: level.min, max: nextLevel.min - 1 }));
 			} else {
-				cell.setAttribute('title', t('modal.legend-plus', { min: level.min }));
+				setTooltip(cell, t('modal.legend-plus', { min: level.min }));
 			}
 		});
 
@@ -441,7 +440,7 @@ HEAT_LEVELS.forEach(level => {
 					const details = `${t('modal.metric-words')}: ${words}\n${t('modal.metric-focus-time')}: ${focusH}h`;
 					if (isFuture) {
 						cell.addClass('wn-stats-heatmap-future');
-						cell.setAttribute('title', `${dateStr}\n${details}`);
+						setTooltip(cell, `${dateStr}\n${details}`, { classes: ['wn-tooltip-left'] });
 					} else {
 						bindDailyStatsTrigger(cell, {
 							app: this.app,
@@ -452,7 +451,7 @@ HEAT_LEVELS.forEach(level => {
 					}
 				} else if (isFuture) {
 					cell.addClass('wn-stats-heatmap-future');
-					cell.setAttribute('title', dateStr);
+					setTooltip(cell, dateStr);
 				} else {
 					cell.addClass('wn-heat-0');
 					bindDailyStatsTrigger(cell, {
@@ -563,7 +562,7 @@ ${t('modal.metric-slack-time')}: ${formatDuration(data.slackMs)}`;
 					details
 				});
 			} else {
-				bar.setAttribute('title', `${t('modal.metric-words')}: ${key}\n${details}`);
+				setTooltip(bar, `${t('modal.metric-words')}: ${key}\n${details}`, { classes: ['wn-tooltip-left'] });
 			}
 
 			col.createDiv({ cls: 'wn-stats-large-label', text: this.formatLabel(key, key === currentKey) });

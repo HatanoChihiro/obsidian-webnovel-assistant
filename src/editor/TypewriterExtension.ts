@@ -13,6 +13,7 @@ export interface TypewriterExtensionPlugin {
 
 const ALLOWED_USER_EVENTS = /^(select|input|delete|undo|redo)(\..+)?$/;
 const POINTER_SELECTION = /^(select\.pointer)$/;
+const FLOATING_OVERLAY_SELECTOR = '.wn-lore-hover-popover, .webnovel-lore-popover, .wn-proofreading-popover, .wn-reference-popover, .wn-my-floating-sticky-note';
 
 export const preserveTypewriterViewport = StateEffect.define<null>();
 
@@ -70,10 +71,17 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		private frozenScrollTop: number | null = null;
 		private suppressUnfocusedFreeze = false;
 		private cachedHeaderOffset = 0;
+		private hasMeasuredHeaderOffset = false;
+		private lastMeasuredScrollerHeight = -1;
+		private lastMeasuredScroller: HTMLElement | null = null;
+		private lastDecoratedActiveLineFrom = -1;
+		private pendingCenterAfterComposition = false;
 		private pendingPositioningRefresh = false;
 		private positioningKey = '';
 		private wasActive = false;
 		private lastHasFocus = false;
+		private lastKeepVisualFocus = false;
+		private activeFloatingOverlayEl: Element | null = null;
 		private view: EditorView;
 		private ownerDocument: Document;
 		private ownerWindow: Window;
@@ -93,6 +101,10 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 			this.syncScrollListeners();
 			this.ownerWindow.addEventListener('blur', this.onWindowBlur);
+			this.ownerDocument.addEventListener('pointerdown', this.onDocumentPointerDown, true);
+			this.ownerDocument.addEventListener('focusin', this.onDocumentFocusIn);
+			this.ownerDocument.addEventListener('focusout', this.onDocumentFocusOut);
+			this.view.dom?.addEventListener?.('blur', this.onViewBlurCapture, true);
 			this.ownerDocument.addEventListener('pointerup', this.onPointerUp);
 			this.ownerDocument.addEventListener('mouseup', this.onPointerUp);
 			this.ownerDocument.addEventListener('touchend', this.onPointerUp);
@@ -111,6 +123,9 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 						}
 						this.syncDomState();
 						if (!this.preserveViewportUntilInput) this.scheduleCenter(this.view);
+					} else {
+						this.activeFloatingOverlayEl = null;
+						this.syncVisualFocusClass(false);
 					}
 				});
 
@@ -128,7 +143,8 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 					this.cancelPendingCenter();
 					this.isManualScrolling = false;
 					this.suppressUnfocusedFreeze = true;
-					this.syncDomState();
+					this.hasMeasuredHeaderOffset = false;
+					this.syncDomState({ forceMeasureHeader: true });
 				});
 			}
 		}
@@ -223,6 +239,9 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			if (!Number.isFinite(rawOffset) || rawOffset <= 0) return 0;
 			const rounded = Math.round(rawOffset);
 			this.cachedHeaderOffset = rounded;
+			this.hasMeasuredHeaderOffset = true;
+			this.lastMeasuredScrollerHeight = scroller.clientHeight;
+			this.lastMeasuredScroller = scroller;
 			return rounded;
 		}
 
@@ -296,7 +315,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			return changed;
 		}
 
-		private syncDomState(): { spacerChanged: boolean; positioningChanged: boolean } {
+		private syncDomState(options?: { forceMeasureHeader?: boolean }): { spacerChanged: boolean; positioningChanged: boolean } {
 			if (!this.view.dom) return { spacerChanged: false, positioningChanged: false };
 			this.syncScrollListeners();
 			const manuscriptScroller = this.getManuscriptScroller();
@@ -307,6 +326,11 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				? this.view.contentDOM.firstElementChild : null;
 			const anchorTop = viewportAnchor?.getBoundingClientRect().top;
 			const config = this.getActiveConfig();
+			if (!config.isActive) {
+				this.syncVisualFocusClass(false);
+			} else {
+				this.syncVisualFocusClass(this.shouldKeepVisualFocus(this.view));
+			}
 			let spacerChanged = false;
 			const centerOffset = Math.max(-30, Math.min(30, config.centerOffset));
 			const nextPositioningKey = `${config.isActive}:${centerOffset}:${manuscriptScroller ? 'manuscript' : 'single'}`;
@@ -395,7 +419,23 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				if (viewportHeight > 0) {
 					const targetCenterRatio = 0.5 + (centerOffset / 100);
 					const targetCenterPx = Math.round(viewportHeight * targetCenterRatio);
-					const headerOffset = hasBanner ? 0 : this.getHeaderOffset(scroller, sizer);
+					const shouldMeasureHeader = Boolean(
+						!hasBanner && (
+							options?.forceMeasureHeader ||
+							positioningChanged ||
+							!this.hasMeasuredHeaderOffset ||
+							viewportHeight !== this.lastMeasuredScrollerHeight ||
+							scroller !== this.lastMeasuredScroller
+						)
+					);
+					const headerOffset = hasBanner
+						? 0
+						: (shouldMeasureHeader ? this.getHeaderOffset(scroller, sizer) : this.cachedHeaderOffset);
+					if (!hasBanner && shouldMeasureHeader && (!this.view.viewport || this.view.viewport.from === 0)) {
+						this.hasMeasuredHeaderOffset = true;
+						this.lastMeasuredScrollerHeight = viewportHeight;
+						this.lastMeasuredScroller = scroller;
+					}
 					const topPadding = Math.max(0, targetCenterPx - headerOffset);
 					const bottomPadding = Math.max(0, viewportHeight - targetCenterPx);
 
@@ -543,6 +583,105 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			return Boolean(el.closest?.('.inline-title, .metadata-container, .metadata-properties'));
 		};
 
+		private isFloatingOverlayElement = (el: Element | null): boolean => {
+			if (!el) return false;
+			return Boolean(el.closest?.(FLOATING_OVERLAY_SELECTOR));
+		};
+
+		private canKeepVisualFocusContext(view: EditorView): boolean {
+			if (!this.isTypewriterActive()) return false;
+			if (this.ownerDocument.hasFocus?.() === false) return false;
+			if (this.isModalOpen()) return false;
+			const leafEl = view.dom?.closest?.('.workspace-leaf');
+			if (leafEl && !leafEl.classList?.contains?.('mod-active')) {
+				return false;
+			}
+			return true;
+		}
+
+		private isFloatingOverlayHoldValid(): boolean {
+			if (this.activeFloatingOverlayEl && this.activeFloatingOverlayEl.isConnected === false) {
+				this.activeFloatingOverlayEl = null;
+			}
+			return Boolean(this.activeFloatingOverlayEl);
+		}
+
+		private shouldKeepVisualFocus(view: EditorView, target?: Element | null): boolean {
+			if (!this.canKeepVisualFocusContext(view)) return false;
+			const candidate = target ?? (this.ownerDocument.activeElement ?? null);
+			if (this.isFloatingOverlayElement(candidate)) {
+				return true;
+			}
+			if (target === undefined || target === null) {
+				return this.isFloatingOverlayHoldValid();
+			}
+			return false;
+		}
+
+		private syncVisualFocusClass(keep: boolean): void {
+			if (!this.view.dom?.classList) return;
+			if (keep) {
+				this.view.dom.classList.add('wn-typewriter-keep-focus');
+			} else {
+				this.view.dom.classList.remove('wn-typewriter-keep-focus');
+			}
+		}
+
+		private onDocumentPointerDown = (evt?: Event): void => {
+			const target = (evt?.target ?? null) as Element | null;
+			const overlay = target?.closest?.(FLOATING_OVERLAY_SELECTOR) ?? null;
+			if (overlay) {
+				const hadVisualFocus = Boolean(
+					this.view.hasFocus ||
+					this.lastKeepVisualFocus ||
+					this.view.dom?.classList?.contains?.('wn-typewriter-keep-focus')
+				);
+				if (this.canKeepVisualFocusContext(this.view) && hadVisualFocus) {
+					this.activeFloatingOverlayEl = overlay;
+					this.syncVisualFocusClass(true);
+				}
+				return;
+			}
+			this.activeFloatingOverlayEl = null;
+			if (!this.view.hasFocus) {
+				this.syncVisualFocusClass(false);
+			}
+		};
+
+		private onViewBlurCapture = (evt?: Event): void => {
+			const related = ((evt as FocusEvent | undefined)?.relatedTarget ?? null) as Element | null;
+			const overlay = related?.closest?.(FLOATING_OVERLAY_SELECTOR) ?? null;
+			if (overlay && this.canKeepVisualFocusContext(this.view)) {
+				this.activeFloatingOverlayEl = overlay;
+				this.syncVisualFocusClass(true);
+			}
+		};
+
+		private onDocumentFocusIn = (evt?: Event): void => {
+			const target = ((evt as FocusEvent | undefined)?.target ?? this.ownerDocument.activeElement ?? null) as Element | null;
+			this.activeFloatingOverlayEl = null;
+			if (this.isFloatingOverlayElement(target)) {
+				this.syncVisualFocusClass(this.shouldKeepVisualFocus(this.view, target));
+				return;
+			}
+			this.syncVisualFocusClass(false);
+		};
+
+		private onDocumentFocusOut = (evt?: Event): void => {
+			const focusEvt = evt as FocusEvent | undefined;
+			const target = (focusEvt?.target ?? null) as Element | null;
+			const related = (focusEvt?.relatedTarget ?? null) as Element | null;
+			if (related && !this.isFloatingOverlayElement(related)) {
+				this.activeFloatingOverlayEl = null;
+				this.syncVisualFocusClass(false);
+				return;
+			}
+			if (this.isFloatingOverlayElement(target) && !related && !this.isFloatingOverlayHoldValid()) {
+				this.activeFloatingOverlayEl = null;
+				this.syncVisualFocusClass(false);
+			}
+		};
+
 		private isDocumentSearchElement = (el: Element | null): boolean => {
 			if (!el) return false;
 			return Boolean(el.closest?.('.document-search-container, .document-search, .cm-search'));
@@ -641,6 +780,10 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		};
 
 		private onPointerUp = (): void => {
+			if (this.view.hasFocus && this.activeFloatingOverlayEl) {
+				this.activeFloatingOverlayEl = null;
+				this.syncVisualFocusClass(false);
+			}
 			const wasPointerDown = this.isPointerDown;
 			this.isPointerDown = false;
 
@@ -666,10 +809,17 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 		private onWindowBlur = (): void => {
 			this.isPointerDown = false;
-			this.onFocusLoss();
+			this.activeFloatingOverlayEl = null;
+			this.onFocusLoss(undefined, true);
 		};
 
-		private onFocusLoss = (evt?: FocusEvent): void => {
+		private onFocusLoss = (evt?: FocusEvent, forceClearVisualFocus = false): void => {
+			if (forceClearVisualFocus) {
+				this.activeFloatingOverlayEl = null;
+			}
+			const related = (evt?.relatedTarget ?? null) as Element | null;
+			const keepVisualFocus = !forceClearVisualFocus && this.shouldKeepVisualFocus(this.view, related);
+			this.syncVisualFocusClass(keepVisualFocus);
 			if (this.preserveViewportUntilInput) {
 				this.releaseViewportFreeze();
 				this.cancelPendingCenter();
@@ -682,7 +832,6 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			}
 			const scroller = this.getScrollRoot();
 			if (!this.isTypewriterActive() || !scroller) return;
-			const related = (evt?.relatedTarget ?? null) as Element | null;
 			if (this.isSearchNavigationActive(related)) return;
 			if (this.isManualScrolling || this.isPointerDown) return;
 			if (this.frozenScrollTop === null) {
@@ -693,6 +842,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		};
 
 		private onFocusIn = (evt?: FocusEvent): void => {
+			this.activeFloatingOverlayEl = null;
 			if (!this.isTypewriterActive()) return;
 			const target = (evt?.target ?? this.ownerDocument.activeElement) as HTMLElement | null;
 			if (this.isHeaderOrMetadataElement(target)) {
@@ -815,6 +965,10 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			this.boundScrollTarget = null;
 			this.lastManuscriptScroller = null;
 			this.ownerWindow.removeEventListener('blur', this.onWindowBlur);
+			this.ownerDocument.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
+			this.ownerDocument.removeEventListener('focusin', this.onDocumentFocusIn);
+			this.ownerDocument.removeEventListener('focusout', this.onDocumentFocusOut);
+			this.view.dom?.removeEventListener?.('blur', this.onViewBlurCapture, true);
 			this.ownerDocument.removeEventListener('pointerup', this.onPointerUp);
 			this.ownerDocument.removeEventListener('mouseup', this.onPointerUp);
 			this.ownerDocument.removeEventListener('touchend', this.onPointerUp);
@@ -838,22 +992,34 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				if (!this.wasActive && this.decorations === Decoration.none) {
 					return;
 				}
+				this.activeFloatingOverlayEl = null;
 				const { positioningChanged } = this.syncDomState();
 				this.wasActive = false;
 				this.decorations = Decoration.none;
+				this.lastDecoratedActiveLineFrom = -1;
 				if (positioningChanged && !hasPreserveEffect) this.preserveViewportUntilInput = false;
 				this.hasInitialCentered = false;
 				this.pendingPositioningRefresh = false;
+				this.pendingCenterAfterComposition = false;
 				this.cancelPendingCenter();
 				this.releaseViewportFreeze();
 				return;
 			}
 			const wasPreviouslyActive = this.wasActive;
-			const { spacerChanged, positioningChanged } = this.syncDomState();
+			const shouldForceMeasure = Boolean(
+				!wasPreviouslyActive ||
+				update.geometryChanged ||
+				update.viewportChanged ||
+				update.focusChanged
+			);
+			const { spacerChanged, positioningChanged } = this.syncDomState({ forceMeasureHeader: shouldForceMeasure });
 			this.wasActive = true;
 			const hasFocus = Boolean(update.view.hasFocus);
-			const focusChanged = Boolean(update.focusChanged) || hasFocus !== this.lastHasFocus;
+			const keepVisualFocus = this.shouldKeepVisualFocus(update.view);
+			this.syncVisualFocusClass(keepVisualFocus);
+			const focusChanged = Boolean(update.focusChanged) || hasFocus !== this.lastHasFocus || keepVisualFocus !== this.lastKeepVisualFocus;
 			this.lastHasFocus = hasFocus;
+			this.lastKeepVisualFocus = keepVisualFocus;
 			if (
 				!wasPreviouslyActive ||
 				positioningChanged ||
@@ -862,7 +1028,31 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				update.selectionSet ||
 				focusChanged
 			) {
-				this.decorations = this.buildDecorations(update.view);
+				const canReuseDecorations = Boolean(
+					wasPreviouslyActive &&
+					!positioningChanged &&
+					!update.viewportChanged &&
+					!focusChanged &&
+					this.decorations !== Decoration.none
+				);
+				if (canReuseDecorations && !update.docChanged && update.selectionSet) {
+					const activeLineFrom = update.state.doc.lineAt(update.state.selection.main.head).from;
+					if (activeLineFrom !== this.lastDecoratedActiveLineFrom) {
+						this.decorations = this.buildDecorations(update.view);
+					}
+				} else if (
+					canReuseDecorations &&
+					update.docChanged &&
+					update.changes &&
+					update.startState &&
+					update.startState.doc.lines === update.state.doc.lines &&
+					update.state.doc.lineAt(update.state.selection.main.head).number === update.startState.doc.lineAt(update.startState.selection.main.head).number
+				) {
+					this.decorations = this.decorations.map(update.changes);
+					this.lastDecoratedActiveLineFrom = update.state.doc.lineAt(update.state.selection.main.head).from;
+				} else {
+					this.decorations = this.buildDecorations(update.view);
+				}
 			}
 			if (this.preserveViewportUntilInput) {
 				this.pendingPositioningRefresh = false;
@@ -938,6 +1128,10 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			// 刚进入打字机模式时的初始化定位（仅限活动且获焦的叶子节点）
 			if (!this.hasInitialCentered) {
 				this.hasInitialCentered = true;
+				if (update.view.composing) {
+					this.pendingCenterAfterComposition = true;
+					return;
+				}
 				this.scheduleCenter(update.view);
 				return;
 			}
@@ -945,14 +1139,36 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			// 仅在明确的用户输入或键盘光标移动操作时，恢复跟随并触发居中滚动
 			// 排除失焦、切换面板、打开设置等非用户输入事务
 			if (isAllowedUserEvent) {
+				if (update.view.composing) {
+					this.pendingCenterAfterComposition = true;
+					return;
+				}
+				this.pendingCenterAfterComposition = false;
+				this.scheduleCenter(update.view);
+				return;
+			}
+
+			if (!update.view.composing && this.pendingCenterAfterComposition) {
+				this.pendingCenterAfterComposition = false;
 				this.scheduleCenter(update.view);
 				return;
 			}
 
 			// 视口几何尺寸或留白变化（如分屏调整）：仅在处于获焦活动叶子中重定位视口锚点
 			if (update.geometryChanged || spacerChanged) {
+				if (update.view.composing) {
+					this.pendingCenterAfterComposition = true;
+					return;
+				}
 				this.scheduleCenter(update.view);
 			}
+		}
+
+		public handleCompositionEnd(view: EditorView): void {
+			if (!this.pendingCenterAfterComposition) return;
+			this.pendingCenterAfterComposition = false;
+			if (!this.isTypewriterActive() || this.preserveViewportUntilInput || this.isManualScrolling || this.isPointerDown) return;
+			this.scheduleCenter(view);
 		}
 
 		private centerCursorLine(view: EditorView) {
@@ -962,12 +1178,18 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			if (this.frozenScrollTop !== null) return;
 			if (!this.isEditorActiveAndFocused(view)) return;
 			if (this.isManualScrolling || this.isPointerDown || !view.state.selection.main.empty) return;
+			if (view.composing) {
+				this.pendingCenterAfterComposition = true;
+				return;
+			}
 
 			const head = view.state.selection.main.head;
 			const manuscriptScroller = this.getManuscriptScroller();
 			if (manuscriptScroller) {
 				if (manuscriptScroller.clientHeight === 0) return;
-				this.syncDomState();
+				if (!this.hasMeasuredHeaderOffset || manuscriptScroller.clientHeight !== this.lastMeasuredScrollerHeight || manuscriptScroller !== this.lastMeasuredScroller) {
+					this.syncDomState({ forceMeasureHeader: true });
+				}
 
 				const centerOffset = Math.max(-30, Math.min(30, config.centerOffset));
 				const targetCenterPx = Math.round(manuscriptScroller.clientHeight * (0.5 + (centerOffset / 100)));
@@ -1003,7 +1225,9 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 			const scroller = view.scrollDOM;
 			if (!scroller || scroller.clientHeight === 0) return;
 
-			this.syncDomState();
+			if (!this.hasMeasuredHeaderOffset || scroller.clientHeight !== this.lastMeasuredScrollerHeight || scroller !== this.lastMeasuredScroller) {
+				this.syncDomState({ forceMeasureHeader: true });
+			}
 
 			const centerOffset = Math.max(-30, Math.min(30, config.centerOffset));
 			const targetCenterPx = Math.round(scroller.clientHeight * (0.5 + (centerOffset / 100)));
@@ -1031,13 +1255,15 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		}
 
 		private buildDecorations(view: EditorView): DecorationSet {
-			if (!this.isTypewriterActive() || !view.hasFocus) {
+			if (!this.isTypewriterActive() || (!view.hasFocus && !this.shouldKeepVisualFocus(view))) {
+				this.lastDecoratedActiveLineFrom = -1;
 				return Decoration.none;
 			}
 
 			const builder = new RangeSetBuilder<Decoration>();
 			const head = view.state.selection.main.head;
 			const activeLinePos = view.state.doc.lineAt(head).from;
+			this.lastDecoratedActiveLineFrom = activeLinePos;
 
 			for (const { from, to } of view.visibleRanges) {
 				for (let pos = from; pos <= to; ) {
@@ -1056,6 +1282,11 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 	return ViewPlugin.fromClass(TypewriterPlugin, {
 		decorations: (v: TypewriterPlugin) => v.decorations,
+		eventHandlers: {
+			compositionend(_event, view) {
+				this.handleCompositionEnd(view);
+			}
+		},
 		// Native scrollPastEnd writes an inline content attribute. Override it through
 		// the public facet while rehosted; normal editors keep their native setting.
 		provide: () => Prec.highest(EditorView.contentAttributes.of(view =>

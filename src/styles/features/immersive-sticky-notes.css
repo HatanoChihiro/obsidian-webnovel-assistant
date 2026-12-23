@@ -46,8 +46,10 @@
 	flex: 0 0 auto;
 	display: flex;
 	flex-direction: column;
-	border-radius: 8px;
-	box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+	background-color: var(--note-bg-color);
+	color: var(--note-text-color);
+	border-radius: var(--wn-note-radius, 8px);
+	box-shadow: var(--wn-note-card-shadow, 0 4px 10px rgba(0, 0, 0, 0.15));
 	overflow: hidden;
 	box-sizing: border-box;
 }
@@ -57,8 +59,8 @@
 	justify-content: space-between;
 	align-items: center;
 	padding: 4px 8px;
-	border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-	background-color: rgba(0, 0, 0, 0.05);
+	border-bottom: 1px solid var(--wn-note-card-header-border, rgba(0, 0, 0, 0.1));
+	background-color: var(--wn-note-card-header-bg, rgba(0, 0, 0, 0.05));
 }
 
 .webnovel-immersive-note-close {

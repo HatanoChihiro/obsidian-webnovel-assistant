@@ -11,10 +11,10 @@
 	max-width: calc(100% - 16px);
 	box-sizing: border-box;
 	line-height: 1;
-	background-color: var(--background-primary-alt);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 13px;
-	box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+	background-color: var(--wn-floating-stats-bg, var(--background-primary-alt));
+	border: 1px solid var(--wn-floating-stats-border, var(--background-modifier-border));
+	border-radius: var(--wn-floating-stats-radius, 13px);
+	box-shadow: var(--wn-floating-stats-shadow, 0 3px 10px rgba(0, 0, 0, 0.12));
 	font-size: 0.68em;
 	user-select: none;
 	touch-action: none;
@@ -133,16 +133,16 @@ body.webnovel-modal-active .wn-mobile-floating-stats {
 	line-height: 1;
 	padding: 3px 7px;
 	border-radius: 9px;
-	background-color: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-modifier-hover));
+	background-color: var(--wn-floating-stats-item-bg, color-mix(in srgb, var(--interactive-accent) 14%, var(--background-modifier-hover)));
 	color: var(--text-normal);
 }
 
 .wn-mobile-floating-item.is-focus {
-	background-color: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 24%, var(--background-primary-alt));
+	background-color: var(--wn-floating-stats-focus-bg, color-mix(in srgb, var(--text-success, var(--interactive-accent)) 24%, var(--background-primary-alt)));
 }
 
 .wn-mobile-floating-item.is-slack {
-	background-color: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-primary-alt));
+	background-color: var(--wn-floating-stats-slack-bg, color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-primary-alt)));
 }
 
 .wn-mobile-floating-item.is-hidden {

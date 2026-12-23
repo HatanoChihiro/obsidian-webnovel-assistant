@@ -32,6 +32,7 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 		private debounceTimer: number | null = null;
 		private ownerWindow: Window | null;
 		private view: EditorView;
+		private pendingUpdateAfterComposition = false;
 		private dismissedRanges: Array<{
 			from: number;
 			to: number;
@@ -47,6 +48,10 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 			if (plugin.proofreadingManager) {
 				this.unsubscribeRefresh = plugin.proofreadingManager.onRefresh(() => {
 					if (this.destroyed) return;
+					if (this.view.composing) {
+						this.pendingUpdateAfterComposition = true;
+						return;
+					}
 					// 仅通过 CodeMirror StateEffect 事务通知视图安全更新，禁止外部直接重赋 decorations
 					view.dispatch({ effects: forceProofreadingUpdate.of(null) });
 				});
@@ -101,7 +106,16 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 			);
 
 			if (update.viewportChanged || hasForceEffect || hasDismissEffect) {
+				if (update.view.composing) {
+					if (update.docChanged && update.changes) {
+						this.decorations = this.decorations.map(update.changes);
+					}
+					this.pendingUpdateAfterComposition = true;
+					this.clearDebounce();
+					return;
+				}
 				this.clearDebounce();
+				this.pendingUpdateAfterComposition = false;
 				this.decorations = this.buildDecorations(update.view);
 				return;
 			}
@@ -110,16 +124,41 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 				if (update.changes) {
 					this.decorations = this.decorations.map(update.changes);
 				}
+				if (update.view.composing) {
+					this.pendingUpdateAfterComposition = true;
+					this.clearDebounce();
+					return;
+				}
 				this.clearDebounce();
 				if (this.ownerWindow) {
 					this.debounceTimer = this.ownerWindow.setTimeout(() => {
 						this.debounceTimer = null;
 						if (this.destroyed) return;
+						if (this.view.composing) {
+							this.pendingUpdateAfterComposition = true;
+							return;
+						}
 						this.view.dispatch({ effects: forceProofreadingUpdate.of(null) });
 					}, PROOFREADING_DOC_CHANGE_DEBOUNCE_MS);
 				} else {
 					this.decorations = this.buildDecorations(update.view);
 				}
+				return;
+			}
+
+			if (!update.view.composing && this.pendingUpdateAfterComposition) {
+				this.pendingUpdateAfterComposition = false;
+				this.decorations = this.buildDecorations(update.view);
+			}
+		}
+
+		public handleCompositionEnd(view: EditorView): void {
+			if (this.destroyed || view.composing || !this.pendingUpdateAfterComposition) return;
+			this.pendingUpdateAfterComposition = false;
+			if (typeof view.dispatch === 'function') {
+				view.dispatch({ effects: forceProofreadingUpdate.of(null) });
+			} else {
+				this.decorations = this.buildDecorations(view);
 			}
 		}
 
@@ -286,6 +325,10 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 	}, {
 		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
+			compositionend(_e: CompositionEvent, view: EditorView) {
+				const pluginInstance = view.plugin(proofreadingViewPlugin);
+				pluginInstance?.handleCompositionEnd(view);
+			},
 			mouseover(e: MouseEvent, view: EditorView) {
 				const target = (e.target as HTMLElement)?.closest('.wn-proofreading-match') as HTMLElement;
 				if (target) {

@@ -18,6 +18,11 @@
 	font-size: var(--font-ui-medium, 1em);
 }
 
+.wn-lore-hover-popover:focus:not(:focus-visible),
+.webnovel-lore-popover:focus:not(:focus-visible) {
+	outline: none;
+}
+
 .wn-lore-card-wrapper {
 	display: flex;
 	flex-direction: column;
@@ -70,10 +75,8 @@
 /* Lore Card Base Structure (Shared 1:1 by Board Cards and Hover Popover Cards) */
 .wn-lore-card {
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border: none;
-	border-radius: 8px;
+	border: var(--wn-glass-card-border, none);
+	border-radius: var(--wn-glass-card-radius, 8px);
 	box-shadow: var(--wn-glass-card-shadow);
 	display: flex;
 	flex-direction: column;

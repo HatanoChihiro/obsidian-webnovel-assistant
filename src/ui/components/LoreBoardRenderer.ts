@@ -1,5 +1,5 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
-import { TFile, type Component, type App } from 'obsidian';
+import { TFile, setTooltip, type Component, type App } from 'obsidian';
 import { t, getLocale } from '../../i18n';
 import { reconcileGraphData, type RelationGraphManager } from '../../services/RelationGraphManager';
 import { ForceLayoutEngine } from '../../services/ForceLayoutEngine';
@@ -49,7 +49,7 @@ export type LoreBoardCardsCharacterManager = Pick<
 export type LoreBoardCardsSettings = Pick<
     AccurateCountSettings,
     'loreBoardActiveFile' | 'lorePopoverCollapse' | 'loreCardPreviewEnabled' | 'loreCardHoverPreview' | 'loreCardPreviewPersistent' | 'loreCardPreviewMaxCount'
-> & Partial<Pick<AccurateCountSettings, 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState'>>;
+> & Partial<Pick<AccurateCountSettings, 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState' | 'hoverCardDelays'>>;
 
 export interface LoreBoardCardsPlugin {
     characterManager: LoreBoardCardsCharacterManager;
@@ -186,8 +186,8 @@ export class LoreBoardRenderer {
             });
         }
 
-        // 设定文件 tab 排序：拉丁字母开头的文件优先于汉字开头，组内按当前语言字母序（中文按拼音）与数字自然升序排列
-        const groups = this.sortLoreFileGroups(Array.from(fileGroups.entries()));
+        // 设定文件 tab 顺序与卡片默认顺序保持一致（文件树顺序 + 系列置后）
+        const groups = Array.from(fileGroups.entries());
 
         let activePath = options?.activeFilePath !== undefined
             ? options.activeFilePath
@@ -563,23 +563,6 @@ export class LoreBoardRenderer {
         return { groupKey, displayName, isBorrowed };
     }
 
-    /**
-     * 文件选项卡排序：拉丁字母开头的文件优先于汉字开头，组内按当前语言字母序（中文按拼音）与数字自然升序。
-     */
-    private static sortLoreFileGroups<T extends { displayName: string }>(groups: [string, T][]): [string, T][] {
-        const locale = getLocale().startsWith('zh') ? 'zh' : 'en';
-        const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
-        const isLatinStart = (name: string): boolean => /^[A-Za-z]/.test(name);
-        return groups.sort((a, b) => {
-            const nameA = a[1].displayName;
-            const nameB = b[1].displayName;
-            const latinA = isLatinStart(nameA) ? 1 : 0;
-            const latinB = isLatinStart(nameB) ? 1 : 0;
-            if (latinA !== latinB) return latinB - latinA;
-            return collator.compare(nameA, nameB);
-        });
-    }
-
     private static renderFileTabs(
         container: HTMLElement,
         groups: [string, { displayName: string; count: number }][],
@@ -593,7 +576,7 @@ export class LoreBoardRenderer {
             const el = tabBar.createEl('button', { cls: 'wn-lore-file-tab', type: 'button' });
             el.createSpan({ cls: 'wn-lore-file-tab-label', text: group.displayName });
             el.createSpan({ cls: 'wn-lore-file-tab-count', text: String(group.count) });
-            el.title = path ? group.displayName + ' (' + group.count + ')' : group.displayName;
+            setTooltip(el, path ? `${group.displayName} (${group.count})` : group.displayName);
             return { path, el };
         });
     }
@@ -633,31 +616,29 @@ export class LoreBoardRenderer {
             initialIncludeZeroAppearance,
             enableSmartChapterSort: plugin.settings.enableSmartChapterSort ?? true,
             customSortOrder: plugin.settings.customSortOrder,
+            orderedLoreEntries: plugin.characterManager.getLoreEntriesInFileOrder(currentBookPath),
             getCharacterFile: (targetBookPath, name) => plugin.characterManager.getCharacterFile(targetBookPath, name),
             getLoreSnapshot: plugin.characterManager.getLoreSnapshot
                 ? (entry, targetBookPath) => plugin.characterManager.getLoreSnapshot!(entry, targetBookPath)
                 : undefined,
             describeLoreGroup: (entry) => this.describeLoreGroup(app, plugin, entry, groupContext),
-            sortLoreFileGroups: (groups) => this.sortLoreFileGroups(groups),
             onActiveFileChange: (nextPath) => {
                 plugin.settings.loreBoardActiveFile = nextPath;
                 if (typeof plugin.saveSettings === 'function') {
                     void plugin.saveSettings();
                 }
             },
-            onEditLore: (target) => {
-                new LoreEditModal(
-                    app,
-                    {
-                        app,
-                        settings: plugin.settings,
-                        cacheManager: plugin.cacheManager,
-                        timelineManager: plugin.timelineManager,
-                        characterManager: plugin.characterManager
-                    },
-                    target,
-                    currentBookPath
-                ).open();
+            popoverPlugin: {
+                app,
+                characterManager: plugin.characterManager,
+                settings: {
+                    ...plugin.settings,
+                    enableLorePopover: plugin.settings.enableLorePopover,
+                    enableMobileLorePopover: plugin.settings.enableMobileLorePopover ?? false,
+                    lorePopoverCollapse: plugin.settings.lorePopoverCollapse
+                },
+                ...(plugin.cacheManager ? { cacheManager: plugin.cacheManager } : {}),
+                ...(plugin.timelineManager ? { timelineManager: plugin.timelineManager } : {})
             },
             onSortChange: (nextKey, nextDir) => {
                 plugin.settings.loreBoardState = {
@@ -900,7 +881,8 @@ export class LoreBoardRenderer {
             getSettings: () => ({
                 enableLorePopover: plugin.settings.enableLorePopover,
                 enableMobileLorePopover: plugin.settings.enableMobileLorePopover ?? false,
-                lorePopoverCollapse: plugin.settings.lorePopoverCollapse
+                lorePopoverCollapse: plugin.settings.lorePopoverCollapse,
+                hoverCardDelays: plugin.settings.hoverCardDelays
             }),
             getBookPath: () => bookPath,
             isHidden

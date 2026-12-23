@@ -106,11 +106,18 @@ button.wn-foreshadowing-expected-mode-select {
 }
 
 .wn-foreshadowing-expected-tilde {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	color: var(--text-muted);
-	font-weight: 600;
-	line-height: 1;
 	flex-shrink: 0;
 	user-select: none;
+}
+
+.wn-foreshadowing-expected-tilde svg {
+	width: 14px;
+	height: 14px;
+	stroke-width: 1.75px;
 }
 
 .wn-foreshadowing-edit-list-section {

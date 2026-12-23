@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { TFile, setIcon } from 'obsidian';
+import { TFile, setIcon, setTooltip } from 'obsidian';
 import { getSnapshotRefKey, type WritingJourneyEvent } from '../../types/writingJourney';
 import type { WritingJourneyService } from '../../services/WritingJourneyService';
 import type { ChapterSnapshotManager } from '../../services/ChapterSnapshotManager';
@@ -167,7 +167,7 @@ export class WritingJourneyBoardRenderer {
 					typeText: t('writing-journey.type-chapter-renamed'),
 					typeClass: 'mod-chapter-renamed',
 					icon: 'file-edit',
-					titleText: `${event.oldTitle} → ${event.newTitle}`,
+					titleText: `${event.oldTitle} › ${event.newTitle}`,
 					detailText: '',
 					chapterPath: event.newPath,
 					isExplicitlyDeleted: false
@@ -178,7 +178,7 @@ export class WritingJourneyBoardRenderer {
 					typeClass: 'mod-chapter-moved',
 					icon: 'move',
 					titleText: event.chapterTitle,
-					detailText: `${event.oldPath} → ${event.newPath}`,
+					detailText: `${event.oldPath} › ${event.newPath}`,
 					chapterPath: event.newPath,
 					isExplicitlyDeleted: false
 				};
@@ -193,7 +193,7 @@ export class WritingJourneyBoardRenderer {
 					isExplicitlyDeleted: true
 				};
 			case 'chapter.status_changed': {
-				const statusText = `${getCorkboardStatusText(event.fromStatus)} → ${getCorkboardStatusText(event.toStatus)}`;
+				const statusText = `${getCorkboardStatusText(event.fromStatus)} › ${getCorkboardStatusText(event.toStatus)}`;
 				const countText = typeof event.wordCount === 'number' && Number.isFinite(event.wordCount) && event.wordCount >= 0
 					? ` (${event.wordCount.toLocaleString()} ${t('common.word-char')})`
 					: '';
@@ -212,7 +212,7 @@ export class WritingJourneyBoardRenderer {
 					typeText: t('writing-journey.type-work-status'),
 					typeClass: 'mod-work-status',
 					icon: 'bookmark',
-					titleText: `${getNovelStatusText(event.fromStatus)} → ${getNovelStatusText(event.toStatus)}`,
+					titleText: `${getNovelStatusText(event.fromStatus)} › ${getNovelStatusText(event.toStatus)}`,
 					detailText: '',
 					chapterPath: null,
 					isExplicitlyDeleted: false
@@ -412,7 +412,7 @@ export class WritingJourneyBoardRenderer {
 
 				if (!isDeleted && file instanceof TFile) {
 					row.addClass('wn-clickable');
-					row.title = t('writing-journey.click-to-open');
+					setTooltip(row, t('writing-journey.click-to-open'));
 					row.onclick = () => {
 						if (app.vault.getAbstractFileByPath(file.path) !== file) return;
 						const targetLeaf = getLeafForFileNavigation(app, file);

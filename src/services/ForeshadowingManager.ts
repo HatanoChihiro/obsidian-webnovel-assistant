@@ -106,15 +106,25 @@ export class ForeshadowingManager {
 		return ForeshadowingParser.formatEntry(entry);
 	}
 
+	private appendFormattedEntry(existingContent: string, formatted: string): string {
+		const trimmedEnd = existingContent.trimEnd();
+		if (!trimmedEnd) {
+			return formatted;
+		}
+		const hasTrailingSeparator = /(?:^|\r?\n)---[ \t]*$/.test(trimmedEnd);
+		const prefix = hasTrailingSeparator
+			? `${trimmedEnd}\n\n`
+			: `${trimmedEnd}\n\n---\n\n`;
+		return prefix + formatted;
+	}
+
 	/**
 	 * 将伏笔条目追加到伏笔文件末尾
 	 */
 	async appendEntry(targetFile: TFile, entry: ForeshadowingEntry): Promise<void> {
 		const formatted = this.formatEntry(entry);
 		await this.app.vault.process(targetFile, (existing) => {
-			// 确保文件末尾有换行再追加
-			const separator = existing.endsWith('\n') ? '' : '\n';
-			return existing + separator + formatted;
+			return this.appendFormattedEntry(existing, formatted);
 		});
 	}
 
@@ -205,9 +215,7 @@ export class ForeshadowingManager {
 				};
 				
 				const formatted = this.formatEntry(entry);
-				// 确保文件末尾有换行再追加
-				const separator = !existingContent || existingContent.endsWith('\n') ? '' : '\n';
-				return existingContent + separator + formatted;
+				return this.appendFormattedEntry(existingContent, formatted);
 			});
 			
 			return { file: targetFile, merged };
@@ -248,9 +256,8 @@ export class ForeshadowingManager {
 					important: payload.important
 				};
 				const formatted = this.formatEntry(entry);
-				const separator = !existingContent || existingContent.endsWith('\n') ? '' : '\n';
 				created = true;
-				return existingContent + separator + formatted;
+				return this.appendFormattedEntry(existingContent, formatted);
 			});
 
 			return { file: targetFile, created };

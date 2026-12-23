@@ -189,6 +189,7 @@ export class ImmersiveModeManager {
 	private layoutGeneration: number = 0;
 	private fullscreenChangeHandler: ((evt: Event) => void) | null = null;
 	private fullscreenDocument: Document | null = null;
+	private postExitFullscreenTimer: { win: Window; id: number } | null = null;
 	private resizePointerDownHandler: ((evt: Event) => void) | null = null;
 	private resizePointerUpHandler: ((evt: Event) => void) | null = null;
 	private isResizingSplit: boolean = false;
@@ -507,8 +508,14 @@ export class ImmersiveModeManager {
 
 		if (!isMobileSession) {
 			this.fullscreenChangeHandler = () => {
-				// 兜底守卫：若全屏被外部手势/系统的其他行为意外退出，重新全屏并锁定键盘
-				if (this.isImmersiveActive && !this.isExiting && !fullscreenDocument.fullscreenElement) {
+				// 兜底守卫：若全屏被外部手势/系统的其他行为意外退出，重新全屏并锁定键盘；
+				// 若已处于 Electron 原生全屏（is-fullscreen），不再叠套 HTML5 全屏，避免退出后标题栏状态错位。
+				if (
+					this.isImmersiveActive &&
+					!this.isExiting &&
+					!fullscreenDocument.fullscreenElement &&
+					!fullscreenDocument.body.classList.contains('is-fullscreen')
+				) {
 					fullscreenDocument.documentElement.requestFullscreen().then(async () => {
 						await lockKeyboardEscape();
 					}).catch(() => {
@@ -713,6 +720,7 @@ export class ImmersiveModeManager {
 		}
 		this.stopMobilePomodoroCheckTimer();
 		this.cancelEntryFailureRaf();
+		this.clearPostExitFullscreenTimer();
 		this.resetPomodoro();
 		this.unregisterImmersiveEventListeners();
 	}
@@ -832,6 +840,7 @@ export class ImmersiveModeManager {
 			return;
 		}
 		this.isTransitioning = true;
+		this.clearPostExitFullscreenTimer();
 
 		const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
 		const wantsManuscript = Boolean(this.plugin.settings.immersive?.manuscriptModeEnabled && this.manuscriptManager);
@@ -1108,6 +1117,47 @@ export class ImmersiveModeManager {
 	/**
 	 * 在非沉浸模式下，检测并兜底清理残留的沉浸专属视图（如工作区/侧边栏残留的沉浸章节列表）
 	 */
+	private clearPostExitFullscreenTimer(): void {
+		if (!this.postExitFullscreenTimer) return;
+		const { win, id } = this.postExitFullscreenTimer;
+		this.postExitFullscreenTimer = null;
+		if (typeof win.clearTimeout === 'function') {
+			win.clearTimeout(id);
+		}
+	}
+
+	private reconcilePostExitWindowFrame(
+		ownerDocument: Document,
+		ownerWindow: Window,
+		hadDomFullscreen: boolean
+	): void {
+		// 强制刷新无边框标题栏布局与窗口控件绘制，避免开/关 DevTools 后退出全屏丢失右上角关闭按钮。
+		const titlebar = ownerDocument.querySelector?.<HTMLElement>('.titlebar');
+		if (titlebar) {
+			void titlebar.offsetHeight;
+		}
+		if (typeof ownerWindow.dispatchEvent === 'function' && typeof Event === 'function') {
+			ownerWindow.dispatchEvent(new Event('resize'));
+		}
+		if (!hadDomFullscreen || typeof ownerWindow.setTimeout !== 'function') return;
+		this.clearPostExitFullscreenTimer();
+		const id = ownerWindow.setTimeout(() => {
+			this.postExitFullscreenTimer = null;
+			if (
+				!this.isImmersiveActive &&
+				!this.isTransitioning &&
+				!ownerDocument.fullscreenElement &&
+				ownerDocument.body.classList.contains('is-fullscreen')
+			) {
+				this.app.commands.executeCommandById('app:toggle-full-screen');
+				if (typeof ownerWindow.dispatchEvent === 'function' && typeof Event === 'function') {
+					ownerWindow.dispatchEvent(new Event('resize'));
+				}
+			}
+		}, 150);
+		this.postExitFullscreenTimer = { win: ownerWindow, id };
+	}
+
 	public sanitizeNormalWorkspace(ownerDocument: Document = this.sessionDocument): void {
 		if (this.isImmersiveActive) return;
 		const immersiveViewTypes = [
@@ -1160,6 +1210,7 @@ export class ImmersiveModeManager {
 		const wasMobileSession = this.sessionMode === 'mobile' || this.sessionDocument.body.classList.contains('wn-immersive-mobile-active');
 		this.isTransitioning = true;
 		this.isExiting = true;
+		this.clearPostExitFullscreenTimer();
 		this.layoutGeneration++;
 		this.stopMobilePomodoroCheckTimer();
 
@@ -1345,13 +1396,14 @@ export class ImmersiveModeManager {
 			// 同一任务中移除辅助区域、恢复原尺寸和普通样式，避免把中间布局绘制出来。
 			unlockKeyboardEscape();
 			const ownerDocument = mainLeaf?.containerEl?.ownerDocument || this.sessionDocument;
-			const fullscreenExit = ownerDocument.fullscreenElement
+			const hadDomFullscreen = Boolean(ownerDocument.fullscreenElement);
+			const fullscreenExit = hadDomFullscreen
 				? ownerDocument.exitFullscreen().catch(() => {
 					if (ownerDocument.body.classList.contains('is-fullscreen')) {
 						this.app.commands.executeCommandById('app:toggle-full-screen');
 					}
 				}) : Promise.resolve();
-			if (!ownerDocument.fullscreenElement && ownerDocument.body.classList.contains('is-fullscreen')) {
+			if (!hadDomFullscreen && ownerDocument.body.classList.contains('is-fullscreen')) {
 				this.app.commands.executeCommandById('app:toggle-full-screen');
 			}
 			this.cleanup();
@@ -1374,6 +1426,7 @@ export class ImmersiveModeManager {
 						editor.focus();
 					}
 					await fullscreenExit;
+					this.reconcilePostExitWindowFrame(ownerDocument, ownerWindow, hadDomFullscreen);
 					if (editor.cm && scrollSnapshot) editor.cm.dispatch({ effects: scrollSnapshot });
 				} finally {
 					this.isTransitioning = false;
@@ -1381,6 +1434,7 @@ export class ImmersiveModeManager {
 				}
 			} else {
 				await fullscreenExit;
+				this.reconcilePostExitWindowFrame(ownerDocument, ownerWindow, hadDomFullscreen);
 				await new Promise<void>(resolve => ownerWindow.requestAnimationFrame(() => {
 					this.app.workspace.updateOptions();
 					const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);

@@ -1,6 +1,6 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
 import type { App, TFile } from 'obsidian';
-import { Menu, setIcon } from 'obsidian';
+import { Menu, setIcon, setTooltip } from 'obsidian';
 import { t } from '../../i18n';
 import { CORKBOARD_STATUS_MAP, getCorkboardStatusKeys, getCorkboardStatusText } from '../../i18n/data-keys';
 import type { ParsedForeshadowingEntry } from '../../types/foreshadowing';
@@ -91,7 +91,7 @@ export class ChapterCard {
 
 		const statusEl = cardHeader.createDiv('wn-corkboard-card-status');
 		statusEl.setText(getCorkboardStatusText(status));
-		statusEl.title = t('corkboard.click-to-change-status');
+		setTooltip(statusEl, t('corkboard.click-to-change-status'));
 
 		statusEl.onclick = (evt: MouseEvent) => {
 			const menu = new Menu();
@@ -227,7 +227,7 @@ export class ChapterCard {
 		if (isExcluded) {
 			wordCountEl.addClass('is-excluded');
 			wordCountEl.createSpan({ cls: 'wn-word-count-num', text: t('corkboard.wordcount-excluded') });
-			wordCountEl.title = t('corkboard.wordcount-excluded-tooltip');
+			setTooltip(wordCountEl, t('corkboard.wordcount-excluded-tooltip'));
 		} else {
 			const updateWordCountDisplay = (countVal: number | string) => {
 				wordCountEl.empty();

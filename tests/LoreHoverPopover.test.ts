@@ -73,6 +73,7 @@ function createMockElement(ownerDocument: Document): { element: HTMLElement; sta
 		createDiv: vi.fn(() => createMockElement(ownerDocument).element),
 		contains: vi.fn(() => false),
 		matches: vi.fn(() => true),
+		setAttribute: vi.fn(),
 		remove: state.remove,
 		getBoundingClientRect: vi.fn(() => ({
 			x: 0, y: 0, width: 100, height: 40,
@@ -793,5 +794,162 @@ describe('ChapterReferencePopover importance star', () => {
 		expect(stars[1].getAttribute('aria-pressed')).toBe('true');
 
 		popover.hide();
+	});
+});
+
+describe('LoreHoverPopover transient mouseleave guard', () => {
+	it('keeps popover open after popover mouseleave when :hover is still active at 200ms boundary, and closes when not hovered', async () => {
+		vi.useFakeTimers();
+		try {
+			const ownerWindow = Object.assign(new EventTarget(), {
+				setTimeout: (handler: () => void, timeout?: number) => globalThis.setTimeout(handler, timeout) as unknown as number,
+				clearTimeout: (id: number) => globalThis.clearTimeout(id),
+				innerWidth: 1200,
+				innerHeight: 800
+			}) as unknown as Window;
+			const createdEls: Array<{ el: HTMLElement; listeners: Map<string, EventListener> }> = [];
+			const makeEl = () => {
+				const listeners = new Map<string, EventListener>();
+				const el = {
+					ownerDocument: null as unknown as Document,
+					isConnected: true,
+					addClass: vi.fn(),
+					addEventListener: vi.fn((type: string, cb: EventListener) => listeners.set(type, cb)),
+					removeEventListener: vi.fn((type: string) => listeners.delete(type)),
+					createDiv: vi.fn(() => makeEl()),
+					contains: vi.fn(() => false),
+					matches: vi.fn(() => true),
+					remove: vi.fn(),
+					getBoundingClientRect: vi.fn(() => ({
+						x: 0, y: 0, width: 200, height: 180,
+						top: 0, right: 200, bottom: 180, left: 0,
+						toJSON: () => ({})
+					})),
+					setCssStyles: vi.fn()
+				} as unknown as HTMLElement;
+				createdEls.push({ el, listeners });
+				return el;
+			};
+			const ownerDocument = {
+				defaultView: ownerWindow,
+				body: {
+					createDiv: vi.fn(() => makeEl()),
+					appendChild: vi.fn()
+				},
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn()
+			} as unknown as Document;
+			const target = makeEl();
+			(target as unknown as { ownerDocument: Document }).ownerDocument = ownerDocument;
+
+			vi.stubGlobal('MutationObserver', class {
+				observe(): void {}
+				disconnect(): void {}
+			});
+
+			const mockEntry = { file: { path: 'Lore/Alice.md' }, heading: 'Alice' };
+			const popover = new LoreHoverPopover(target, mockEntry as never, { settings: { enableLorePopover: true } } as never, true);
+			await Promise.resolve();
+			await Promise.resolve();
+
+			const popoverRecord = createdEls.find(r => r.listeners.has('mouseleave') && r.el !== target);
+			expect(popoverRecord).toBeDefined();
+
+			// Transient shrink fired mouseleave, but by 200ms the card expanded again and is hovered
+			vi.mocked(popoverRecord!.el.matches).mockReturnValue(true);
+			popoverRecord!.listeners.get('mouseleave')!(new Event('mouseleave'));
+			vi.advanceTimersByTime(200);
+			expect(popover.isActive()).toBe(true);
+
+			// Real leave: :hover is false at 200ms -> closes normally
+			vi.mocked(popoverRecord!.el.matches).mockReturnValue(false);
+			popoverRecord!.listeners.get('mouseleave')!(new Event('mouseleave'));
+			vi.advanceTimersByTime(200);
+			expect(popover.isActive()).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('sets tabindex="-1", prevents focus steal on buttons/headers only, and cleans up mousedown listener on hide', async () => {
+		const ownerWindow = Object.assign(new EventTarget(), {
+			setTimeout: (handler: () => void, timeout?: number) => globalThis.setTimeout(handler, timeout) as unknown as number,
+			clearTimeout: (id: number) => globalThis.clearTimeout(id),
+			innerWidth: 1200,
+			innerHeight: 800
+		}) as unknown as Window;
+		const createdEls: Array<{ el: HTMLElement; listeners: Map<string, EventListener> }> = [];
+		const makeEl = () => {
+			const listeners = new Map<string, EventListener>();
+			const el = {
+				ownerDocument: null as unknown as Document,
+				isConnected: true,
+				addClass: vi.fn(),
+				setAttribute: vi.fn(),
+				addEventListener: vi.fn((type: string, cb: EventListener) => listeners.set(type, cb)),
+				removeEventListener: vi.fn((type: string) => listeners.delete(type)),
+				createDiv: vi.fn(() => makeEl()),
+				contains: vi.fn(() => false),
+				matches: vi.fn(() => true),
+				remove: vi.fn(),
+				getBoundingClientRect: vi.fn(() => ({
+					x: 0, y: 0, width: 200, height: 180,
+					top: 0, right: 200, bottom: 180, left: 0,
+					toJSON: () => ({})
+				})),
+				setCssStyles: vi.fn()
+			} as unknown as HTMLElement;
+			createdEls.push({ el, listeners });
+			return el;
+		};
+		const ownerDocument = {
+			defaultView: ownerWindow,
+			activeElement: null,
+			body: {
+				createDiv: vi.fn(() => makeEl()),
+				appendChild: vi.fn()
+			},
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn()
+		} as unknown as Document;
+		const target = makeEl();
+		(target as unknown as { ownerDocument: Document }).ownerDocument = ownerDocument;
+
+		vi.stubGlobal('MutationObserver', class {
+			observe(): void {}
+			disconnect(): void {}
+		});
+
+		const mockEntry = { file: { path: 'Lore/Alice.md' }, heading: 'Alice' };
+		const popover = new LoreHoverPopover(target, mockEntry as never, { settings: { enableLorePopover: true } } as never, true);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		const popoverRecord = createdEls.find(r => r.listeners.has('mousedown') && r.el !== target);
+		expect(popoverRecord).toBeDefined();
+		expect(popoverRecord!.el.setAttribute).toHaveBeenCalledWith('tabindex', '-1');
+
+		const onMouseDown = popoverRecord!.listeners.get('mousedown')!;
+
+		// Button / header mousedown prevents default to avoid blurring CodeMirror
+		const buttonPrevent = vi.fn();
+		onMouseDown({
+			target: { closest: (sel: string) => sel.includes('button') ? {} : null },
+			preventDefault: buttonPrevent
+		} as unknown as MouseEvent);
+		expect(buttonPrevent).toHaveBeenCalledTimes(1);
+
+		// Card body prose mousedown does NOT prevent default so text selection / scrollbar still works
+		const bodyPrevent = vi.fn();
+		onMouseDown({
+			target: { closest: () => null },
+			preventDefault: bodyPrevent
+		} as unknown as MouseEvent);
+		expect(bodyPrevent).not.toHaveBeenCalled();
+
+		// Closing popover removes mousedown listener
+		popover.close();
+		expect(popoverRecord!.el.removeEventListener).toHaveBeenCalledWith('mousedown', onMouseDown);
+		expect(popover.isActive()).toBe(false);
 	});
 });

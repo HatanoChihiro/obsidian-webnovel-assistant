@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FloatingStickyNote } from '../src/ui/StickyNote';
+import { resolveNoteSlotIndex } from '../src/utils/format';
 import type { App } from 'obsidian';
 import type { StickyNoteState } from '../src/types/settings';
 
@@ -31,6 +32,8 @@ class TestElement {
 	children: TestElement[] = [];
 	parentElement: TestElement | null = null;
 	value = '';
+	dataset: Record<string, string> = {};
+	cssProps: Record<string, string> = {};
 	private readonly classes = new Set<string>();
 	private readonly attributes = new Map<string, string>();
 
@@ -68,7 +71,9 @@ class TestElement {
 	}
 
 	setCssStyles(_styles: Record<string, string>): void {}
-	setCssProps(_props: Record<string, string>): void {}
+	setCssProps(props: Record<string, string>): void {
+		Object.assign(this.cssProps, props);
+	}
 	querySelector(_sel: string): TestElement | null { return null; }
 
 	empty(): void {
@@ -120,6 +125,7 @@ interface FloatingNoteHarness {
 		activeNotes: FloatingStickyNote[];
 		settings: {
 			noteOpacity: number;
+			noteThemes: Array<{ bg: string; text: string }>;
 			immersive: {
 				immersiveNoteFontSize: number;
 			};
@@ -153,6 +159,10 @@ function createHarness(): FloatingStickyNote {
 			activeNotes: [],
 			settings: {
 				noteOpacity: 0.9,
+				noteThemes: [
+					{ bg: '#FDF3B8', text: '#2C3E50' },
+					{ bg: '#FCDDEC', text: '#5D2E46' }
+				],
 				immersive: {
 					immersiveNoteFontSize: 14
 				}
@@ -292,5 +302,32 @@ describe('FloatingStickyNote render lifecycle', () => {
 		note.updateFromState({ ...note.state, isEditing: true, content: 'new content' });
 
 		expect(note.textareaEl.value).toBe('new content');
+	});
+
+	it('resolves note slots and applies fallback CSS variables without inline --note-bg-color', () => {
+		const themes = [
+			{ bg: '#FDF3B8', text: '#2C3E50' },
+			{ bg: '#FCDDEC', text: '#5D2E46' }
+		];
+		expect(resolveNoteSlotIndex({ themeIndex: 1, color: '#000000' }, themes)).toBe(1);
+		expect(resolveNoteSlotIndex({ color: '#fcddEc' }, themes)).toBe(1);
+		expect(resolveNoteSlotIndex({ color: '#123456' }, themes)).toBe(-1);
+
+		const note = createHarness();
+		note.state.color = '#fcddec';
+		note.state.textColor = '#5D2E46';
+		note.updateVisuals();
+
+		const el = note.containerEl as unknown as TestElement;
+		expect(el.dataset.noteSlot).toBe('2');
+		expect(el.cssProps['--wn-note-fallback-bg']).toBe('#fcddec');
+		expect(el.cssProps['--wn-note-fallback-text']).toBe('#5D2E46');
+		expect(el.cssProps['--note-bg-color']).toBeUndefined();
+
+		note.state.color = '#123456';
+		delete note.state.themeIndex;
+		note.updateVisuals();
+		expect(el.dataset.noteSlot).toBeUndefined();
+		expect(el.cssProps['--wn-note-fallback-bg']).toBe('#123456');
 	});
 });

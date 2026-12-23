@@ -114,14 +114,17 @@ export class StyleManager {
 	private applyToDocument(doc: Document, lightColor: string, darkColor: string): void {
 		if (!doc.body) return;
 		doc.body.classList.add('webnovel-eye-care-enabled');
-		doc.body.style?.setProperty('--webnovel-eye-care-dark-color', darkColor);
-		doc.body.style?.setProperty('--webnovel-eye-care-color', lightColor);
+		// 仅注入回退变量，允许外部主题或 CSS 片段通过 --wn-eye-care-bg / --wn-eye-care-dark-bg（或旧版 --webnovel-eye-care-*）无 !important 接管
+		doc.body.style?.setProperty('--wn-eye-care-fallback-dark', darkColor);
+		doc.body.style?.setProperty('--wn-eye-care-fallback-light', lightColor);
 		this.trackedDocs.add(doc);
 	}
 
 	private removeFromDocument(doc: Document): void {
 		if (!doc.body) return;
 		doc.body.classList.remove('webnovel-eye-care-enabled');
+		doc.body.style?.removeProperty('--wn-eye-care-fallback-light');
+		doc.body.style?.removeProperty('--wn-eye-care-fallback-dark');
 		doc.body.style?.removeProperty('--webnovel-eye-care-color');
 		doc.body.style?.removeProperty('--webnovel-eye-care-dark-color');
 	}

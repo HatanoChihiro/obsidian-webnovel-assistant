@@ -11,9 +11,10 @@ export interface LoreSortOption<K extends string = string> {
 	supportsDirection?: boolean;
 }
 
-export type LoreCardSortKey = 'default' | LoreAppearanceSortKey;
+export type LoreCardSortKey = LoreAppearanceSortKey;
 
 export const LORE_APPEARANCE_SORT_OPTIONS: readonly LoreSortOption<LoreAppearanceSortKey>[] = [
+	{ key: 'default', labelKey: 'corkboard.lore-appearance-sort-default', defaultDir: 'asc', supportsDirection: false },
 	{ key: 'totalMentions', labelKey: 'corkboard.lore-appearance-sort-mentions', defaultDir: 'desc', supportsDirection: true },
 	{ key: 'chapterCount', labelKey: 'corkboard.lore-appearance-sort-chapters', defaultDir: 'desc', supportsDirection: true },
 	{ key: 'firstAppearance', labelKey: 'corkboard.lore-appearance-sort-first', defaultDir: 'asc', supportsDirection: true },
@@ -21,10 +22,7 @@ export const LORE_APPEARANCE_SORT_OPTIONS: readonly LoreSortOption<LoreAppearanc
 	{ key: 'absentGap', labelKey: 'corkboard.lore-appearance-sort-absent', defaultDir: 'desc', supportsDirection: true }
 ];
 
-export const LORE_CARD_SORT_OPTIONS: readonly LoreSortOption<LoreCardSortKey>[] = [
-	{ key: 'default', labelKey: 'corkboard.lore-appearance-sort-default', defaultDir: 'asc', supportsDirection: false },
-	...LORE_APPEARANCE_SORT_OPTIONS
-];
+export const LORE_CARD_SORT_OPTIONS: readonly LoreSortOption<LoreCardSortKey>[] = LORE_APPEARANCE_SORT_OPTIONS;
 
 export function normalizeLoreCardSortKey(value: unknown): LoreCardSortKey {
 	if (typeof value === 'string' && LORE_CARD_SORT_OPTIONS.some(opt => opt.key === value)) {

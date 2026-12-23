@@ -112,15 +112,14 @@ body.is-phone .wn-timeline-item-desc-shell.has-continues-btn .wn-timeline-item-t
 }
 
 body.is-phone .wn-timeline-item-desc-shell.is-lore-evolution .wn-timeline-item-type-row.is-evo-top {
-	padding-right: 0;
+	padding: 3px 6px 2px;
+	min-height: 25px;
+	flex-wrap: nowrap;
 }
 
-body.is-phone .wn-timeline-item-type-row.is-evo-top button.wn-card-importance-btn {
-	width: 22px;
-	min-width: 22px;
-	height: 20px;
-	min-height: 20px;
-	padding: 1px;
+body.is-phone .wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo .wn-timeline-item-type-row.is-evo-top {
+	padding-bottom: 3px;
+	min-height: 26px;
 }
 
 body.is-phone .wn-timeline-pending-card.has-continues-btn {

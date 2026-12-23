@@ -6,8 +6,8 @@ import {
 	type LoreRelationItem
 } from '../../../services/lore/LoreEvolutionModel';
 import type { LoreEditTabId } from '../../LoreEditModal';
-import { renderLoreEvolutionEditor } from './LoreEvolutionEditor';
-import { renderLoreRelationsEditor } from './LoreRelationsEditor';
+import { promoteEditedEvolutionGroups, renderLoreEvolutionEditor } from './LoreEvolutionEditor';
+import { promoteEditedRelationGroups, renderLoreRelationsEditor } from './LoreRelationsEditor';
 import type { LoreScopePickerData } from './LoreScopePicker';
 
 export interface LoreModalTabsShell {
@@ -146,7 +146,22 @@ export function renderLoreModalRelationsAndEvolutionTabs(options: {
 	getAttributeSuggestions: () => string[];
 	focusStageTitle?: string;
 	onChanged: () => void;
-}): { refreshEvolutionList: () => void } {
+}): { refreshEvolutionList: () => void; applyRecentEditOrder: () => void } {
+	const editedRelationTargets: string[] = [];
+	const editedEvolutionKeys: string[] = [];
+	const recordEditedKey = (list: string[], nextKey: string, prevKey?: string) => {
+		const prevNorm = (prevKey || '').trim().toLowerCase();
+		const nextNorm = nextKey.trim().toLowerCase();
+		if (prevNorm && prevNorm !== nextNorm) {
+			const prevIdx = list.indexOf(prevNorm);
+			if (prevIdx !== -1) list.splice(prevIdx, 1);
+		}
+		if (!nextNorm) return;
+		const existingIdx = list.indexOf(nextNorm);
+		if (existingIdx !== -1) list.splice(existingIdx, 1);
+		list.push(nextNorm);
+	};
+
 	let relationsFilterQuery = '';
 	const relationsStickyHeader = options.relationsPanel.createDiv({ cls: 'wn-lore-panel-sticky-header' });
 	const relationSectionSetting = new Setting(relationsStickyHeader)
@@ -162,7 +177,10 @@ export function renderLoreModalRelationsAndEvolutionTabs(options: {
 			scopePickerData: options.scopePickerData,
 			showEmptyHint: true,
 			filterQuery: relationsFilterQuery,
-			onChanged: options.onChanged
+			onChanged: options.onChanged,
+			onGroupEdited: (targetKey, prevTargetKey) => {
+				recordEditedKey(editedRelationTargets, targetKey, prevTargetKey);
+			}
 		});
 	};
 
@@ -200,7 +218,10 @@ export function renderLoreModalRelationsAndEvolutionTabs(options: {
 			attributeSuggestions: options.getAttributeSuggestions(),
 			focusStageTitle: options.focusStageTitle,
 			filterQuery: evolutionFilterQuery,
-			onChanged: options.onChanged
+			onChanged: options.onChanged,
+			onGroupEdited: (groupKey, prevGroupKey) => {
+				recordEditedKey(editedEvolutionKeys, groupKey, prevGroupKey);
+			}
 		});
 	};
 
@@ -227,5 +248,10 @@ export function renderLoreModalRelationsAndEvolutionTabs(options: {
 
 	renderEvolutionList();
 
-	return { refreshEvolutionList: renderEvolutionList };
+	const applyRecentEditOrder = () => {
+		promoteEditedRelationGroups(options.relations, editedRelationTargets);
+		promoteEditedEvolutionGroups(options.evolutions, editedEvolutionKeys);
+	};
+
+	return { refreshEvolutionList: renderEvolutionList, applyRecentEditOrder };
 }

@@ -2,7 +2,7 @@
 
 Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web novel writing.
 
-> This guide covers the current 4.3.2 feature set and requires Obsidian 1.8.7 or later. See [Releases](https://github.com/HatanoChihiro/obsidian-webnovel-assistant/releases) for published versions and installation files.
+> This guide covers the current 4.3.4 feature set and requires Obsidian 1.8.7 or later. See [Releases](https://github.com/HatanoChihiro/obsidian-webnovel-assistant/releases) for published versions and installation files.
 
 ## 📚 Table of Contents
 
@@ -1016,7 +1016,7 @@ When lore files or chapters already exist but lore highlighting, Workbench stati
 
 ###### Viewing and Editing Lore Cards
 
-Use **Settings → Writing Tools → Enable Lore Hover Cards** to control editor cards. Before this switch is explicitly set, desktop defaults to enabled and mobile to disabled; a manual setting applies across platforms. Hover over a lore name on desktop or tap it on mobile to view its card. Disabling cards keeps dashed annotations and navigation. Hover cards, Workbench cards, and Lore Overview share the three-tab edit dialog for base fields, evolution, exits, and relationships; headings and colon labels become separate fields. Lore cards show the latest state of each attribute and relationship with inline history expansion. Saving updates the source document. Borrowed series lore is read-only and must be edited in its source work.
+Use **Settings → Writing Tools → Enable Lore Hover Cards** to control editor cards. Before this switch is explicitly set, desktop defaults to enabled and mobile to disabled; a manual setting applies across platforms. Hover over a lore name on desktop or tap it on mobile to view its card. Turning this setting off disables both inline dashed underlines and hover popovers. On desktop, hover delays can be customized under **Settings → Writing Tools → Hover Card Display Delays**. Hover cards, Workbench cards, and Lore Overview share the three-tab edit dialog for base fields, evolution, exits, and relationships; headings and colon labels become separate fields. Lore cards show the latest state of each attribute and relationship with inline history expansion. Saving updates the source document. Borrowed series lore is read-only and must be edited in its source work.
 
 The board and Lore Overview also have a separate large-card preview setting (off by default), with controls for hover activation, persistence, and the maximum number of previews. It is independent of lore-name cards in the editor.
 
@@ -1039,7 +1039,7 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 - **Active Intervals & Separate Concurrent Arcs**: Displays only relationships that remain active at the latest story progress (hiding expired or ended relations), and renders multiple concurrent relationships between the same pair as separate curved lines.
 - **Theme-Harmonized Colors & Custom Styles**: Node type colors derive from the active theme's accent color (`oklch`, while keeping protagonist highlights), and support deep customization via CSS Snippets; copy and customize the [complete Lore Graph CSS snippet example](LORE_GRAPH_CSS_EXAMPLE.css), which applies to both the standalone graph and Workbench Full Lore Graph.
 - **Dynamic Interaction**: Double-click to jump to the character document, scroll wheel to zoom, and right-click to pan the canvas. Hover to highlight related nodes and edges.
-- **Node Lore Cards**: On desktop, hover over a node for one second to preview its lore card, then move the pointer into the card to keep reading or use its controls. Available in both the Workbench and standalone graph, controlled by **Settings → Writing Tools → Enable Lore Hover Cards**. Borrowed series lore remains read-only; dragging, panning, or zooming closes the card.
+- **Node Lore Cards**: On desktop, hover over a node to preview its lore card (hover delay can be customized under **Settings → Writing Tools → Hover Card Display Delays**), then move the pointer into the card to keep reading or use its controls. Available in both the Workbench and standalone graph, controlled by **Settings → Writing Tools → Enable Lore Hover Cards**. Borrowed series lore remains read-only; dragging, panning, or zooming closes the card.
 
 ##### How to Use
 
@@ -1562,7 +1562,7 @@ A:
    - **Multiple Works in a Library**: Enter parent directories such as `Novels/`, one per line, rather than an individual work or volume. For works under nested categories, use Novel Info or lore-folder markers to identify the work root so chapters and lore share the same work context.
 2. **Verify Lore Folder & Entry Format**:
    - Lore markdown files must be placed inside the `Lore/` (or `设定/`) directory under the book root.
-   - Use `## Level 2 Headings` for entries in category documents. A document without level-two headings becomes one entry named after its file. Add aliases in the content as needed. If only cards are missing, check **Enable Lore Hover Cards**; dashed annotations and card visibility are separate behaviors.
+   - Use `## Level 2 Headings` for entries in category documents. A document without level-two headings becomes one entry named after its file. Add aliases in the content as needed. Check that **Settings → Writing Tools → Enable Lore Hover Cards** is enabled (turning it off disables both inline dashed underlines and hover popovers).
 3. **Rebuild Lore Cache**:
    - Press `Ctrl/Cmd + P` to open the Command Palette and run **`WebNovel Assistant: Rebuild Lore Cache`**.
 
@@ -1670,6 +1670,7 @@ A:
 ## Related Documentation
 
 - [OBS Overlay CSS Guide](OBS_OVERLAY_CSS_GUIDE_EN.md)
+- [Full-Plugin Theme CSS Example](THEME_CSS_EXAMPLE.css)
 - [README](../README.md#english)
 
 ---

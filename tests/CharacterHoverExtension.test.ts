@@ -656,4 +656,172 @@ describe('character highlight cache', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('attaches lore category, type, and important attributes when available on entry metadata', () => {
+		const file = { path: 'Book/chapter.md' } as TFile;
+		const entries: Record<string, { file: TFile; heading: string; category?: string; type?: string; important?: boolean }> = {
+			Hero: { file, heading: 'Hero', category: '人物设定', type: '主角', important: true },
+			Town: { file, heading: 'Town', category: '地点设定' }
+		};
+		const manager = {
+			cacheVersion: 1,
+			getBookPathForFile: vi.fn(() => 'Book'),
+			getCharactersForBook: vi.fn(() => ['Hero', 'Town']),
+			getCharacterFile: vi.fn((_bookPath: string, name: string) => entries[name] ?? null)
+		};
+		const extension = buildCharacterHoverExtension({ workspace: {} } as App,
+			{ characterManager: manager } as unknown as CharacterHoverPlugin) as unknown as {
+			create(view: EditorView): { decorations: DecorationSet };
+		};
+		const text = 'Hero visits Town';
+		const view = {
+			state: { doc: EditorState.create({ doc: text }).doc, field: () => ({ file }) },
+			visibleRanges: [{ from: 0, to: text.length }]
+		} as unknown as EditorView;
+		const instance = extension.create(view);
+		const attrsList: Array<Record<string, string>> = [];
+		instance.decorations.between(0, text.length, (_from, _to, decoration) => {
+			attrsList.push(decoration.spec.attributes as Record<string, string>);
+		});
+		expect(attrsList).toHaveLength(2);
+		expect(attrsList[0]).toMatchObject({
+			'data-character': 'Hero',
+			'data-lore-category': '人物设定',
+			'data-lore-type': '主角',
+			'data-lore-important': 'true'
+		});
+		expect(attrsList[1]).toMatchObject({
+			'data-character': 'Town',
+			'data-lore-category': '地点设定'
+		});
+		expect(attrsList[1]['data-lore-type']).toBeUndefined();
+		expect(attrsList[1]['data-lore-important']).toBeUndefined();
+	});
+
+	it('uses stable per-line occurrence indices and defers CharacterHover rebuilds during IME composing', () => {
+		vi.useFakeTimers();
+		try {
+			const file = { path: 'Book/chapter.md' } as TFile;
+			const manager = {
+				cacheVersion: 1,
+				getBookPathForFile: vi.fn(() => 'Book'),
+				getCharactersForBook: vi.fn(() => ['Hero'])
+			};
+			const extension = buildCharacterHoverExtension({ workspace: {} } as App,
+				{ characterManager: manager } as unknown as CharacterHoverPlugin) as unknown as {
+				create(view: EditorView): {
+					decorations: DecorationSet;
+					update(update: ViewUpdate): void;
+					handleCompositionEnd(view: EditorView): void;
+					destroy(): void;
+				};
+			};
+			const initialState = EditorState.create({ doc: 'Hero met Hero\nHero left' });
+			const viewState = {
+				state: { doc: initialState.doc, field: () => ({ file }) },
+				visibleRanges: [{ from: 0, to: initialState.doc.length }],
+				composing: false,
+				dom: { ownerDocument: { defaultView: globalThis } },
+				dispatch: vi.fn()
+			};
+			const view = viewState as unknown as EditorView;
+			const instance = extension.create(view);
+			const readOccurrences = () => {
+				const list: string[] = [];
+				instance.decorations.between(0, viewState.state.doc.length, (_f, _t, d) => {
+					list.push(d.spec.attributes['data-character-occurrence'] as string);
+				});
+				return list;
+			};
+			expect(readOccurrences()).toEqual(['1', '2', '1']);
+
+			// Insert text at the start while composing: must not rebuild or dispatch
+			const tx = initialState.update({ changes: { from: 0, insert: 'Prefix ' } });
+			viewState.state = { doc: tx.state.doc, field: () => ({ file }) };
+			viewState.visibleRanges = [{ from: 0, to: tx.state.doc.length }];
+			viewState.composing = true;
+			instance.update({ view, docChanged: true, changes: tx.changes, transactions: [] } as unknown as ViewUpdate);
+			vi.advanceTimersByTime(300);
+			expect(viewState.dispatch).not.toHaveBeenCalled();
+
+			// Ending composition dispatches the deferred rebuild
+			viewState.composing = false;
+			instance.handleCompositionEnd(view);
+			expect(viewState.dispatch).toHaveBeenCalledTimes(1);
+			// After rebuild, per-line occurrence indices remain unchanged despite shifted offsets
+			const dispatchArg = viewState.dispatch.mock.calls[0][0] as { effects: import('@codemirror/state').StateEffect<null> };
+			instance.update({ view, transactions: [{ effects: [dispatchArg.effects] }] } as unknown as ViewUpdate);
+			expect(readOccurrences()).toEqual(['1', '2', '1']);
+			instance.destroy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('defers ProofreadingExtension and ChapterReferenceExtension dispatches while view.composing is true', () => {
+		vi.useFakeTimers();
+		try {
+			const file = { path: 'Book/chapter.md' } as TFile;
+			const proofPlugin = {
+				settings: { proofreading: { enabled: true } },
+				proofreadingManager: {
+					onRefresh: () => vi.fn(),
+					isFileInsideDictionary: () => false,
+					getMaxPatternLength: () => 10,
+					scan: () => []
+				}
+			} as unknown as WebNovelAssistantPlugin;
+			const proofExt = buildProofreadingExtension({ workspace: {} } as App, proofPlugin) as unknown as {
+				create(view: EditorView): { update(u: ViewUpdate): void; handleCompositionEnd(v: EditorView): void; destroy(): void };
+			};
+			const docState = EditorState.create({ doc: 'hello world' });
+			const proofViewState = {
+				state: { doc: docState.doc, field: () => ({ file }) },
+				visibleRanges: [{ from: 0, to: docState.doc.length }],
+				composing: true,
+				dom: { ownerDocument: { defaultView: globalThis } },
+				dispatch: vi.fn()
+			};
+			const proofInstance = proofExt.create(proofViewState as unknown as EditorView);
+			const tx = docState.update({ changes: { from: 0, insert: 'a' } });
+			proofViewState.state = { doc: tx.state.doc, field: () => ({ file }) };
+			proofInstance.update({ view: proofViewState, docChanged: true, changes: tx.changes, transactions: [] } as unknown as ViewUpdate);
+			vi.advanceTimersByTime(500);
+			expect(proofViewState.dispatch).not.toHaveBeenCalled();
+			proofViewState.composing = false;
+			proofInstance.handleCompositionEnd(proofViewState as unknown as EditorView);
+			expect(proofViewState.dispatch).toHaveBeenCalledTimes(1);
+			proofInstance.destroy();
+
+			const refPlugin = {
+				chapterReferenceService: {
+					onRefresh: () => vi.fn(),
+					isAnyReferenceEnabled: () => true,
+					getReferencesSync: () => [],
+					prefetchReferences: vi.fn()
+				}
+			} as unknown as WebNovelAssistantPlugin;
+			const refExt = buildChapterReferenceExtension({ workspace: {} } as App, refPlugin) as unknown as {
+				create(view: EditorView): { update(u: ViewUpdate): void; handleCompositionEnd(v: EditorView): void; destroy(): void };
+			};
+			const refViewState = {
+				state: { doc: docState.doc, field: () => ({ file }) },
+				visibleRanges: [{ from: 0, to: docState.doc.length }],
+				composing: true,
+				dom: { ownerDocument: { defaultView: globalThis } },
+				dispatch: vi.fn()
+			};
+			const refInstance = refExt.create(refViewState as unknown as EditorView);
+			refViewState.state = { doc: tx.state.doc, field: () => ({ file }) };
+			refInstance.update({ view: refViewState, docChanged: true, changes: tx.changes, transactions: [] } as unknown as ViewUpdate);
+			vi.advanceTimersByTime(500);
+			expect(refViewState.dispatch).not.toHaveBeenCalled();
+			refViewState.composing = false;
+			refInstance.handleCompositionEnd(refViewState as unknown as EditorView);
+			expect(refViewState.dispatch).toHaveBeenCalledTimes(1);
+			refInstance.destroy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

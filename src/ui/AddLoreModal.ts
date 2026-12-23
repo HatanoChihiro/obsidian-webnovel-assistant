@@ -79,6 +79,7 @@ export class AddLoreModal extends Modal {
 	private historyButtons: Array<{ button: ButtonComponent; action: 'use' | 'remove'; isAvailable?: boolean }> = [];
 	private templateContainerEl: HTMLElement | null = null;
 	private descriptionSetting: Setting | null = null;
+	private applyRecentEditOrder: (() => void) | null = null;
 	private saveSetting: Setting | null = null;
 	private saveButton: ButtonComponent | null = null;
 
@@ -588,7 +589,7 @@ export class AddLoreModal extends Modal {
 
 		// ==================== TAB 2 & 3: 关系与状态演变 ====================
 		this.refreshEvolutionAttrSuggestions();
-		const { refreshEvolutionList } = renderLoreModalRelationsAndEvolutionTabs({
+		const { refreshEvolutionList, applyRecentEditOrder } = renderLoreModalRelationsAndEvolutionTabs({
 			relationsPanel,
 			evolutionPanel,
 			panelsWrap,
@@ -600,6 +601,7 @@ export class AddLoreModal extends Modal {
 			onChanged: refreshTabLabels
 		});
 		this.refreshEvolutionListView = refreshEvolutionList;
+		this.applyRecentEditOrder = applyRecentEditOrder;
 
 		setActiveTab(this.activeTab);
 
@@ -658,6 +660,7 @@ export class AddLoreModal extends Modal {
 		this.templateContainerEl = null;
 		this.descriptionSetting = null;
 		this.refreshEvolutionListView = null;
+		this.applyRecentEditOrder = null;
 		this.evolutionAttrSuggestions = [];
 		this.saveSetting = null;
 		this.saveButton = null;
@@ -668,6 +671,7 @@ export class AddLoreModal extends Modal {
 	}
 
 	async saveLore(): Promise<boolean> {
+		this.applyRecentEditOrder?.();
 		let templateBody: string | undefined = undefined;
 		if (this.parsedTemplate && this.selectedTemplateFile) {
 			const cached = this.templateDraftCache.get(this.selectedTemplateFile.path);

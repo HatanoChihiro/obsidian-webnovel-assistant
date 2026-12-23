@@ -719,10 +719,10 @@ export class ForeshadowingBoardRenderer {
 		const firstTime = firstContent?.time || entry.createdAt || '';
 
 		if (firstSourceName) {
-			sourceNode.title = `${t('modal.first-marked-at', { name: firstSourceName }) || `首次标注于 ${firstSourceName}`}${firstTime ? ' · ' + firstTime : ''}`;
+			setTooltip(sourceNode, `${t('modal.first-marked-at', { name: firstSourceName }) || `首次标注于 ${firstSourceName}`}${firstTime ? ' · ' + firstTime : ''}`, { classes: ['wn-tooltip-left'] });
 		} else {
 			sourceNode.addClass('is-planned');
-			sourceNode.title = `${getForeshadowingStatusText('planned')}${firstTime ? ' · ' + firstTime : ''}`;
+			setTooltip(sourceNode, `${getForeshadowingStatusText('planned')}${firstTime ? ' · ' + firstTime : ''}`, { classes: ['wn-tooltip-left'] });
 		}
 
 		// 阶段/终结节点
@@ -737,7 +737,7 @@ export class ForeshadowingBoardRenderer {
 
 				const fileName = ChapterSorter.extractWikilinkDisplay(log.file);
 				const tooltip = `${fileName}${log.time ? ' · ' + log.time : ''}${log.note ? '\n' + log.note : ''}`;
-				node.title = tooltip;
+				setTooltip(node, tooltip, { classes: ['wn-tooltip-left'] });
 			});
 		} else if (hasLegacyRecovered) {
 			entry.recoveryFiles!.forEach((file, index) => {
@@ -747,7 +747,7 @@ export class ForeshadowingBoardRenderer {
 				setIcon(dot, 'circle');
 				const fileName = ChapterSorter.extractWikilinkDisplay(file);
 				const time = entry.recoveredAts && entry.recoveredAts[index] ? entry.recoveredAts[index] : '';
-				node.title = `${fileName}${time ? ' · ' + time : ''}`;
+				setTooltip(node, `${fileName}${time ? ' · ' + time : ''}`, { classes: ['wn-tooltip-left'] });
 			});
 		}
 
@@ -757,7 +757,7 @@ export class ForeshadowingBoardRenderer {
 			const tailNode = container.createDiv({ cls: 'wn-foreshadowing-step-item is-pending-tail' });
 			const tailDot = tailNode.createDiv({ cls: 'wn-foreshadowing-step-dot' });
 			setIcon(tailDot, 'circle');
-			tailNode.title = t('common.mark-final-recovered') || '待彻底回收';
+			setTooltip(tailNode, t('common.mark-final-recovered') || '待彻底回收');
 		}
 	}
 

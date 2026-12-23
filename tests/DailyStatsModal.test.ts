@@ -255,8 +255,11 @@ describe('DailyStatsModal and HistoryStatsModal daily details integration', () =
 
 		openSpy.mockRestore();
 
-		// Verify click on future heatmap cell does not have trigger
-		expect(futureHeat.some(c => (c.getAttribute('aria-label') || '').includes(futureDate))).toBe(false);
+		// Future heatmap cells show tooltip text via setTooltip (no HTML title) and are never interactive triggers
+		for (const cell of futureHeat) {
+			expect(cell.getAttribute('title')).toBeNull();
+			expect(cell.hasClass('wn-daily-stats-trigger')).toBe(false);
+		}
 
 		// Switch to week/month/year tabs -> columns must NOT be interactive daily triggers
 		for (const tab of ['week', 'month', 'year'] as const) {

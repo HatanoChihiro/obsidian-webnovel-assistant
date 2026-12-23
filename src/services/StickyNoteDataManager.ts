@@ -20,6 +20,7 @@ export class StickyNoteDataManager {
 	private notesFilePath: string;
 	private store: JsonSnapshotStore<StickyNoteState[]>;
 	private pendingRefreshTimers = new Set<number>();
+	private hasLoaded = false;
 
 	constructor(plugin: WebNovelAssistantPlugin) {
 		this.plugin = plugin;
@@ -66,6 +67,7 @@ export class StickyNoteDataManager {
 				this.notesData = this.validateNotes(canonical);
 				this.plugin.settings.notesData = this.notesData;
 				this.store.markClean(this.notesData);
+				this.hasLoaded = true;
 				return this.notesData;
 			}
 
@@ -87,15 +89,18 @@ export class StickyNoteDataManager {
 
 				if (this.notesData.length > 0) {
 					Logger.info('[StickyNoteDataManager] 从 notes-data.json 成功迁移数据');
+					this.hasLoaded = true;
 					this.store.markDirty();
 					await this.saveNotes(this.notesData);
 				} else {
 					Logger.warn('[StickyNoteDataManager] notes-data.json 数据为空或无效，放弃迁移');
 				}
 
+				this.hasLoaded = true;
 				return this.notesData;
 			}
 
+			this.hasLoaded = true;
 			return [];
 		} catch (error) {
 			Logger.error("[StickyNoteDataManager] 加载便签数据失败:", error);
@@ -112,6 +117,7 @@ export class StickyNoteDataManager {
 		if (this.plugin.settings) {
 			this.plugin.settings.notesData = this.notesData;
 		}
+		this.hasLoaded = true;
 		this.store.markClean(this.notesData);
 		if (this.plugin.isLayoutReady) {
 			this.syncFloatingNotes();
@@ -124,6 +130,18 @@ export class StickyNoteDataManager {
 	 * 保存便签数据
 	 */
 	async saveNotes(notes: StickyNoteState[]): Promise<void> {
+		if (
+			!this.hasLoaded &&
+			notes.length === 0 &&
+			Array.isArray(this.plugin.settings?.notesData) &&
+			this.plugin.settings.notesData.length > 0
+		) {
+			Logger.warn('[StickyNoteDataManager] 便签尚未完成加载，跳过空数组覆盖写回');
+			return;
+		}
+		if (notes.length > 0) {
+			this.hasLoaded = true;
+		}
 		const snapshot = notes.map(note => ({ ...note }));
 		this.notesData = snapshot;
 		await this.store.save(snapshot);

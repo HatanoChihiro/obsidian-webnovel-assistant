@@ -1,9 +1,9 @@
 import { showPluginNotice } from '../services/PluginNoticeService';
 import { Logger } from '../utils/Logger';
 import type { App } from 'obsidian';
-import { Component, MarkdownRenderer, TFile, setIcon, Modal, Setting } from 'obsidian';
+import { Component, MarkdownRenderer, TFile, setIcon, setTooltip, Modal, Setting } from 'obsidian';
 import type { StickyNoteState, ThemeScheme } from '../types/settings';
-import { hexToRgba } from '../utils/format';
+import { hexToRgba, resolveNoteSlotIndex } from '../utils/format';
 import { isDesktop } from '../utils/platform';
 import { t } from '../i18n';
 import {
@@ -292,6 +292,7 @@ export class FloatingStickyNote extends Component {
 				height: "450px",
 				color: theme.bg,
 				textColor: theme.text,
+				themeIndex,
 				isEditing: !options.file && !options.content,
 				isPinned: false,
 				zoomLevel: 1 
@@ -394,6 +395,7 @@ export class FloatingStickyNote extends Component {
 		const mainDoc = this.app.workspace.containerEl?.ownerDocument || activeDocument;
 		const modalEl = mainDoc.body.querySelector('.modal-container, .modal.mod-settings, .vertical-tabs-container, .modal-bg');
 		this.containerEl = mainDoc.body.createDiv({ cls: 'wn-my-floating-sticky-note' });
+		this.containerEl.setAttribute?.('tabindex', '-1');
 
 		if (modalEl) {
 			mainDoc.body.insertBefore(this.containerEl, modalEl);
@@ -443,10 +445,10 @@ export class FloatingStickyNote extends Component {
 		const floatingBtn = this.createButton(controlsEl, 'picture-in-picture-2', this.state.isFloating !== false);
 		floatingBtn.setAttribute('aria-label', t('common.note-hide-floating'));
 		const saveBtn = this.createButton(controlsEl, 'save');
-		saveBtn.title = t('common.note-save-content');
+		setTooltip(saveBtn, t('common.note-save-content'));
 		saveBtn.removeClass('is-active');
 		const syncBtn = this.state.filePath ? this.createButton(controlsEl, 'refresh-cw') : null;
-		if (syncBtn) syncBtn.title = t('common.note-sync-from-doc');
+		if (syncBtn) setTooltip(syncBtn, t('common.note-sync-from-doc'));
 		const toggleEditBtn = this.createButton(controlsEl, this.state.isEditing ? 'eye' : 'pencil');
 		this.toggleEditBtn = toggleEditBtn;
 		const paletteBtn = this.createButton(controlsEl, 'palette', false, 'wn-palette-btn-target');
@@ -534,15 +536,20 @@ export class FloatingStickyNote extends Component {
 
 	private createPalettePopup(parent: HTMLElement): HTMLElement {
 		const popupEl = parent.createDiv({ cls: 'wn-my-sticky-palette-popup' });
-		this.plugin.settings.noteThemes.forEach((theme: ThemeScheme) => {
+		this.plugin.settings.noteThemes.forEach((theme: ThemeScheme, index: number) => {
 			const swatch = popupEl.createDiv({ cls: 'wn-my-sticky-swatch' });
-			swatch.setCssStyles({ backgroundColor: theme.bg, color: theme.text });
+			swatch.dataset.noteSlot = String(index + 1);
+			swatch.setCssProps({
+				'--wn-note-fallback-bg': theme.bg,
+				'--wn-note-fallback-text': theme.text
+			});
 			swatch.innerText = "Aa"; 
 			
 			swatch.onclick = (e) => { 
 				e.stopPropagation();
 				this.state.color = theme.bg; 
 				this.state.textColor = theme.text; 
+				this.state.themeIndex = index;
 				this.updateVisuals(); 
 				this.saveState(); 
 				popupEl.classList.remove('is-active'); 
@@ -785,12 +792,20 @@ export class FloatingStickyNote extends Component {
 			? configuredFontSize
 			: 14;
 
-		// CSS 自定义属性通过 setCssProps 设置
+		const slotIndex = resolveNoteSlotIndex(this.state, this.plugin.settings.noteThemes);
+		if (slotIndex >= 0) {
+			this.containerEl.dataset.noteSlot = String(slotIndex + 1);
+		} else {
+			delete this.containerEl.dataset.noteSlot;
+		}
+
+		// CSS 自定义属性通过 setCssProps 注入回退值与透明度，避免内联覆盖主题色槽
 		this.containerEl.setCssProps({
 			"--wn-sticky-note-font-size": `${fontSize}px`,
-			"--note-bg-color": this.state.color,
-			"--note-bg-color-alpha": bgWithAlpha,
-			"--note-text-color": this.state.textColor || "#2C3E50",
+			"--wn-note-fallback-bg": this.state.color,
+			"--wn-note-fallback-bg-alpha": bgWithAlpha,
+			"--wn-note-fallback-text": this.state.textColor || "#2C3E50",
+			"--wn-note-opacity": String(this.plugin.settings.noteOpacity),
 		});
 		this.containerEl.classList.toggle('is-pinned', this.state.isPinned);
 	}

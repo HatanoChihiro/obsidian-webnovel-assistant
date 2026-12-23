@@ -8,6 +8,7 @@ export const DEFAULT_LORE_ABSENT_THRESHOLD = 15;
 export const DEFAULT_LORE_DISTRIBUTION_BUCKETS = 16;
 
 export type LoreAppearanceSortKey =
+	| 'default'
 	| 'totalMentions'
 	| 'chapterCount'
 	| 'firstAppearance'
@@ -269,6 +270,9 @@ export function sortLoreAppearanceRecords(
 	sortDir: LoreAppearanceSortDirection,
 	locale: string = 'zh'
 ): LoreAppearanceRecord[] {
+	if (sortKey === 'default') {
+		return [...records];
+	}
 	const collator = new Intl.Collator(locale.startsWith('zh') ? 'zh' : 'en', {
 		numeric: true,
 		sensitivity: 'base'

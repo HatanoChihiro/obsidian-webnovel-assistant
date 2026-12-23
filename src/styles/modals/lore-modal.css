@@ -431,8 +431,18 @@
 }
 
 .wn-add-lore-modal .wn-lore-scope-tilde {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	color: var(--text-muted);
+	flex-shrink: 0;
 	user-select: none;
+}
+
+.wn-add-lore-modal .wn-lore-scope-tilde svg {
+	width: 14px;
+	height: 14px;
+	stroke-width: 1.75px;
 }
 
 /* Evolution Stages Tab */

@@ -824,4 +824,55 @@ describe('SeriesLoreSharing - Same-Series Public Lore Subfolders', () => {
 		expect(currentA).toBe('');
 		expect(currentNew).toBe('三体宇宙');
 	});
+
+	it('should order local regular lore, local series lore, then sibling series lore by file tree order and trigger refresh only on change', async () => {
+		// Add a second local regular file in NovelA so we can test customSortOrder among regular files
+		const extraPath = 'NovelA/设定/补充设定.md';
+		await app.vault.create(extraPath, '## 补充词条\n描述\n');
+
+		// Put 补充设定 before 私有设定, and NovelB before NovelA
+		plugin.settings.customSortOrder = {
+			'NovelA/设定/补充设定.md': 1000,
+			'NovelA/设定/私有设定.md': 2000,
+			'NovelA/设定/系列': 500, // even if series folder is dragged above regular files, series still goes after regular
+			'NovelB': 1000,
+			'NovelA': 2000
+		};
+
+		await manager.rebuildCache();
+
+		const orderedA = manager.getLoreEntriesInFileOrder('NovelA');
+		const headingToPath = orderedA.map(e => `${e.file.path}::${e.heading}`);
+		// Segment 1: NovelA regular (补充设定 -> 私有设定)
+		const idxExtra = headingToPath.indexOf('NovelA/设定/补充设定.md::补充词条');
+		const idxPrivate = headingToPath.indexOf('NovelA/设定/私有设定.md::汪淼');
+		// Segment 2: NovelA local series (丁仪)
+		const idxLocalSeries = headingToPath.indexOf('NovelA/设定/系列/公共人物.md::丁仪');
+		// Segment 3: Sibling NovelB series (自然选择号)
+		const idxSiblingSeries = headingToPath.indexOf('NovelB/设定/系列/舰队.md::自然选择号');
+
+		expect(idxExtra).toBeGreaterThanOrEqual(0);
+		expect(idxPrivate).toBeGreaterThan(idxExtra);
+		expect(idxLocalSeries).toBeGreaterThan(idxPrivate);
+		expect(idxSiblingSeries).toBeGreaterThan(idxLocalSeries);
+
+		// refreshFileTreeOrder should return false and not trigger when order is unchanged
+		const triggerSpy = vi.spyOn(app.workspace, 'trigger').mockClear();
+		expect(manager.refreshFileTreeOrder()).toBe(false);
+		expect(triggerSpy).not.toHaveBeenCalled();
+
+		// Reorder NovelA regular files via customSortOrder -> should return true and trigger lore-updated
+		plugin.settings.customSortOrder = {
+			...plugin.settings.customSortOrder,
+			'NovelA/设定/私有设定.md': 1000,
+			'NovelA/设定/补充设定.md': 2000
+		};
+		expect(manager.refreshFileTreeOrder()).toBe(true);
+		expect(triggerSpy).toHaveBeenCalledWith('webnovel-workbench-lore-updated');
+
+		const reorderedA = manager.getLoreEntriesInFileOrder('NovelA').map(e => `${e.file.path}::${e.heading}`);
+		expect(reorderedA.indexOf('NovelA/设定/私有设定.md::汪淼')).toBeLessThan(
+			reorderedA.indexOf('NovelA/设定/补充设定.md::补充词条')
+		);
+	});
 });

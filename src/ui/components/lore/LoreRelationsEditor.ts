@@ -16,6 +16,57 @@ export interface LoreRelationsEditorOptions {
 	showEmptyHint?: boolean;
 	filterQuery?: string;
 	onChanged?: () => void;
+	onGroupEdited?: (targetKey: string, previousTargetKey?: string) => void;
+}
+
+/**
+ * Moves relation target groups edited during the current session to the end of `relations`
+ * (which renders at the top on next open) in their most-recent-edit order.
+ */
+export function promoteEditedRelationGroups(
+	relations: LoreRelationItem[],
+	editedTargets: readonly string[]
+): void {
+	if (editedTargets.length === 0 || relations.length <= 1) return;
+
+	const groups: Array<{ normTarget: string; items: LoreRelationItem[] }> = [];
+	const byTarget = new Map<string, { normTarget: string; items: LoreRelationItem[] }>();
+
+	for (const rel of relations) {
+		const normTarget = rel.target.trim().toLowerCase();
+		if (normTarget) {
+			let group = byTarget.get(normTarget);
+			if (!group) {
+				group = { normTarget, items: [] };
+				byTarget.set(normTarget, group);
+				groups.push(group);
+			}
+			group.items.push(rel);
+		} else {
+			groups.push({ normTarget: '', items: [rel] });
+		}
+	}
+
+	let changed = false;
+	for (const rawTarget of editedTargets) {
+		const normTarget = rawTarget.trim().toLowerCase();
+		if (!normTarget) continue;
+		const group = byTarget.get(normTarget);
+		if (!group) continue;
+		const idx = groups.indexOf(group);
+		if (idx !== -1 && idx !== groups.length - 1) {
+			groups.splice(idx, 1);
+			groups.push(group);
+			changed = true;
+		}
+	}
+
+	if (!changed) return;
+	const reorderedItems: LoreRelationItem[] = [];
+	for (const group of groups) {
+		reorderedItems.push(...group.items);
+	}
+	relations.splice(0, relations.length, ...reorderedItems);
 }
 
 interface RelationTargetGroup {
@@ -32,7 +83,7 @@ export function renderLoreRelationsEditor(
 	container: HTMLElement,
 	options: LoreRelationsEditorOptions
 ): void {
-	const { relations, existingLoreNames, scopePickerData, showEmptyHint, onChanged } = options;
+	const { relations, existingLoreNames, scopePickerData, showEmptyHint, onChanged, onGroupEdited } = options;
 	const normQuery = (options.filterQuery || '').trim().toLowerCase();
 
 	const matchesFilter = (group: RelationTargetGroup): boolean => {
@@ -86,7 +137,7 @@ export function renderLoreRelationsEditor(
 		onChanged?.();
 	};
 
-	const render = () => {
+	const render = (focusItem?: LoreRelationItem) => {
 		container.empty();
 		const groups = buildGroups();
 		onChanged?.();
@@ -101,16 +152,9 @@ export function renderLoreRelationsEditor(
 			return;
 		}
 
-		const promoteGroupToLatest = (targetGroup: RelationTargetGroup) => {
-			const idx = groups.indexOf(targetGroup);
-			if (idx !== -1 && idx !== groups.length - 1) {
-				groups.splice(idx, 1);
-				groups.push(targetGroup);
-			}
-		};
-
-		// Render newest-added / most-recently-edited target groups at the top while keeping `groups` in document order
+		// Render newest-added target groups at the top while keeping `groups` in document order
 		let renderedCount = 0;
+		const focusTarget: { input: HTMLInputElement | null } = { input: null };
 		for (let groupIdx = groups.length - 1; groupIdx >= 0; groupIdx--) {
 			const group = groups[groupIdx];
 			if (!matchesFilter(group)) continue;
@@ -138,8 +182,9 @@ export function renderLoreRelationsEditor(
 				value: group.target,
 				allowCustomValue: true,
 				onChange: (value) => {
+					const prevTarget = group.target;
 					group.target = value;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(value, prevTarget);
 					syncToFlatArray(groups);
 				}
 			});
@@ -179,9 +224,12 @@ export function renderLoreRelationsEditor(
 					value: rel.label,
 					placeholder: t('modal.lore-relation-label-placeholder')
 				});
+				if (focusItem && rel === focusItem) {
+					focusTarget.input = labelInputEl;
+				}
 				labelInputEl.addEventListener('input', (e) => {
 					rel.label = (e.target as HTMLInputElement).value;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(group.target);
 					syncToFlatArray(groups);
 				});
 
@@ -202,7 +250,7 @@ export function renderLoreRelationsEditor(
 					removeStepBtn.addEventListener('click', (e) => {
 						e.preventDefault();
 						group.items.splice(stepIdx, 1);
-						promoteGroupToLatest(group);
+						onGroupEdited?.(group.target);
 						syncToFlatArray(groups);
 						render();
 					});
@@ -240,13 +288,13 @@ export function renderLoreRelationsEditor(
 
 				timelineCheckbox.addEventListener('change', () => {
 					rel.showOnTimeline = timelineCheckbox.checked;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(group.target);
 					syncToFlatArray(groups);
 				});
 
 				removedTimelineCheckbox.addEventListener('change', () => {
 					rel.showRemovedOnTimeline = removedTimelineCheckbox.checked;
-					promoteGroupToLatest(group);
+					onGroupEdited?.(group.target);
 					syncToFlatArray(groups);
 				});
 
@@ -259,7 +307,7 @@ export function renderLoreRelationsEditor(
 							rel.showOnTimeline = undefined;
 						}
 						syncTimelineToggle();
-						promoteGroupToLatest(group);
+						onGroupEdited?.(group.target);
 						syncToFlatArray(groups);
 					}
 				});
@@ -286,7 +334,7 @@ export function renderLoreRelationsEditor(
 									rel.showRemovedOnTimeline = undefined;
 								}
 								syncRemovedTimelineToggle();
-								promoteGroupToLatest(group);
+								onGroupEdited?.(group.target);
 								syncToFlatArray(groups);
 							}
 						});
@@ -308,17 +356,18 @@ export function renderLoreRelationsEditor(
 						rel.showRemovedOnTimeline = undefined;
 					}
 					syncRemovedState();
-					promoteGroupToLatest(group);
+					onGroupEdited?.(group.target);
 					syncToFlatArray(groups);
 				});
 			});
 
 			addStepBtn.addEventListener('click', (e) => {
 				e.preventDefault();
-				group.items.push({ label: '', target: group.target });
-				promoteGroupToLatest(group);
+				const newItem: LoreRelationItem = { label: '', target: group.target };
+				group.items.push(newItem);
+				onGroupEdited?.(group.target);
 				syncToFlatArray(groups);
-				render();
+				render(newItem);
 			});
 		}
 
@@ -328,6 +377,8 @@ export function renderLoreRelationsEditor(
 				text: t('modal.lore-filter-empty')
 			});
 		}
+
+		focusTarget.input?.focus();
 	};
 
 	render();

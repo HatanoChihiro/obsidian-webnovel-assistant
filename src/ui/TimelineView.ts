@@ -379,6 +379,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 							initialSpan: expected,
 							nodeOptions: nodeRefOptions,
 							typeOptions,
+							configuredTypes,
 							onSubmit: async (payload) => {
 								const nextContent = await this.manager.updateSpan!(span.id, payload, actionFolder, expected);
 								if (!this.isRefreshCurrent(generation, actionFolder)) return;
@@ -528,7 +529,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 			cls: entry.timePending ? 'wn-timeline-time is-time-pending' : 'wn-timeline-time',
 			text: getTimelineNodeDisplayTime(entry)
 		});
-		timeEl.title = t('common.jump-to-entry');
+		setTooltip(timeEl, t('common.jump-to-entry'));
 		timeEl.onclick = async (e) => {
 			e.stopPropagation();
 			const timelineFile = this.manager.getTimelineFile(folder);

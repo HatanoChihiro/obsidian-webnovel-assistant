@@ -1,5 +1,5 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
-import { Modal, Setting, setIcon, type App } from 'obsidian';
+import { Modal, Setting, setIcon, setTooltip, type App } from 'obsidian';
 import type { TaskEntry, TaskSettings } from '../../types/task';
 import type { TaskManager } from '../../services/TaskManager';
 import { getTaskStatusText, getTaskTypeText } from '../../i18n/data-keys';
@@ -216,7 +216,7 @@ export class TaskBoardRenderer {
                     text: t('task.complete'),
                     cls: 'wn-task-complete-btn'
                 });
-                completeBtn.title = t('task.complete-confirm-title');
+                setTooltip(completeBtn, t('task.complete-confirm-title'));
                 completeBtn.onclick = (e) => {
                     e.stopPropagation();
                     new TaskCompleteConfirmModal(
@@ -243,7 +243,7 @@ export class TaskBoardRenderer {
                     text: t('task.abandon'),
                     cls: 'wn-task-abandon-btn'
                 });
-                abandonBtn.title = t('task.abandon-confirm-title');
+                setTooltip(abandonBtn, t('task.abandon-confirm-title'));
                 abandonBtn.onclick = (e) => {
                     e.stopPropagation();
                     new TaskAbandonConfirmModal(
@@ -283,7 +283,7 @@ export class TaskBoardRenderer {
         infoRow.createSpan({ text: entry.platform, cls: 'wn-task-card-platform' });
         infoRow.createSpan({ text: entry.position, cls: 'wn-task-card-position' });
         const cycleRow = card.createDiv({ cls: 'wn-task-card-cycle-row' });
-        cycleRow.createSpan({ text: `${entry.startDate} ~ ${entry.endDate}`, cls: 'wn-task-card-cycle' });
+        cycleRow.createSpan({ text: `${entry.startDate} › ${entry.endDate}`, cls: 'wn-task-card-cycle' });
 
         // Progress (if active)
         if (entry.status === 'active') {

@@ -54,3 +54,11 @@ body.is-phone .wn-settings-search-item {
 body:not(.is-phone) .wn-timeline-waterfall-sidebar.is-empty * {
 	display: none;
 }
+
+body.is-phone .setting-item.setting-item-heading.wn-settings-section-heading {
+	padding: 10px 12px;
+}
+
+body.is-phone .wn-settings-section-body {
+	padding: 0 12px 4px;
+}

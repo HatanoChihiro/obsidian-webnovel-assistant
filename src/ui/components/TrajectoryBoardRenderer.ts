@@ -18,6 +18,7 @@ import {
 	resolveSpanVisibleRange,
 	resolveVisibleRangeFromIndices
 } from './timeline/TimelineSpanLayout';
+import { renderLoreEvolutionChanges } from './timeline/TimelineEvolutionCardContent';
 import { getTimelineEvolutionColor, getTimelineTypeColor } from '../../utils/timelineColors';
 import { applyLoreBadgeColor, renderLoreBadges, type LoreBadgePlugin } from '../../utils/badge';
 import { TimelineLorePickerModal, TimelineTypePickerModal } from '../TimelineTypePickerModal';
@@ -1076,7 +1077,6 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			const { span, clippedStart, clippedEnd } = item.data;
 			const barCls = [
 				'wn-trajectory-span-bar',
-				span.important ? 'is-important' : '',
 				clippedStart ? 'is-clipped-start' : '',
 				clippedEnd ? 'is-clipped-end' : ''
 			].filter(Boolean).join(' ');
@@ -1095,7 +1095,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			const startLabel = resolveNodeLabel(span.startNode);
 			const endLabel = resolveNodeLabel(span.endNode);
 			const rangeText = startLabel && endLabel && startLabel !== endLabel
-				? `${startLabel} → ${endLabel}`
+				? `${startLabel} › ${endLabel}`
 				: (startLabel || endLabel);
 			if (rangeText) {
 				bar.createSpan({ cls: 'wn-trajectory-span-range', text: rangeText });
@@ -1605,14 +1605,10 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 
 		if (evoCard.changes.length > 0) {
 			const textDiv = event.createDiv({ cls: 'wn-trajectory-event-text is-lore-evolution' });
-			const chipsWrap = textDiv.createDiv({ cls: 'wn-trajectory-evo-chips' });
-			for (const ch of evoCard.changes) {
-				const isRemoved = ch.kind === 'attr_remove' || ch.kind === 'rel_remove';
-				chipsWrap.createSpan({
-					cls: `wn-trajectory-evo-chip${isRemoved ? ' is-removed' : ''}`,
-					text: ch.summary.replace(/^~~|~~$/g, '')
-				});
-			}
+			renderLoreEvolutionChanges(textDiv, evoCard.changes, {
+				wrapCls: 'wn-trajectory-evo-chips',
+				rowCls: 'wn-trajectory-evo-chip'
+			});
 		}
 
 		if (onOpenEvolutionCard) {

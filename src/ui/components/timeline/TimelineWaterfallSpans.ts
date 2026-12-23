@@ -165,7 +165,7 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 			const startLabel = resolveNodeLabel(span.startNode);
 			const endLabel = resolveNodeLabel(span.endNode);
 			const rangeText = startLabel && endLabel && startLabel !== endLabel
-				? `${startLabel} → ${endLabel}`
+				? `${startLabel} › ${endLabel}`
 				: (startLabel || endLabel);
 			const tooltipLines = [span.title];
 			if (rangeText) tooltipLines.push(rangeText);
@@ -192,10 +192,10 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 			const startLabel = getTimelineNodeDisplayTime(ref.entry);
 			const endLabel = resolveNodeLabel(ref.item.endNode);
 			const descPreview = (ref.item.description || '').split('\n')[0].trim();
-			const labelText = descPreview || `${startLabel} → ${endLabel}`;
+			const labelText = descPreview || `${startLabel} › ${endLabel}`;
 			const labelEl = railEl.createSpan({ cls: 'wn-timeline-span-rail-label' });
 			labelEl.createSpan({ cls: 'wn-timeline-span-rail-label-text', text: labelText });
-			const tooltipLines = [descPreview || startLabel, `${startLabel} → ${endLabel}`];
+			const tooltipLines = [descPreview || startLabel, `${startLabel} › ${endLabel}`];
 			setTooltip(labelEl, tooltipLines.join('\n'), { classes: ['wn-tooltip-left'] });
 
 			if (onEditItemEndNode) {

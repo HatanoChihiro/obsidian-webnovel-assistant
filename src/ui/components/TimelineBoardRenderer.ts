@@ -40,6 +40,7 @@ import { createCardImportanceButton } from './CardImportanceButton';
 import { setStickyNoteEditorContent } from './StickyNoteParagraphEditor';
 import { renderLoreBadges } from '../../utils/badge';
 import { renderTrajectoryMode } from './TrajectoryBoardRenderer';
+import { renderLoreEvolutionChanges } from './timeline/TimelineEvolutionCardContent';
 import {
 	buildLoreProgressContext,
 	collectTimelineEvolutionCards,
@@ -253,6 +254,7 @@ export class TimelineBoardRenderer {
 			new TimelineSpanModal(app, {
 				nodeOptions: nodeRefOptions,
 				typeOptions: allTypeOptions,
+				configuredTypes,
 				onSubmit: async (payload) => {
 					if (beforeSave && !(await beforeSave())) return;
 					onSaveStateChange(true);
@@ -272,6 +274,7 @@ export class TimelineBoardRenderer {
 				initialSpan: expectedSnapshot,
 				nodeOptions: nodeRefOptions,
 				typeOptions: allTypeOptions,
+				configuredTypes,
 				onSubmit: async (payload) => {
 					if (beforeSave && !(await beforeSave())) return;
 					onSaveStateChange(true);
@@ -596,7 +599,7 @@ export class TimelineBoardRenderer {
 					cls: entry.timePending ? 'wn-timeline-node-time-text is-time-pending' : 'wn-timeline-node-time-text',
 					text: displayTime
 				});
-				timeSpan.title = t('common.jump-to-entry');
+				setTooltip(timeSpan, t('common.jump-to-entry'));
 				timeSpan.onclick = async (e) => {
 					e.stopPropagation();
 					await openTimelineEntry(entry, entryIndex);
@@ -922,7 +925,7 @@ export class TimelineBoardRenderer {
 						).open();
 					};
 
-					// 顶部元信息行：设定徽章 -> 演变/退场徽章 -> 重要星标（同行垂直居中）
+					// 顶部元信息行：设定徽章 -> 演变/退场徽章（重要星标与持续图标置于右侧操作栏）
 					const topMetaRow = descShell.createDiv('wn-timeline-item-type-row is-evo-top');
 					renderLoreBadges(topMetaRow, [evoCard.loreName], bookFolder, plugin, true, 0, { colorizeByName: true });
 					topMetaRow.createSpan({
@@ -939,60 +942,62 @@ export class TimelineBoardRenderer {
 						descEl = descShell.createDiv(
 							`wn-timeline-item-desc is-lore-evolution${evoCard.important ? ' is-important' : ''}`
 						);
-						const chipsWrap = descEl.createDiv('wn-timeline-evo-chips');
-						for (const ch of evoCard.changes) {
-							const isRemoved = ch.kind === 'attr_remove' || ch.kind === 'rel_remove';
-							chipsWrap.createSpan({
-								cls: `wn-timeline-evo-chip${isRemoved ? ' is-removed' : ''}`,
-								text: ch.summary.replace(/^~~|~~$/g, '')
-							});
-						}
+						renderLoreEvolutionChanges(descEl, evoCard.changes, {
+							wrapCls: 'wn-timeline-evo-chips',
+							rowCls: 'wn-timeline-evo-chip'
+						});
 					}
 
-					if (plugin.characterManager?.toggleLoreEvolutionCardImportance && evoCard.sourceIndices.length > 0) {
-						createCardImportanceButton({
-							container: topMetaRow,
-							isImportant: Boolean(evoCard.important),
-							cardEl: descEl ?? descShell,
-							onToggle: async (nextImportant) => {
-								const previousImportant = Boolean(evoCard.important);
-								evoCard.important = nextImportant;
-								descShell.toggleClass('is-important', nextImportant);
-								onSaveStateChange(true);
-								try {
-									await plugin.characterManager.toggleLoreEvolutionCardImportance!(
-										evoCard.loreEntry,
-										evoCard.targetTab,
-										evoCard.sourceIndices,
-										nextImportant,
-										currentBookPath
-									);
-								} catch (err) {
-									evoCard.important = previousImportant;
-									descShell.toggleClass('is-important', previousImportant);
-									Logger.error('[TimelineBoard] 更新演变卡片重要状态失败:', err);
-									throw err;
-								} finally {
-									onSaveStateChange(false);
-								}
-							}
-						});
-					}
-					if (evoCard.endNodeLabel) {
-						descShell.addClass('has-continues-btn');
+					const hasImportanceBtn = Boolean(
+						plugin.characterManager?.toggleLoreEvolutionCardImportance && evoCard.sourceIndices.length > 0
+					);
+					const hasContinuesBtn = Boolean(evoCard.endNodeLabel);
+					if (hasImportanceBtn || hasContinuesBtn) {
 						const actionRail = descShell.createDiv({ cls: 'wn-timeline-item-actions' });
-						const continuesLabel = t('timeline.continues-to', { node: evoCard.endNodeLabel });
-						const continuesBtn = actionRail.createEl('button', {
-							type: 'button',
-							cls: 'clickable-icon wn-timeline-item-continues-btn'
-						});
-						continuesBtn.setAttr('aria-label', continuesLabel);
-						setTooltip(continuesBtn, continuesLabel);
-						setIcon(continuesBtn, 'arrow-right-from-line');
-						continuesBtn.onclick = (e: MouseEvent) => {
-							e.stopPropagation();
-							openLoreEditor();
-						};
+						if (hasImportanceBtn) {
+							createCardImportanceButton({
+								container: actionRail,
+								isImportant: Boolean(evoCard.important),
+								cardEl: descEl ?? descShell,
+								onToggle: async (nextImportant) => {
+									const previousImportant = Boolean(evoCard.important);
+									evoCard.important = nextImportant;
+									descShell.toggleClass('is-important', nextImportant);
+									onSaveStateChange(true);
+									try {
+										await plugin.characterManager.toggleLoreEvolutionCardImportance!(
+											evoCard.loreEntry,
+											evoCard.targetTab,
+											evoCard.sourceIndices,
+											nextImportant,
+											currentBookPath
+										);
+									} catch (err) {
+										evoCard.important = previousImportant;
+										descShell.toggleClass('is-important', previousImportant);
+										Logger.error('[TimelineBoard] 更新演变卡片重要状态失败:', err);
+										throw err;
+									} finally {
+										onSaveStateChange(false);
+									}
+								}
+							});
+						}
+						if (evoCard.endNodeLabel) {
+							descShell.addClass('has-continues-btn');
+							const continuesLabel = t('timeline.continues-to', { node: evoCard.endNodeLabel });
+							const continuesBtn = actionRail.createEl('button', {
+								type: 'button',
+								cls: 'clickable-icon wn-timeline-item-continues-btn'
+							});
+							continuesBtn.setAttr('aria-label', continuesLabel);
+							setTooltip(continuesBtn, continuesLabel);
+							setIcon(continuesBtn, 'arrow-right-from-line');
+							continuesBtn.onclick = (e: MouseEvent) => {
+								e.stopPropagation();
+								openLoreEditor();
+							};
+						}
 					}
 
 					descShell.addEventListener('click', (e) => {

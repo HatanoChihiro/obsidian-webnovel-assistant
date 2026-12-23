@@ -44,11 +44,9 @@
 	align-items: center;
 	gap: 12px;
 	padding: 10px 14px;
-	border-radius: 6px;
+	border-radius: var(--wn-glass-card-radius, 6px);
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border: none;
+	border: var(--wn-glass-card-border, none);
 	box-shadow: var(--wn-glass-card-shadow);
 	transition: background-color 0.15s ease, box-shadow 0.15s ease;
 	box-sizing: border-box;

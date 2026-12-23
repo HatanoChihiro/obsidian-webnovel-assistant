@@ -9,6 +9,7 @@ import type { TaskSettings } from '../types/task';
 import { VALIDATION_RULES, FLAT_OBS_KEYS, FLAT_IMMERSIVE_KEYS } from '../constants';
 import type { ValidationResult } from '../utils/validation';
 import { JsonSnapshotStore } from '../utils/JsonSnapshotStore';
+import { getPluginDir } from '../utils/platform';
 import { normalizeLoreTemplateHistory } from '../services/LoreTemplateService';
 import { sanitizeWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
 import {
@@ -48,6 +49,10 @@ export class SettingsManager {
 
 	private store: JsonSnapshotStore<Record<string, unknown>>;
 	private loadFailed = false;
+	private hasLoaded = false;
+	private lastHealthySerialized: string | null = null;
+	private lastBackedUpContent: string | null = null;
+	private lastHealthyMetrics: { historyCount: number; notesCount: number; hasCustomWorkspace: boolean } | null = null;
 
 	private validationRules: ValidationRule[] = [
 		{
@@ -126,7 +131,22 @@ export class SettingsManager {
 		this.store = new JsonSnapshotStore<Record<string, unknown>>({
 			write: async (content) => {
 				const snapshot = JSON.parse(content) as Record<string, unknown>;
+				const nextMetrics = this.extractDataMetrics(snapshot);
+				if (this.isSuspiciousDataReset(nextMetrics)) {
+					if (this.lastHealthySerialized) {
+						await this.writeBackupSafely(this.lastHealthySerialized);
+						await this.writeEmergencyBackupSafely('recovery', this.lastHealthySerialized);
+					}
+					Logger.error('[SettingsManager] 检测到疑似异常重置（核心历史/便签数据骤降为空），已自动备份并阻止覆盖 data.json');
+					showPluginNotice(t('notice.save-settings-failed'));
+					return;
+				}
+				if (this.lastHealthySerialized && this.lastHealthySerialized !== this.lastBackedUpContent) {
+					await this.writeBackupSafely(this.lastHealthySerialized);
+				}
 				await this.plugin.saveData(snapshot);
+				this.lastHealthySerialized = content;
+				this.lastHealthyMetrics = nextMetrics;
 			},
 			getSnapshot: () => {
 				if (this.plugin.settings) {
@@ -206,13 +226,210 @@ export class SettingsManager {
 		return this.loadFailed;
 	}
 
+	private getDataFilePaths(): { dataPath: string; backupPath: string } | null {
+		const adapter = this.plugin?.app?.vault?.adapter;
+		const configDir = this.plugin?.app?.vault?.configDir;
+		const manifest = this.plugin?.manifest;
+		if (
+			!adapter ||
+			typeof adapter.exists !== 'function' ||
+			typeof adapter.read !== 'function' ||
+			typeof adapter.write !== 'function' ||
+			typeof configDir !== 'string' ||
+			!manifest
+		) {
+			return null;
+		}
+		const dir = getPluginDir(this.plugin);
+		return {
+			dataPath: `${dir}/data.json`,
+			backupPath: `${dir}/data.json.bak`
+		};
+	}
+
+	private isNonEmptyRecord(value: unknown): value is Record<string, unknown> {
+		return Boolean(
+			value &&
+			typeof value === 'object' &&
+			!Array.isArray(value) &&
+			Object.keys(value as Record<string, unknown>).length > 0
+		);
+	}
+
+	private hasRecognizedSettingsKey(data: Record<string, unknown>): boolean {
+		for (const key of Object.keys(this.defaultSettings)) {
+			if (key in data) return true;
+		}
+		if (
+			'ranking' in data ||
+			'dailyHistory' in data ||
+			'noteColors' in data ||
+			'immersiveShowRankingProgress' in data
+		) {
+			return true;
+		}
+		for (const key of FLAT_IMMERSIVE_KEYS) {
+			if (key in data) return true;
+		}
+		for (const key of FLAT_OBS_KEYS) {
+			if (key in data) return true;
+		}
+		return false;
+	}
+
+	private async tryReadBackup(): Promise<Record<string, unknown> | null> {
+		const paths = this.getDataFilePaths();
+		if (!paths) return null;
+		try {
+			const adapter = this.plugin.app.vault.adapter;
+			if (!(await adapter.exists(paths.backupPath))) return null;
+			const raw = await adapter.read(paths.backupPath);
+			const parsed: unknown = JSON.parse(raw);
+			if (this.isNonEmptyRecord(parsed) && this.hasRecognizedSettingsKey(parsed)) {
+				return parsed;
+			}
+		} catch (error) {
+			Logger.warn('[SettingsManager] 读取 data.json.bak 备份失败:', error);
+		}
+		return null;
+	}
+
+	private extractDataMetrics(data: Record<string, unknown>): {
+		historyCount: number;
+		notesCount: number;
+		hasCustomWorkspace: boolean;
+	} {
+		const rawHistory = data.historyData;
+		const historyCount = rawHistory && typeof rawHistory === 'object' && !Array.isArray(rawHistory)
+			? Object.keys(rawHistory).length
+			: 0;
+		const notesCount = Array.isArray(data.notesData) ? data.notesData.length : 0;
+		const hasCustomWorkspace = Array.isArray(data.workspaceFolders)
+			&& data.workspaceFolders.length > 0
+			&& JSON.stringify(data.workspaceFolders) !== JSON.stringify(this.defaultSettings.workspaceFolders);
+		return { historyCount, notesCount, hasCustomWorkspace };
+	}
+
+	private isSuspiciousDataReset(nextMetrics: {
+		historyCount: number;
+		notesCount: number;
+		hasCustomWorkspace: boolean;
+	}): boolean {
+		if (!this.lastHealthyMetrics) return false;
+		if (this.lastHealthyMetrics.historyCount > 0 && nextMetrics.historyCount === 0) {
+			return true;
+		}
+		if (
+			this.lastHealthyMetrics.notesCount > 0 &&
+			this.lastHealthyMetrics.hasCustomWorkspace &&
+			nextMetrics.notesCount === 0 &&
+			!nextMetrics.hasCustomWorkspace
+		) {
+			return true;
+		}
+		return false;
+	}
+
+	private formatBackupTimestamp(): string {
+		const now = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+	}
+
+	private async writeEmergencyBackupSafely(prefix: 'recovery' | 'corrupted', rawContent: string): Promise<void> {
+		const paths = this.getDataFilePaths();
+		if (!paths || !rawContent) return;
+		const dir = paths.dataPath.replace(/\/data\.json$/, '');
+		const emergencyPath = `${dir}/data.json.${prefix}-${this.formatBackupTimestamp()}.bak`;
+		try {
+			await this.plugin.app.vault.adapter.write(emergencyPath, rawContent);
+		} catch (error) {
+			Logger.warn(`[SettingsManager] 写入紧急备份 ${emergencyPath} 失败:`, error);
+		}
+	}
+
+	private async preserveCorruptedDataFileSafely(): Promise<void> {
+		const paths = this.getDataFilePaths();
+		if (!paths) return;
+		try {
+			const adapter = this.plugin.app.vault.adapter;
+			if (!(await adapter.exists(paths.dataPath))) return;
+			const rawDisk = await adapter.read(paths.dataPath);
+			if (rawDisk && rawDisk.length > 0) {
+				await this.writeEmergencyBackupSafely('corrupted', rawDisk);
+			}
+		} catch (error) {
+			Logger.warn('[SettingsManager] 保留损坏 data.json 残片失败:', error);
+		}
+	}
+
+	private async writeBackupSafely(serialized: string): Promise<void> {
+		const paths = this.getDataFilePaths();
+		if (!paths || !serialized || serialized === this.lastBackedUpContent) return;
+		try {
+			await this.plugin.app.vault.adapter.write(paths.backupPath, serialized);
+			this.lastBackedUpContent = serialized;
+		} catch (error) {
+			Logger.warn('[SettingsManager] 写入 data.json.bak 备份失败:', error);
+		}
+	}
+
+	private async restoreFromBackupData(backup: Record<string, unknown>): Promise<AccurateCountSettings> {
+		let restored = this.buildNormalizedSettings(backup);
+		const validation = this.validateSettings(restored);
+		if (!validation.valid) {
+			restored = this.fixInvalidSettings(restored);
+		}
+		this.settings = restored;
+		this.plugin.settings = restored;
+		this.loadFailed = false;
+		this.hasLoaded = true;
+		const serialized = JSON.stringify(this.settings);
+		this.lastHealthySerialized = serialized;
+		this.lastHealthyMetrics = this.extractDataMetrics(this.settings as unknown as Record<string, unknown>);
+		this.store.markClean(this.settings as unknown as Record<string, unknown>);
+		await this.plugin.saveData({ ...this.settings });
+		Logger.warn('[SettingsManager] 已从 data.json.bak 自动恢复作者数据');
+		return this.settings;
+	}
+
 	async loadSettings(): Promise<AccurateCountSettings> {
+		const paths = this.getDataFilePaths();
 		try {
 			const data: unknown = await this.plugin.loadData();
+
+			if (!this.isNonEmptyRecord(data)) {
+				const dataFileExists = paths ? await this.plugin.app.vault.adapter.exists(paths.dataPath) : false;
+				if (dataFileExists) {
+					const backup = await this.tryReadBackup();
+					if (backup) {
+						await this.preserveCorruptedDataFileSafely();
+						return await this.restoreFromBackupData(backup);
+					}
+					Logger.warn('[SettingsManager] 检测到已存在的 data.json 为空或无效，且无可用备份，已启用防覆盖写保护');
+					showPluginNotice(t('notice.load-settings-failed'));
+					this.loadFailed = true;
+					this.settings = this.mergeSettings({});
+					this.store.markClean(this.settings as unknown as Record<string, unknown>);
+					return this.settings;
+				}
+				if (paths) {
+					const backup = await this.tryReadBackup();
+					if (backup) {
+						return await this.restoreFromBackupData(backup);
+					}
+				}
+			}
+
+			if (this.isNonEmptyRecord(data)) {
+				this.lastHealthySerialized = JSON.stringify(data);
+				this.lastHealthyMetrics = this.extractDataMetrics(data);
+			}
 
 			this.settings = this.buildNormalizedSettings(data);
 			this.store.markClean(this.settings as unknown as Record<string, unknown>);
 			this.loadFailed = false;
+			this.hasLoaded = true;
 
 			const validation = this.validateSettings(this.settings);
 			if (!validation.valid) {
@@ -221,9 +438,27 @@ export class SettingsManager {
 				await this.saveSettings();
 			}
 
+			if (this.isNonEmptyRecord(data)) {
+				this.lastHealthySerialized = JSON.stringify(this.settings);
+				this.lastHealthyMetrics = this.extractDataMetrics(this.settings as unknown as Record<string, unknown>);
+				if (paths) {
+					const healthySnapshot = this.lastHealthySerialized;
+					void this.plugin.app.vault.adapter.exists(paths.backupPath).then(exists => {
+						if (!exists && healthySnapshot) {
+							return this.writeBackupSafely(healthySnapshot);
+						}
+					}).catch(() => {});
+				}
+			}
+
 			return this.settings;
 		} catch (error) {
 			Logger.error('[SettingsManager] 加载设置失败:', error);
+			const backup = await this.tryReadBackup();
+			if (backup) {
+				await this.preserveCorruptedDataFileSafely();
+				return await this.restoreFromBackupData(backup);
+			}
 			showPluginNotice(t('notice.load-settings-failed'));
 			this.loadFailed = true;
 			this.settings = this.mergeSettings({});
@@ -236,13 +471,21 @@ export class SettingsManager {
 	 * 从磁盘热重载外部同步工具写入的设置，不触发写回以避免多端同步死循环
 	 */
 	public async reloadExternalSettings(): Promise<boolean> {
-		if (this.store.isWriting) return false;
+		if (this.store.isDirty()) return false;
 
 		let data: unknown;
 		try {
 			data = await this.plugin.loadData();
 		} catch (error) {
 			Logger.warn('[SettingsManager] 外部设置重载失败，保留当前内存状态:', error);
+			return false;
+		}
+
+		// 二次检查：防止 await loadData() 期间本地刚发起新的保存（如退出沉浸模式连续落盘）
+		if (this.store.isDirty()) return false;
+
+		if (!this.isNonEmptyRecord(data) || !this.hasRecognizedSettingsKey(data)) {
+			Logger.warn('[SettingsManager] 外部设置快照为空或缺少有效设置键，已忽略外部重载');
 			return false;
 		}
 
@@ -255,18 +498,37 @@ export class SettingsManager {
 
 		const current = this.plugin.settings ?? this.settings;
 		this.stripStaleKeys(current as unknown as Record<string, unknown>);
+
+		if (!this.loadFailed) {
+			const currentHasHistory = Boolean(current.historyData && Object.keys(current.historyData).length > 0);
+			const currentHasNotes = Array.isArray(current.notesData) && current.notesData.length > 0;
+			const nextHasHistory = Boolean(next.historyData && Object.keys(next.historyData).length > 0);
+			const nextHasNotes = Array.isArray(next.notesData) && next.notesData.length > 0;
+			if (currentHasHistory && currentHasNotes && !nextHasHistory && !nextHasNotes) {
+				Logger.warn('[SettingsManager] 外部设置快照同时清空了历史统计与便签数据，已拒绝覆盖');
+				return false;
+			}
+		}
+
 		if (!this.loadFailed && JSON.stringify(next) === JSON.stringify(current)) {
 			return false;
 		}
 
 		this.loadFailed = false;
+		this.hasLoaded = true;
 		this.settings = next;
 		this.plugin.settings = next;
+		this.lastHealthySerialized = JSON.stringify(this.settings);
+		this.lastHealthyMetrics = this.extractDataMetrics(this.settings as unknown as Record<string, unknown>);
 		this.store.markClean(this.settings as unknown as Record<string, unknown>);
 		return true;
 	}
 
 	async saveSettings(): Promise<void> {
+		if (!this.hasLoaded) {
+			Logger.warn('[SettingsManager] 跳过保存：设置尚未完成初始加载，已启用防覆盖写保护');
+			return;
+		}
 		if (this.loadFailed) {
 			Logger.warn('[SettingsManager] 跳过保存：设置加载曾失败，已启用防覆盖写保护');
 			return;
@@ -279,6 +541,10 @@ export class SettingsManager {
 	}
 
 	async flush(): Promise<void> {
+		if (!this.hasLoaded) {
+			Logger.warn('[SettingsManager] 跳过保存：设置尚未完成初始加载，已启用防覆盖写保护');
+			return;
+		}
 		if (this.loadFailed) {
 			Logger.warn('[SettingsManager] 跳过保存：设置加载曾失败，已启用防覆盖写保护');
 			return;
@@ -570,6 +836,7 @@ export class SettingsManager {
 
 	async updateSettings(partial: Partial<AccurateCountSettings>): Promise<void> {
 		const plugin = this.plugin;
+		this.hasLoaded = true;
 		const current = plugin.settings || this.settings;
 		const updated = this.deepMerge(
 			current as unknown as Record<string, unknown>,

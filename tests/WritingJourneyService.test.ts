@@ -52,6 +52,7 @@ vi.mock('obsidian', () => ({
 	TAbstractFile: class {},
 	parseYaml: parseYamlMock,
 	setIcon: vi.fn(),
+	setTooltip: vi.fn(),
 	MarkdownView: MockMarkdownView
 }));
 
@@ -1102,7 +1103,7 @@ describe('WritingJourneyBoardRenderer Search Matching', () => {
 		const displayInfo = WritingJourneyBoardRenderer.getEventDisplayInfo(statusWithCount);
 		expect(displayInfo.detailText).toContain('3,500');
 		expect(displayInfo.detailText).toContain('字');
-		expect(displayInfo.detailText).toBe('Status:draft → Status:completed (3,500 字)');
+		expect(displayInfo.detailText).toBe('Status:draft › Status:completed (3,500 字)');
 
 		// Search matches formatted word count
 		expect(WritingJourneyBoardRenderer.matchesQuery(statusWithCount, '3,500')).toBe(true);
@@ -1120,7 +1121,7 @@ describe('WritingJourneyBoardRenderer Search Matching', () => {
 			toStatus: 'completed'
 		};
 		const displayNoCount = WritingJourneyBoardRenderer.getEventDisplayInfo(statusWithoutCount);
-		expect(displayNoCount.detailText).toBe('Status:draft → Status:completed');
+		expect(displayNoCount.detailText).toBe('Status:draft › Status:completed');
 	});
 
 	it('should match localized move events by change type and chapter title', () => {

@@ -8,64 +8,64 @@
 
 /* 1. 错词 (Zigzag) */
 .wn-proofreading-wrong {
-	background-image: linear-gradient(135deg, transparent 45%, var(--text-error) 45%, var(--text-error) 55%, transparent 55%);
+	background-image: linear-gradient(135deg, transparent 45%, var(--wn-proofreading-wrong-color, var(--text-error)) 45%, var(--wn-proofreading-wrong-color, var(--text-error)) 55%, transparent 55%);
 	background-position: left bottom;
 	background-repeat: repeat-x;
 	background-size: 6px 3px;
 }
 
 .wn-proofreading-wrong:hover {
-	background-color: color-mix(in srgb, var(--text-error) 15%, transparent);
+	background-color: var(--wn-proofreading-wrong-hover-bg, color-mix(in srgb, var(--text-error) 15%, transparent));
 }
 
 /* 2. 敏感词 (Thick Dotted) */
 .wn-proofreading-sensitive {
-	border-bottom: 2px dotted var(--text-warning);
+	border-bottom: 2px dotted var(--wn-proofreading-sensitive-color, var(--text-warning));
 	padding-bottom: 1px;
 }
 
 .wn-proofreading-sensitive:hover {
-	background-color: color-mix(in srgb, var(--text-warning) 15%, transparent);
+	background-color: var(--wn-proofreading-sensitive-hover-bg, color-mix(in srgb, var(--text-warning) 15%, transparent));
 }
 
 /* 3. 近义词 (Solid underline) */
 .wn-proofreading-synonym {
-	border-bottom: 2px solid var(--interactive-accent);
+	border-bottom: 2px solid var(--wn-proofreading-synonym-color, var(--interactive-accent));
 	padding-bottom: 1px;
 }
 
 .wn-proofreading-synonym:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	background-color: var(--wn-proofreading-synonym-hover-bg, color-mix(in srgb, var(--interactive-accent) 18%, transparent));
 }
 
 /* 4. 的地得语法 (Double Solid) */
 .wn-proofreading-grammar {
-	border-bottom: 2px double var(--text-muted);
+	border-bottom: 2px double var(--wn-proofreading-grammar-color, var(--text-muted));
 	padding-bottom: 1px;
 }
 
 .wn-proofreading-grammar:hover {
-	background-color: color-mix(in srgb, var(--text-muted) 15%, transparent);
+	background-color: var(--wn-proofreading-grammar-hover-bg, color-mix(in srgb, var(--text-muted) 15%, transparent));
 }
 
 /* 5. 标点符号 (Dashed) */
 .wn-proofreading-punctuation {
-	border-bottom: 2px dashed var(--interactive-accent);
+	border-bottom: 2px dashed var(--wn-proofreading-punctuation-color, var(--interactive-accent));
 	padding-bottom: 1px;
 }
 
 .wn-proofreading-punctuation:hover {
-	background-color: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+	background-color: var(--wn-proofreading-punctuation-hover-bg, color-mix(in srgb, var(--interactive-accent) 15%, transparent));
 }
 
 /* ========== Proofreading Popover ========== */
 .wn-proofreading-popover {
 	position: fixed;
 	z-index: var(--layer-popover, 1000);
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+	background: var(--wn-popover-bg, var(--background-primary));
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	border-radius: var(--wn-popover-radius, 8px);
+	box-shadow: var(--wn-popover-shadow, 0 4px 16px rgba(0, 0, 0, 0.18));
 	padding: 10px 14px;
 	max-width: 320px;
 	min-width: 200px;
@@ -81,6 +81,10 @@
 	flex-direction: column;
 	gap: 8px;
 	animation: wn-fade-in 0.15s ease;
+}
+
+.wn-proofreading-popover:focus:not(:focus-visible) {
+	outline: none;
 }
 
 body.is-phone .wn-proofreading-popover {

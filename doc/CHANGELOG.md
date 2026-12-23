@@ -1,3 +1,73 @@
+## 🛠 v4.3.4
+
+### 功能优化
+
+- **全插件样式变量全面开放**：统一梳理并开放卡片表面、重要星标、浮层、便签壳体与色槽（支持明暗双模式接管）、护眼模式背景、沉浸模式画布与顶栏、编辑器各类标记及数据图表等样式变量，并附完整示例文件 `doc/THEME_CSS_EXAMPLE.css`，编写或分享自定义主题无需再通过高权重覆写。
+- **正文设定匹配支持按分类与类型区分样式**：正文中的设定关联标记新增分类、类型与重要度属性，方便为人物、地点、道具或主角等不同类别分别定制显示样式。
+- **多分类色盘扩展与饱和度调节**：时间线、设定图谱与设定轨迹的多分类配色扩展为更多不重复色彩，并支持通过主题变量整体调整锚点色与饱和度范围，无需逐一指定颜色。
+- **设定演变卡片内容可读性优化**：在时间线与设定轨迹中，将演变卡片条目调整为满宽无边框柔底排版，突出新状态与关系对象名，并使用纤细右尖角区分前后变化。
+- **设定看板默认排序遵循文件树顺序**：设定看板卡片、顶部设定文件选项卡及出场统计（新增「默认」排序）默认按文件浏览器中的文件树顺序与文档内书写顺序排列，系列设定统一置后，并在调整文件树顺序后实时同步。
+- **出场统计设定词条交互统一**：桌面端悬停出场统计中的设定名可弹出设定悬浮卡片（支持预览、星标与进入编辑），直接点击则快速跳转至对应设定文档；移动端保持直接点击跳转以避免误触。
+- **自定义悬停卡片显示延迟**：在「创作辅助」设置中新增「悬停卡片显示延迟」分组，支持独立调节正文设定与引用、看板设定（含设定关系图谱节点）、设定卡片大预览及校对提示卡片的桌面端悬停延迟，并提供一键恢复默认。
+- **设置页分组折叠与排版精简**：设置页各功能区子标题默认自动折叠（搜索定位时自动展开），并重组通用、排版、校对、沉浸模式与数据输出的分组层级，同时精简了冗余的设置说明文案。
+- **悬浮提示样式与无障碍文案统一**：全插件悬浮提示统一采用 Obsidian 原生样式，消除按钮双重提示，并统一同类操作的无障碍提示文案。
+- **数据自动备份与防重置保护**：写入插件数据前自动保留 `data.json.bak` 备份，检测到异常空快照或核心统计/便签被意外清空时自动拦截并生成紧急备份；若启动时数据文件损坏或为空，优先从备份自动恢复并保留原损坏文件。
+- **工作台滚动与沉浸模式打字性能优化**：移除工作台大量卡片的逐卡毛玻璃模糊以消除滚动卡顿与卡片随机空白；优化打字机定位与正文设定词高亮刷新策略，降低沉浸模式连续输入的 CPU 与布局开销。
+- **沉浸模式兼容主题全局背景透出**：沉浸模式画布改为透明叠加且不再强行覆盖面板底色，使带全局背景图的主题（如 Blue Topaz）在沉浸模式下与普通模式一致地自然透出背景。
+
+### Bug 修复
+
+- 修复章节卡片标记为重要后，底部徽章区域的高亮边框比标题与正文区域更亮的问题。
+- 修复任务看板在窗口缩小后卡片无法撑满分栏宽度、与分组标题不对齐的问题。
+- 修复大事件新建／编辑弹窗中类型选项颜色与时间线卡片、轴线及修改事件类型弹窗不一致的问题。
+- 修复时间线看板中事件卡片与演变卡片正文右侧留白明显大于待排卡片的问题。
+- 修复窄屏（含手机端）时间线演变卡片中设定与类型徽章挤压星标导致换行的问题。
+- 修复从创作主页切回原本处于编辑状态的文档时，文档视图模式未能恢复而被留在阅读模式的问题。
+- 修复开启全局排版后，非中文默认名或未显式指定路径的创作主页被误套用正文行宽限制，导致主页贴左仅显示半宽并塌缩为单列的问题。
+- 修复在设定悬浮卡片中切换「最新状态」与「本章状态」时，卡片高度瞬间收缩导致悬浮卡片误自动关闭的问题。
+- 修复开启打字机模式时，点击设定、引用或校对悬浮卡片（以及悬浮便签边缘区域）导致编辑区闪烁、非当前行淡化效果消失的问题。
+- 修复向末尾缺少 `---` 分隔线的伏笔文档追加新伏笔时，新条目与上一条伏笔合并而无法在伏笔看板中独立显示的问题。
+- 修复退出沉浸模式或外部同步瞬时读写冲突时，可能导致插件设置、写作统计与便签数据被重置为默认的问题。
+- 修复中文输入法拼字期间，编辑器高亮与打字机居中刷新可能打断组合输入并导致光标跳回段首的问题。
+- 修复在沉浸模式中打开并关闭开发者工具后退出沉浸模式，窗口右上角关闭按钮可能消失的问题。
+- 修正「开启设定悬浮卡片」说明文案，准确反映关闭后同时移除正文虚线下划线与卡片弹出的实际行为。
+- 修复在设定弹窗中编辑状态演变或关系分组时，输入过程中当前分组立即跳到顶部打断连续编辑的问题，改为保存后再更新置顶顺序并在新增变化时自动聚焦输入框。
+
+### English Changelog
+
+#### Improvements
+
+- **Full-Plugin CSS Theme Customization**: Unified and exposed CSS custom properties across stateless cards, importance highlights, popovers, sticky note shells and light/dark color slots, eye-care backgrounds, immersive mode canvas/panels/top bar, editor decorations, and charts, accompanied by a complete reference snippet (`doc/THEME_CSS_EXAMPLE.css`).
+- **Per-Category and Per-Type Lore Styling in Manuscripts**: Inline lore matches now carry category, type, and importance metadata attributes, allowing themes and snippets to style characters, locations, items, or key entries differently.
+- **Expanded Multi-Category Palette & Saturation Knobs**: Expanded timeline, lore graph, and trajectory palettes with golden-angle stepping to reduce color collisions when categories or entities grow, while exposing anchor and chroma bounds for cohesive theme-wide styling.
+- **Improved Evolution Card Readability**: Redesigned lore evolution entries in Timeline and Trajectory views as full-width borderless soft strips with clear visual hierarchy highlighting new values and relation targets, connected by subtle chevrons.
+- **File-Tree Default Sorting for Lore Board**: Lore Board cards, top lore file tabs, and Appearance Statistics (with a new "Default" sort option) now follow actual File Explorer tree order and intra-file heading order by default, placing series lore at the end and staying in sync when files are reordered.
+- **Consistent Lore Name Interaction in Appearance Statistics**: On desktop, hovering a lore name in Appearance Statistics now opens the standard lore hover card (with preview, star, and edit actions) while clicking jumps directly to the source lore document; on mobile, tapping jumps directly to avoid accidental popovers.
+- **Customizable Hover Card Display Delays**: Added a "Hover Card Display Delays" section under Creative settings to independently tune desktop hover delays for editor lore & references, board lore (including relation graph nodes), lore card large previews, and proofreading popovers, with a one-click reset to defaults.
+- **Collapsible Settings Sub-Sections & Streamlined Copy**: Sub-sections across Settings now collapse by default (auto-expanding on Settings Search navigation), with reorganized grouping for General, Typography, Proofreading, Immersive Mode, and Data & Output, plus more concise setting descriptions.
+- **Unified Native Tooltips & Accessible Labels**: Standardized hover tooltips plugin-wide on Obsidian's native tooltip style, eliminating duplicate browser tooltips and unifying accessible labels across equivalent actions.
+- **Automatic Data Backup & Reset Protection**: Automatically keeps a rolling `data.json.bak` backup before saving plugin data, blocks suspicious empty or wiped snapshots with timestamped emergency backups, and auto-recovers from backup while preserving corrupted files on startup.
+- **Workbench Scrolling & Immersive Typing Performance**: Removed per-card backdrop blur across high-density workbench boards to eliminate scroll lag and blank cards on macOS/wallpaper themes, and reduced layout reflows and DOM churn during typing in Typewriter Mode and inline lore highlighting.
+- **Theme Global Wallpaper Compatibility in Immersive Mode**: Made the immersive canvas overlay transparent and stopped overriding panel backgrounds so global workspace wallpapers from themes such as Blue Topaz show through naturally.
+
+#### Bug Fixes
+
+- Fixed an issue where the highlight outline on important chapter cards appeared brighter around the bottom badge area than around the header and synopsis.
+- Fixed an issue where Task Board cards stopped stretching to fill their grid columns when resizing the window, leaving uneven gaps and misalignment with group headers.
+- Fixed an issue where type badge colors in the major event create/edit modal did not match timeline cards, axis bars, or the event type picker modal.
+- Fixed an issue where event cards and lore evolution cards in the Timeline board had noticeably wider right-side text spacing than pending cards.
+- Fixed an issue where lore and evolution badges in Timeline evolution cards pushed the importance star onto a new line on narrow screens (including mobile).
+- Fixed an issue where returning from the Creative Homepage to a document previously in editing mode left the document stuck in Reading Mode instead of restoring its original view mode.
+- Fixed an issue where enabling global typography applied body line-width limits to the Creative Homepage when using non-Chinese default names or unconfigured homepage paths, pinning it to the left at half width and collapsing it into a single column.
+- Fixed an issue where toggling between "Latest State" and "Chapter State" inside a lore hover popover transiently shrank the card height and caused the popover to auto-close unexpectedly.
+- Fixed an issue in Typewriter Mode where clicking inside lore, reference, or proofreading hover popovers (or the edges of floating sticky notes) caused the editor to flicker and lose unfocused-line dimming.
+- Fixed an issue where appending a new foreshadowing entry to a foreshadowing file without a trailing `---` separator merged it into the previous entry instead of displaying it as a separate card.
+- Fixed an issue where exiting Immersive Mode or transient external sync reads could reset plugin settings, writing statistics, and sticky notes to defaults.
+- Fixed an issue where inline decorations or typewriter centering during IME composition could interrupt input and jump the caret back to the start of the paragraph.
+- Fixed an issue where opening and closing DevTools in Immersive Mode before exiting could leave the window's top-right close button hidden.
+- Corrected the "Enable Lore Hover Cards" setting description across all locales to match its actual behavior of disabling both editor underlines and hover cards when turned off.
+- Fixed an issue in the Lore modal where editing an evolution or relation group immediately jumped it to the top mid-edit; pinning is now deferred until save, and adding a new change automatically focuses its input.
+
 ## 🛠 v4.3.3
 
 ### 功能优化

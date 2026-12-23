@@ -4,6 +4,7 @@ import { TFile, TFolder, type MarkdownView, normalizePath, parseYaml } from 'obs
 import type { WebNovelAssistantPlugin, SeriesLoreRenameResult } from '../types/plugin';
 import { getDefaultFileName, getDefaultFileNameCandidates, getLoreLabel } from '../i18n/data-keys';
 import { findBookRoot, getCandidateNames, isCandidateSubpath } from '../utils/path';
+import { createFileTreePathComparator } from '../utils/fileTreeOrder';
 import { t } from '../i18n';
 import { trimBlankLines } from './LoreTemplateService';
 import {
@@ -34,6 +35,8 @@ export interface LoreEntry {
 	file: TFile;
 	heading: string;
 	important?: boolean;
+	category?: string;
+	type?: string;
 }
 
 export interface LoreCategoryOption {
@@ -473,10 +476,17 @@ export class CharacterManager {
 		this.recomputeEffectiveCaches();
 	}
 
+	private getFileTreePathComparator(): (pathA: string, pathB: string) => number {
+		return createFileTreePathComparator(this.app, {
+			customSortOrder: this.plugin.settings?.customSortOrder
+		});
+	}
+
 	/**
-	 * 重新计算所有作品的生效设定缓存（本地优先，同系列借用公共设定，确定性顺序，无缝合并但冲突不静默覆盖）
+	 * 重新计算所有作品的生效设定缓存（本地普通设定 → 本地系列设定 → 同系列其他作品系列设定，按文件树顺序与单文件内文档顺序）
 	 */
 	public recomputeEffectiveCaches(knownBooks?: Iterable<string>): void {
+		const comparePaths = this.getFileTreePathComparator();
 		const allBooks = new Set<string>();
 		if (knownBooks) {
 			for (const b of knownBooks) {
@@ -493,7 +503,7 @@ export class CharacterManager {
 			if (norm) allBooks.add(norm);
 		}
 
-		// 构建 系列名称 -> 成员作品列表（确定性排序）
+		// 构建 系列名称 -> 成员作品列表（按文件树顺序排序）
 		const seriesMembersMap = new Map<string, string[]>();
 		for (const book of allBooks) {
 			const normLookup = book === '/' ? '' : book;
@@ -509,9 +519,9 @@ export class CharacterManager {
 			}
 		}
 
-		// 对同系列所有成员按作品路径进行确定性升序排序
+		// 对同系列所有成员按作品文件夹在文件树中的顺序排序
 		for (const members of seriesMembersMap.values()) {
-			members.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+			members.sort(comparePaths);
 		}
 
 		const newCache = new Map<string, Map<string, LoreEntry>>();
@@ -524,15 +534,35 @@ export class CharacterManager {
 			const effectiveOrder: LoreEntry[] = [];
 			const seenHeadings = new Set<string>();
 
-			// 优先级 1：当前作品自身的全部设定（本地优先，包含私有与本地公共）
+			// 优先级 1：当前作品自身的全部设定（本地普通设定 → 本地系列设定，各自按文件树顺序）
 			const localFiles = this.fileContributions.get(targetBook) ?? (targetBook === '/' ? this.fileContributions.get('') : undefined);
 			if (localFiles) {
-				for (const entries of localFiles.values()) {
+				const localRegularPaths: string[] = [];
+				const localSeriesPaths: string[] = [];
+				for (const filePath of localFiles.keys()) {
+					const parentPath = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) : '';
+					if (this.isSeriesLorePath(targetBook, parentPath)) {
+						localSeriesPaths.push(filePath);
+					} else {
+						localRegularPaths.push(filePath);
+					}
+				}
+				localRegularPaths.sort(comparePaths);
+				localSeriesPaths.sort(comparePaths);
+				const orderedLocalPaths = [...localRegularPaths, ...localSeriesPaths];
+
+				for (const filePath of orderedLocalPaths) {
+					const entries = localFiles.get(filePath) || [];
 					for (const { key, entry } of entries) {
 						const cleanedKey = cleanLoreHeading(key);
 						if (cleanedKey) {
-							effectiveCache.set(cleanedKey, entry);
-							effectiveLower.set(cleanedKey.toLowerCase(), cleanedKey);
+							if (!effectiveCache.has(cleanedKey)) {
+								effectiveCache.set(cleanedKey, entry);
+							}
+							const lower = cleanedKey.toLowerCase();
+							if (!effectiveLower.has(lower)) {
+								effectiveLower.set(lower, cleanedKey);
+							}
 							if (!seenHeadings.has(entry.heading)) {
 								seenHeadings.add(entry.heading);
 								effectiveOrder.push(entry);
@@ -542,7 +572,7 @@ export class CharacterManager {
 				}
 			}
 
-			// 优先级 2：同系列其他成员作品的公共系列设定（确定性顺序，绝不合并冲突，绝不共享私有）
+			// 优先级 2：同系列其他成员作品的公共系列设定（作品与文件均按文件树顺序，绝不合并冲突，绝不共享私有）
 			const normLookup = targetBook === '/' ? '' : targetBook;
 			const targetSeries = this.bookToSeriesMap.get(targetBook) ?? this.bookToSeriesMap.get(normLookup) ?? '';
 			if (targetSeries) {
@@ -553,18 +583,15 @@ export class CharacterManager {
 					const siblingFiles = this.fileContributions.get(siblingBook) ?? (siblingBook === '/' ? this.fileContributions.get('') : undefined);
 					if (!siblingFiles) continue;
 
-					// Sibling files in deterministic order
-					const sortedFilePaths = Array.from(siblingFiles.keys()).sort((a, b) =>
-						a.localeCompare(b, undefined, { numeric: true })
-					);
+					// 严格校验：只有在 siblingBook 的公共系列设定子文件夹内的文件才会被借用共享，并按文件树顺序排列
+					const sortedFilePaths = Array.from(siblingFiles.keys())
+						.filter(filePath => {
+							const parentPath = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) : '';
+							return this.isSeriesLorePath(siblingBook, parentPath);
+						})
+						.sort(comparePaths);
 
 					for (const filePath of sortedFilePaths) {
-						const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
-						// 严格校验：只有在 siblingBook 的公共系列设定子文件夹内的文件才会被借用共享！
-						if (!this.isSeriesLorePath(siblingBook, parentPath)) {
-							continue;
-						}
-
 						const entries = siblingFiles.get(filePath) || [];
 						for (const { key, entry } of entries) {
 							const cleanedKey = cleanLoreHeading(key);
@@ -597,6 +624,46 @@ export class CharacterManager {
 		this.characterCache = newCache;
 		this.lowercaseKeyMap = newLowerMap;
 		this.fileOrderCache = newFileOrderCache;
+	}
+
+	/**
+	 * 当文件树顺序发生变化（如拖拽排序、file-explorer 就绪、重命名/删除清理 customSortOrder）时重算缓存。
+	 * 仅在至少一本书的设定顺序实际变化时递增 cacheVersion 并触发看板刷新事件。
+	 */
+	public refreshFileTreeOrder(): boolean {
+		if (this.fileContributions.size === 0) return false;
+
+		const buildOrderSignature = (): Map<string, string> => {
+			const sigs = new Map<string, string>();
+			for (const [bookPath, entries] of this.fileOrderCache.entries()) {
+				sigs.set(bookPath, entries.map(e => `${e.file.path}\0${e.heading}`).join('\n'));
+			}
+			return sigs;
+		};
+
+		const before = buildOrderSignature();
+		this.recomputeEffectiveCaches();
+		const after = buildOrderSignature();
+
+		let changed = before.size !== after.size;
+		if (!changed) {
+			for (const [bookPath, sig] of after.entries()) {
+				if (before.get(bookPath) !== sig) {
+					changed = true;
+					break;
+				}
+			}
+		}
+
+		if (!changed) return false;
+
+		this.cacheVersion++;
+		try {
+			this.app.workspace.trigger('webnovel-workbench-lore-updated');
+		} catch (err) {
+			console.error('[CharacterManager] trigger lore-updated 失败:', err);
+		}
+		return true;
 	}
 
 	/**
@@ -1199,30 +1266,61 @@ export class CharacterManager {
 		return Array.from(bookCache.keys()).sort((a, b) => b.length - a.length);
 	}
 
+	private sortBookEntriesByFileTree(normBook: string, entries: readonly LoreEntry[]): LoreEntry[] {
+		if (entries.length <= 1) return [...entries];
+		const comparePaths = this.getFileTreePathComparator();
+		const decorated = entries.map((entry, idx) => {
+			const filePath = entry.file.path;
+			const rawEntryBook = this.fileToBookMap.get(filePath) ?? this.getBookPathForFile(entry.file);
+			const normEntryBook = (!rawEntryBook || rawEntryBook === '/') ? '/' : rawEntryBook.replace(/^\/+|\/+$/g, '');
+			const parentPath = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) : '';
+			const bucket = normEntryBook !== normBook
+				? 2
+				: (this.isSeriesLorePath(normBook, parentPath) ? 1 : 0);
+			return { entry, idx, bucket, normEntryBook, filePath };
+		});
+
+		decorated.sort((a, b) => {
+			if (a.bucket !== b.bucket) return a.bucket - b.bucket;
+			if (a.bucket === 2 && a.normEntryBook !== b.normEntryBook) {
+				const bookCmp = comparePaths(a.normEntryBook, b.normEntryBook);
+				if (bookCmp !== 0) return bookCmp;
+			}
+			if (a.filePath !== b.filePath) {
+				const fileCmp = comparePaths(a.filePath, b.filePath);
+				if (fileCmp !== 0) return fileCmp;
+			}
+			return a.idx - b.idx;
+		});
+
+		return decorated.map(item => item.entry);
+	}
+
 	/**
-	 * 获取指定作品（bookPath）下的所有设定条目，保持严格的文件写入顺序（因为 Map 按照插入顺序迭代，而我们在初始化时是按文件自上而下插入的）
+	 * 获取指定作品（bookPath）下的所有设定条目：
+	 * 本地普通设定 → 本地系列设定 → 同系列其他作品系列设定（按文件树顺序），单文件内部保持严格的文件书写顺序。
 	 */
 	public getLoreEntriesInFileOrder(bookPath: string): LoreEntry[] {
 		const norm = (!bookPath || bookPath === "/") ? "/" : bookPath.replace(/^\/+|\/+$/g, "");
 		const cached = this.fileOrderCache.get(norm) ?? (norm === "/" ? this.fileOrderCache.get("") : undefined);
 		if (cached) {
-			return [...cached];
+			return this.sortBookEntriesByFileTree(norm, cached);
 		}
 
 		const bookCache = this.getBookCache(bookPath);
 		if (!bookCache) return [];
-		
+
 		const entries: LoreEntry[] = [];
 		const seen = new Set<string>();
-		
+
 		for (const entry of bookCache.values()) {
 			if (!seen.has(entry.heading)) {
 				seen.add(entry.heading);
 				entries.push(entry);
 			}
 		}
-		
-		return entries;
+
+		return this.sortBookEntriesByFileTree(norm, entries);
 	}
 
 	/**
@@ -1544,9 +1642,34 @@ export class CharacterManager {
 			}
 		}
 
+		const extractLoreType = (text: string): string | undefined => {
+			let currentFence: { char: string; length: number } | null = null;
+			for (const rawLine of text.split(/\r?\n/)) {
+				if (!currentFence) {
+					const fenceMatch = rawLine.match(/^ {0,3}(`{3,}|~{3,})/);
+					if (fenceMatch) {
+						currentFence = { char: fenceMatch[1][0], length: fenceMatch[1].length };
+						continue;
+					}
+				} else {
+					const fenceMatch = rawLine.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+					if (fenceMatch && fenceMatch[1][0] === currentFence.char && fenceMatch[1].length >= currentFence.length) {
+						currentFence = null;
+					}
+					continue;
+				}
+				const typeMatch = rawLine.match(/^(?:\*\*|__)?(?:类型|類型|分類|Type)(?:\*\*|__)?\s*[:：]\s*(.*)$/i);
+				if (typeMatch && typeMatch[1].trim()) {
+					return typeMatch[1].trim();
+				}
+			}
+			return undefined;
+		};
+
 		const level2Headings = headings.filter(h => h.level === 2);
 
 		if (level2Headings.length > 0) {
+			const category = file.basename?.trim() || undefined;
 			for (let i = 0; i < headings.length; i++) {
 				const heading = headings[i];
 				if (heading.level !== 2) continue;
@@ -1563,7 +1686,8 @@ export class CharacterManager {
 
 				const chunk = lines.slice(startLine, endLine).join('\n');
 				const important = /<!--\s*wn-important\s*-->/.test(chunk) ? true : undefined;
-				const entry: LoreEntry = { file, heading: headingText, important };
+				const type = extractLoreType(chunk);
+				const entry: LoreEntry = { file, heading: headingText, important, category, type };
 				addEntry(headingText, entry);
 
 				const aliasMatch = chunk.match(/(?:\*\*|__)?(?:别名|別名|Alias)(?:\*\*|__)?\s*[:：]\s*([^\n]+)/);
@@ -1577,8 +1701,10 @@ export class CharacterManager {
 		} else {
 			const fileEntryName = cleanLoreHeading(file.basename);
 			if (fileEntryName) {
+				const category = (file.parent?.name || file.basename)?.trim() || undefined;
 				const important = /<!--\s*wn-important\s*-->/.test(content) ? true : undefined;
-				const entry: LoreEntry = { file, heading: fileEntryName, important };
+				const type = extractLoreType(content);
+				const entry: LoreEntry = { file, heading: fileEntryName, important, category, type };
 				addEntry(fileEntryName, entry);
 
 				const fm = fileCache?.frontmatter;

@@ -372,11 +372,11 @@ describe('LoreEvolutionService', () => {
 		const stateCard = day3Cards.find(c => c.targetTab === 'evolution');
 		const relCard = day3Cards.find(c => c.targetTab === 'relations');
 		expect(stateCard?.changes.map(c => c.summary)).toEqual([
-			'Rank：Novice → Master',
-			'Age：20 → 21'
+			'Rank：Novice › Master',
+			'Age：20 › 21'
 		]);
 		expect(relCard?.changes.map(c => c.summary)).toEqual([
-			'Stranger → Friend：Beta',
+			'Stranger › Friend：Beta',
 			'Rival：Gamma'
 		]);
 		expect(relCard?.endNodeLabel).toBe('Day 4');
@@ -593,7 +593,7 @@ describe('LoreEvolutionService', () => {
 		expect(tourRel?.important).toBe(true);
 		expect(tourRel?.sourceIndices).toEqual([1]);
 		expect(tourEvo?.changes.map(c => c.summary)).toEqual([
-			'Rank：Novice → Master',
+			'Rank：Novice › Master',
 			'Aura：Awakened'
 		]);
 		expect(tourEvo?.important).toBe(true);
@@ -658,7 +658,7 @@ describe('LoreEvolutionService', () => {
 		expect(projected.get(0)).toBeUndefined();
 		// Tournament (index 1): showRemovedOnTimeline checked -> removal card shown
 		expect(projected.get(1)).toHaveLength(1);
-		expect(projected.get(1)?.[0].changes).toEqual([{ kind: 'rel_remove', summary: 'Mentor：Beta' }]);
+		expect(projected.get(1)?.[0].changes).toEqual([{ kind: 'rel_remove', summary: 'Mentor：Beta', target: 'Beta', toValue: 'Mentor' }]);
 	});
 
 	it('anchors chapter-bound evolution cards above the specific mid-node event item linked to that chapter', () => {
@@ -730,10 +730,10 @@ describe('LoreEvolutionService', () => {
 		const topCard = node0Cards.find(c => c.beforeItemIndex === undefined);
 		const midCard = node0Cards.find(c => c.beforeItemIndex === 1);
 		expect(topCard?.changes).toEqual([
-			{ kind: 'attr_set', summary: 'Mood：Calm' },
-			{ kind: 'attr_set', summary: 'Title：Scout' }
+			{ kind: 'attr_set', summary: 'Mood：Calm', label: 'Mood', toValue: 'Calm' },
+			{ kind: 'attr_set', summary: 'Title：Scout', label: 'Title', toValue: 'Scout' }
 		]);
-		expect(midCard?.changes).toEqual([{ kind: 'attr_set', summary: 'Rank：Adept' }]);
+		expect(midCard?.changes).toEqual([{ kind: 'attr_set', summary: 'Rank：Adept', label: 'Rank', toValue: 'Adept' }]);
 	});
 
 	it('round-trips exit metadata, projects exit cards on timeline, and collects chapter-only appearance markers', () => {
@@ -813,7 +813,7 @@ describe('LoreEvolutionService', () => {
 		expect(markers.exitScopeLabel).toBeUndefined();
 		const ch03Marker = markers.byChapterName.get('ch03');
 		expect(ch03Marker?.isExit).toBe(true);
-		expect(ch03Marker?.changes).toEqual(['Rank：Novice → Master', 'Ally：Beta']);
+		expect(ch03Marker?.changes).toEqual(['Rank：Novice › Master', 'Ally：Beta']);
 
 		// 2b. Non-chapter exit scopes (volume / timeline) expose exitScopeLabel for detail header display
 		const volExitMarkers = collectLoreChapterMarkers({

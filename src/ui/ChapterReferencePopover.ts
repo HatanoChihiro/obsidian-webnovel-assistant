@@ -2,7 +2,8 @@ import { Component, type App } from 'obsidian';
 import type { ChapterReferenceItem, ForeshadowingReferenceTarget } from '../types/reference';
 import { t } from '../i18n';
 import { getForeshadowingStatusText } from '../i18n/data-keys';
-import { isMobile } from '../utils/platform';
+import { DEFAULT_HOVER_CARD_DELAYS } from '../constants';
+import { isMobile, clampHoverCardDelay } from '../utils/platform';
 import { smartLocateAndHighlight } from '../utils/leaf';
 import { createCardImportanceButton } from './components/CardImportanceButton';
 import { ProofreadingPopover } from './ProofreadingPopover';
@@ -11,6 +12,8 @@ export interface ChapterReferencePopoverOptions {
 	onToggleImportance?: (item: ChapterReferenceItem, important: boolean) => Promise<void>;
 	onImportanceWriteStart?: () => void;
 	onImportanceWriteEnd?: (succeeded: boolean) => void;
+	/** 悬停触发延迟（毫秒）；未传入时默认回退 DEFAULT_HOVER_CARD_DELAYS.editorLoreAndRef */
+	hoverDelayMs?: number;
 }
 
 export class ChapterReferencePopover extends Component {
@@ -43,11 +46,14 @@ export class ChapterReferencePopover extends Component {
 		const Observer = this.ownerDocument.defaultView!.MutationObserver;
 		this.observer = new Observer(() => { if (!target.isConnected) this.hide(); });
 		for (let parent = target.parentNode; parent; parent = parent.parentNode) this.observer.observe(parent, { childList: true });
-		if (immediate || isMobile()) this.show();
+		const delayMs = typeof options?.hoverDelayMs === 'number' && Number.isFinite(options.hoverDelayMs)
+			? clampHoverCardDelay(options.hoverDelayMs)
+			: DEFAULT_HOVER_CARD_DELAYS.editorLoreAndRef;
+		if (immediate || isMobile() || delayMs <= 0) this.show();
 		else this.showTimer = this.ownerWindow.setTimeout(() => {
 			this.showTimer = null;
 			if (target.matches(':hover')) this.show(); else this.hide();
-		}, 1000); // 与设定悬浮卡片保持相同的等待时间，避免快速划过时误触
+		}, delayMs); // 与正文设定悬浮卡片保持相同的等待时间，避免快速划过时误触
 	}
 	private cancelClose(): void {
 		if (this.closeTimer !== null) this.ownerWindow.clearTimeout(this.closeTimer);
@@ -64,12 +70,19 @@ export class ChapterReferencePopover extends Component {
 		const element = this.ownerDocument.body.createDiv({ cls: 'wn-reference-popover' });
 		element.remove();
 		element.setAttribute('role', 'dialog');
+		element.setAttribute('tabindex', '-1');
 		const title = element.createDiv({ cls: 'wn-reference-popover-title', text: t('reference.popover-aria-label') });
 		title.id = 'wn-reference-title-' + ChapterReferencePopover.nextId++;
 		element.setAttribute('aria-labelledby', title.id);
 		this.element = element;
 		this.registerDomEvent(element, 'mouseenter', () => this.cancelClose());
 		this.registerDomEvent(element, 'mouseleave', () => this.scheduleClose());
+		this.registerDomEvent(element, 'mousedown', (e: MouseEvent) => {
+			const target = e.target as HTMLElement | null;
+			if (target?.closest?.('button, a, .clickable-icon, .wn-reference-popover-title, .wn-reference-item-header')) {
+				e.preventDefault();
+			}
+		});
 		const list = element.createDiv({ cls: 'wn-reference-popover-list' });
 		const recordBindings = new Map<string | ForeshadowingReferenceTarget, {
 			important: boolean;
@@ -160,6 +173,12 @@ export class ChapterReferencePopover extends Component {
 		if (this.showTimer !== null) this.ownerWindow.clearTimeout(this.showTimer);
 		this.cancelClose();
 		this.observer?.disconnect();
+		if (this.element) {
+			const activeEl = this.ownerDocument.activeElement;
+			if (activeEl && this.element.contains(activeEl) && typeof (activeEl as HTMLElement).blur === 'function') {
+				(activeEl as HTMLElement).blur();
+			}
+		}
 		this.element?.remove();
 		this.element = null;
 		this.unload();

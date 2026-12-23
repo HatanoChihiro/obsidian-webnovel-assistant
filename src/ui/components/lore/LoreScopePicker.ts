@@ -1,4 +1,4 @@
-import type { App, TFile } from 'obsidian';
+import { setIcon, type App, type TFile } from 'obsidian';
 import { t } from '../../../i18n';
 import { ChapterSorter } from '../../../services/ChapterSorter';
 import type { LoreScopeBinding, LoreScopeKind } from '../../../services/lore/LoreEvolutionModel';
@@ -244,7 +244,9 @@ export function renderLoreScopePicker(
 			});
 
 			if (current.kind === 'chapter_range') {
-				valuesWrap.createSpan({ cls: 'wn-lore-scope-tilde', text: '~' });
+				const sep = valuesWrap.createSpan({ cls: 'wn-lore-scope-tilde' });
+				sep.setAttr('aria-hidden', 'true');
+				setIcon(sep, 'chevron-right');
 				const endChapterOpts: SearchableSelectOption[] = [
 					{ value: OPEN_END_OPTION_VALUE, label: t('modal.lore-scope-final-chapter') },
 					...chapterOpts
@@ -311,7 +313,9 @@ export function renderLoreScopePicker(
 			});
 
 			if (current.kind === 'timeline_range') {
-				valuesWrap.createSpan({ cls: 'wn-lore-scope-tilde', text: '~' });
+				const sep = valuesWrap.createSpan({ cls: 'wn-lore-scope-tilde' });
+				sep.setAttr('aria-hidden', 'true');
+				setIcon(sep, 'chevron-right');
 				const endTlOpts: SearchableSelectOption[] = [
 					{ value: OPEN_END_OPTION_VALUE, label: t('modal.lore-scope-final-node') },
 					...tlOpts

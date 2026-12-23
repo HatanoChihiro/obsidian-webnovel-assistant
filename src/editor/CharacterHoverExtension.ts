@@ -1,6 +1,6 @@
 import type { App, TFile } from 'obsidian';
 import { editorInfoField } from 'obsidian';
-import { Prec, type Extension } from '@codemirror/state';
+import { Prec, StateEffect, type Extension } from '@codemirror/state';
 import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { AccurateCountSettings } from '../types/settings';
 import type { CharacterManager } from '../services/CharacterManager';
@@ -13,6 +13,8 @@ export interface CharacterHoverPlugin extends LoreHoverPopoverPlugin {
 }
 
 const touchStateMap = new WeakMap<EditorView, {startX: number, startY: number}>();
+const forceCharacterHoverUpdate = StateEffect.define<null>();
+const CHARACTER_HOVER_DOC_CHANGE_DEBOUNCE_MS = 180;
 
 
 /**
@@ -28,23 +30,103 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 		private patternVersion: number = -1;
 		private lastSourcePath: string | undefined;
 		private lastCacheVersion: number = -1;
+		private ownerWindow: Window | null;
+		private debounceTimer: number | null = null;
+		private destroyed = false;
+		private pendingRebuildAfterComposition = false;
 
-		constructor(view: EditorView) {
+		constructor(private view: EditorView) {
+			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.lastCacheVersion = plugin.characterManager?.cacheVersion || 0;
 			this.decorations = this.buildDecorations(view);
 		}
 
+		private clearDebounce(): void {
+			if (this.debounceTimer !== null) {
+				this.ownerWindow?.clearTimeout(this.debounceTimer);
+				this.debounceTimer = null;
+			}
+		}
+
+		destroy(): void {
+			this.destroyed = true;
+			this.clearDebounce();
+		}
+
+		public handleCompositionEnd(view: EditorView): void {
+			if (this.destroyed || view.composing || !this.pendingRebuildAfterComposition) return;
+			this.pendingRebuildAfterComposition = false;
+			if (typeof view.dispatch === 'function') {
+				view.dispatch({ effects: forceCharacterHoverUpdate.of(null) });
+			} else {
+				this.decorations = this.buildDecorations(view);
+			}
+		}
+
 		update(update: ViewUpdate) {
 			if (!isLorePopoverEnabled(plugin.settings)) {
+				this.clearDebounce();
+				this.pendingRebuildAfterComposition = false;
 				if (this.decorations !== Decoration.none) {
 					this.decorations = Decoration.none;
 				}
 				return;
 			}
+			const hasForceEffect = Boolean(
+				update.transactions?.some(tr => tr.effects?.some(e => e.is(forceCharacterHoverUpdate)))
+			);
 			const currentVersion = plugin.characterManager?.cacheVersion || 0;
 			const file = this.getFile(update.view);
-			if (update.docChanged || update.viewportChanged || this.lastCacheVersion !== currentVersion || this.lastSourcePath !== file?.path) {
+			const contextChanged = Boolean(
+				update.viewportChanged ||
+				this.lastCacheVersion !== currentVersion ||
+				this.lastSourcePath !== file?.path
+			);
+
+			if (hasForceEffect || contextChanged) {
 				this.lastCacheVersion = currentVersion;
+				if (update.view.composing) {
+					if (update.docChanged && update.changes) {
+						this.decorations = this.decorations.map(update.changes);
+					}
+					this.pendingRebuildAfterComposition = true;
+					this.clearDebounce();
+					return;
+				}
+				this.clearDebounce();
+				this.pendingRebuildAfterComposition = false;
+				this.decorations = this.buildDecorations(update.view, file);
+				return;
+			}
+
+			if (update.docChanged) {
+				if (update.changes) {
+					this.decorations = this.decorations.map(update.changes);
+				}
+				if (update.view.composing) {
+					this.pendingRebuildAfterComposition = true;
+					this.clearDebounce();
+					return;
+				}
+				this.clearDebounce();
+				if (this.ownerWindow && typeof update.view.dispatch === 'function') {
+					this.debounceTimer = this.ownerWindow.setTimeout(() => {
+						this.debounceTimer = null;
+						if (this.destroyed) return;
+						if (this.view.composing) {
+							this.pendingRebuildAfterComposition = true;
+							return;
+						}
+						this.view.dispatch({ effects: forceCharacterHoverUpdate.of(null) });
+					}, CHARACTER_HOVER_DOC_CHANGE_DEBOUNCE_MS);
+				} else {
+					this.decorations = this.buildDecorations(update.view, file);
+				}
+				return;
+			}
+
+			if (!update.view.composing && this.pendingRebuildAfterComposition) {
+				this.pendingRebuildAfterComposition = false;
 				this.decorations = this.buildDecorations(update.view, file);
 			}
 		}
@@ -83,7 +165,8 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 			const pattern = this.cachedPattern;
 			if (!pattern) return Decoration.none;
 
-			// 只扫描当前视口内的文本
+			// 只扫描当前视口内的文本；按行统计同名词出现序号，避免输入导致光标后全部 span 属性漂移。
+			const lineCounts = new Map<number, Map<string, number>>();
 			for (const { from, to } of view.visibleRanges) {
 				pattern.lastIndex = 0; // 必须重置，因为我们在循环里重用同一个带 /g 的正则
 				const text = view.state.doc.sliceString(from, to);
@@ -94,16 +177,39 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 					const start = from + match.index;
 					const end = start + match[0].length;
 					
-					// 为每个匹配项挂载专属 class 和数据属性，以便 hover 事件读取
+					const matchedName = match[0];
+					const lineFrom = view.state.doc.lineAt(start).from;
+					let nameCounts = lineCounts.get(lineFrom);
+					if (!nameCounts) {
+						nameCounts = new Map<string, number>();
+						lineCounts.set(lineFrom, nameCounts);
+					}
+					const occIndex = (nameCounts.get(matchedName) ?? 0) + 1;
+					nameCounts.set(matchedName, occIndex);
+					const entry = typeof plugin.characterManager.getCharacterFile === 'function'
+						? plugin.characterManager.getCharacterFile(bookPath, matchedName)
+						: null;
+					const attributes: Record<string, string> = {
+						'data-character': matchedName,
+						// 区分同行内同名词的每次出现，避免嵌套高亮复用另一处的 DOM，同时不随前面增删字而漂移。
+						'data-character-occurrence': String(occIndex),
+						'data-bookpath': bookPath,
+						'data-sourcepath': activeFile.path
+					};
+					if (entry?.category) {
+						attributes['data-lore-category'] = entry.category;
+					}
+					if (entry?.type) {
+						attributes['data-lore-type'] = entry.type;
+					}
+					if (entry?.important) {
+						attributes['data-lore-important'] = 'true';
+					}
+
+					// 为每个匹配项挂载专属 class 和数据属性，以便 hover 事件读取及主题按分类/类型着色
 					builder.push(Decoration.mark({
 						class: 'wn-character-match',
-						attributes: { 
-							'data-character': match[0], 
-							// 区分同名词的每次出现，避免嵌套高亮在输入期间复用另一处的 DOM。
-							'data-character-occurrence': `${start}:${end}`,
-							'data-bookpath': bookPath,
-							'data-sourcepath': activeFile.path
-						}
+						attributes
 					}).range(start, end));
 				}
 			}
@@ -115,6 +221,9 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 		// 短词标记嵌在默认优先级的外框内，避免切开整段对话的边框。
 		provide: instance => Prec.high(EditorView.decorations.of(view => view.plugin(instance)?.decorations ?? Decoration.none)),
 		eventHandlers: {
+			compositionend(_e: CompositionEvent, view: EditorView) {
+				this.handleCompositionEnd(view);
+			},
 			mouseover(e: MouseEvent, view: EditorView) {
 				const target = (e.target as HTMLElement)?.closest('.wn-character-match') as HTMLElement;
 				if (!target) return;

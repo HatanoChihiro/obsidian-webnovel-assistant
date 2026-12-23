@@ -490,6 +490,52 @@ describe('ImmersiveModeManager - Fullscreen & Esc Block', () => {
         expect(mockActiveDocument.documentElement.requestFullscreen).not.toHaveBeenCalled();
     });
 
+    it('fullscreenchange does NOT re-enter HTML5 fullscreen when body already has is-fullscreen', () => {
+        manager['isImmersiveActive'] = true;
+        manager['registerImmersiveEventListeners']();
+
+        mockActiveDocument.fullscreenElement = null;
+        mockActiveDocument.body.classList.contains.mockImplementation((cls: string) => cls === 'is-fullscreen');
+        registeredEvents['fullscreenchange'][0]({} as Event);
+
+        expect(mockActiveDocument.documentElement.requestFullscreen).not.toHaveBeenCalled();
+    });
+
+    it('reconcilePostExitWindowFrame dispatches resize and clears lingering native fullscreen after 150ms', () => {
+        vi.useFakeTimers();
+        try {
+            const dispatchEvent = vi.fn();
+            const ownerWindow = {
+                dispatchEvent,
+                setTimeout: globalThis.setTimeout.bind(globalThis),
+                clearTimeout: globalThis.clearTimeout.bind(globalThis)
+            } as unknown as Window;
+
+            let isNativeFullscreen = true;
+            mockActiveDocument.body.classList.contains.mockImplementation((cls: string) => cls === 'is-fullscreen' && isNativeFullscreen);
+            manager['isImmersiveActive'] = false;
+            manager['isTransitioning'] = false;
+            mockActiveDocument.fullscreenElement = null;
+
+            manager['reconcilePostExitWindowFrame'](mockActiveDocument, ownerWindow, true);
+            expect(dispatchEvent).toHaveBeenCalledTimes(1);
+            expect((mockPlugin.app as any).commands.executeCommandById).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(150);
+            expect((mockPlugin.app as any).commands.executeCommandById).toHaveBeenCalledWith('app:toggle-full-screen');
+            expect(dispatchEvent).toHaveBeenCalledTimes(2);
+
+            // When is-fullscreen is already cleared, delayed check must not toggle fullscreen again
+            vi.mocked((mockPlugin.app as any).commands.executeCommandById).mockClear();
+            isNativeFullscreen = false;
+            manager['reconcilePostExitWindowFrame'](mockActiveDocument, ownerWindow, true);
+            vi.advanceTimersByTime(150);
+            expect((mockPlugin.app as any).commands.executeCommandById).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('toggleImmersiveMode ignores concurrent triggers when isTransitioning is true', async () => {
         manager['isTransitioning'] = true;
         const enterSpy = vi.spyOn(manager as any, 'enterImmersiveMode');
@@ -6723,7 +6769,7 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
             expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(false);
 
             // Desktop-only layout builder and desktop typewriter topbar toggle must not render on mobile
-            expect(MockSetting.instances.some(s => s._name === t('setting.immersive-layout-builder'))).toBe(false);
+            expect(settingsContainer.children.some(c => String(c.className ?? '').includes('wn-layout-builder-container'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('setting.show-typewriter-controls'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('setting.show-manuscript-control'))).toBe(false);
 

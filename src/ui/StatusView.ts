@@ -1676,7 +1676,7 @@ export class WritingStatusView extends ItemView {
 									seenSpanIds.add(span.id);
 									const startLabel = getTimelineNodeDisplayTime(entries[lo]);
 									const endLabel = getTimelineNodeDisplayTime(entries[hi]);
-									const rangeLabel = lo === hi ? startLabel : `${startLabel} ~ ${endLabel}`;
+									const rangeLabel = lo === hi ? startLabel : `${startLabel} › ${endLabel}`;
 									timelineSpans.push({ span, rangeLabel });
 								}
 							}
@@ -2002,11 +2002,6 @@ export class WritingStatusView extends ItemView {
 						cls: 'wn-chapter-timeline-span-badge',
 						text: t('timeline.major-events-lane')
 					});
-					if (span.important) {
-						const starEl = headEl.createSpan({ cls: 'wn-chapter-timeline-span-star' });
-						starEl.setAttr('aria-hidden', 'true');
-						setIcon(starEl, 'star');
-					}
 					headEl.createSpan({
 						cls: 'wn-chapter-timeline-span-title',
 						text: span.title

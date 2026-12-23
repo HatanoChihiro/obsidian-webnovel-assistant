@@ -73,10 +73,10 @@ body.is-tablet .wn-daily-stats-date-button {
 
 .wn-daily-stats-card {
 	background: var(--wn-glass-card-bg);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border: none;
-	border-radius: 8px;
+	backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	-webkit-backdrop-filter: blur(var(--wn-glass-card-blur, 14px));
+	border: var(--wn-glass-card-border, none);
+	border-radius: var(--wn-glass-card-radius, 8px);
 	padding: 12px 10px;
 	text-align: center;
 	box-shadow: var(--wn-glass-card-shadow);

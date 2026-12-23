@@ -49,7 +49,7 @@ export type LoreOverviewSettings = Pick<
 	| 'loreCardHoverPreview'
 	| 'loreCardPreviewPersistent'
 	| 'loreCardPreviewMaxCount'
-> & Partial<Pick<AccurateCountSettings, 'enableStrictChapterMode' | 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState' | 'workbenchSearchHistory'>>;
+> & Partial<Pick<AccurateCountSettings, 'enableStrictChapterMode' | 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState' | 'workbenchSearchHistory' | 'hoverCardDelays'>>;
 
 export type LoreOverviewHomepageManager = Pick<HomepageManager, 'getNovelFolders' | 'getHomepageFilePath'>;
 

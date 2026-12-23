@@ -32,6 +32,95 @@ body {
 	--wn-status-pending-light: color-mix(in srgb, var(--text-muted) 15%, transparent);
 	/* 4. 无状态毛玻璃卡片表面协议 (Stateless Glass Card Surface) */
 	--wn-glass-card-bg: linear-gradient(145deg, color-mix(in srgb, var(--interactive-accent) 7%, color-mix(in srgb, var(--background-secondary) 68%, transparent)), color-mix(in srgb, var(--background-secondary) 52%, transparent));
+	--wn-glass-card-blur: 14px;
+	--wn-glass-card-border: none;
 	--wn-glass-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 	--wn-glass-card-shadow-hover: 0 8px 20px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+	/* 5. 重要卡片与星标高亮 (Importance Highlight) */
+	--wn-important-color: color-mix(in srgb, var(--color-yellow, var(--text-warning, var(--interactive-accent))) 80%, var(--text-normal));
+	--wn-important-border: color-mix(in srgb, var(--wn-important-color) 60%, var(--background-modifier-border));
+	--wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 70%, var(--background-modifier-border));
+	--wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 24%, transparent);
+	--wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 34%, transparent);
+	/* 6. 浮层表面协议 (Popover / Floating Panel Surface) */
+	--wn-popover-bg: var(--background-primary);
+	--wn-popover-border: var(--background-modifier-border);
+	--wn-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+	--wn-popover-radius: var(--radius-m, 8px);
+	/* 7. 多分类 OKLCH 色盘整体质感旋钮 (Palette Knobs) */
+	--wn-palette-anchor: var(--interactive-accent);
+	--wn-palette-chroma-min: 0.09;
+	--wn-palette-chroma-max: 0.16;
+	--wn-palette-lore-chroma-min: 0.08;
+	--wn-palette-lore-chroma-max: 0.14;
+	/* 8. 便签壳体与色槽协议 (Sticky Notes Shell — 色槽变量 --wn-note-slot-N-bg/text 留空以默认回退用户设置) */
+	--wn-note-border: rgba(0, 0, 0, 0.1);
+	--wn-note-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+	--wn-note-shadow-hover: 0 12px 35px rgba(0, 0, 0, 0.22);
+	--wn-note-radius: 8px;
+	--wn-note-header-bg: rgba(0, 0, 0, 0.04);
+	--wn-note-header-border: rgba(0, 0, 0, 0.06);
+	--wn-note-btn-hover-bg: rgba(0, 0, 0, 0.08);
+	--wn-note-btn-active-bg: rgba(0, 0, 0, 0.06);
+	--wn-note-swatch-border: rgba(0, 0, 0, 0.15);
+	--wn-note-swatch-border-hover: rgba(0, 0, 0, 0.5);
+	--wn-note-card-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+	--wn-note-card-header-bg: rgba(0, 0, 0, 0.05);
+	--wn-note-card-header-border: rgba(0, 0, 0, 0.1);
+	/* 9. 沉浸模式画布、分栏与顶栏 (Immersive Mode) */
+	--wn-immersive-bg: color-mix(in srgb, var(--interactive-accent) 3%, transparent);
+	--wn-immersive-panel-border: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border));
+	--wn-immersive-panel-radius: 12px;
+	--wn-immersive-panel-shadow: 0 4px 15px color-mix(in srgb, var(--interactive-accent) 8%, rgba(0, 0, 0, 0.05));
+	--wn-immersive-panel-shadow-hover: 0 6px 20px color-mix(in srgb, var(--interactive-accent) 12%, rgba(0, 0, 0, 0.1));
+	--wn-immersive-topbar-bg: var(--interactive-accent);
+	--wn-immersive-topbar-color: var(--text-on-accent);
+	--wn-immersive-topbar-shadow: 0 2px 8px color-mix(in srgb, var(--interactive-accent) 30%, rgba(0, 0, 0, 0.15));
+	--wn-immersive-topbar-pill-bg: color-mix(in srgb, var(--text-on-accent) 15%, var(--interactive-accent));
+	--wn-immersive-topbar-focus-bg: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 25%, var(--interactive-accent));
+	--wn-immersive-topbar-slack-bg: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent));
+	/* 10. 正文编辑器装饰 (Editor Decorations) */
+	--wn-lore-match-border: 1px dashed var(--interactive-accent);
+	--wn-lore-match-hover-bg: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+	--wn-lore-match-color: inherit;
+	--wn-proofreading-wrong-color: var(--text-error);
+	--wn-proofreading-wrong-hover-bg: color-mix(in srgb, var(--text-error) 15%, transparent);
+	--wn-proofreading-sensitive-color: var(--text-warning);
+	--wn-proofreading-sensitive-hover-bg: color-mix(in srgb, var(--text-warning) 15%, transparent);
+	--wn-proofreading-synonym-color: var(--interactive-accent);
+	--wn-proofreading-synonym-hover-bg: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	--wn-proofreading-grammar-color: var(--text-muted);
+	--wn-proofreading-grammar-hover-bg: color-mix(in srgb, var(--text-muted) 15%, transparent);
+	--wn-proofreading-punctuation-color: var(--interactive-accent);
+	--wn-proofreading-punctuation-hover-bg: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+	--wn-ref-timeline-bg: color-mix(in srgb, var(--text-accent) 15%, transparent);
+	--wn-ref-timeline-hover-bg: color-mix(in srgb, var(--text-accent) 22%, transparent);
+	--wn-ref-foreshadowing-bg: color-mix(in srgb, var(--text-warning) 15%, transparent);
+	--wn-ref-foreshadowing-hover-bg: color-mix(in srgb, var(--text-warning) 22%, transparent);
+	--wn-ref-merged-bg: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	--wn-ref-merged-hover-bg: color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+	--wn-word-count-gutter-bg: var(--interactive-accent);
+	--wn-word-count-gutter-color: var(--text-on-accent);
+	--wn-word-count-gutter-radius: 4px;
+	--wn-word-count-inline-bg: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	--wn-word-count-inline-color: color-mix(in srgb, var(--interactive-accent) 82%, var(--text-muted));
+	--wn-typewriter-active-line-bg: transparent;
+	/* 11. 数据可视化色阶与移动端悬浮状态条 (Data Viz & Floating Stats) */
+	--wn-heat-negative: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+	--wn-heat-0: color-mix(in srgb, hsl(var(--accent-h) calc(var(--accent-s) * 0.1) clamp(35%, var(--accent-l), 65%)) 24%, var(--background-primary));
+	--wn-heat-1: color-mix(in srgb, var(--interactive-accent) 28%, var(--background-primary));
+	--wn-heat-2: color-mix(in srgb, var(--interactive-accent) 50%, var(--background-primary));
+	--wn-heat-3: color-mix(in srgb, var(--interactive-accent) 78%, var(--background-primary));
+	--wn-bar-negative: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+	--wn-bar-minimal: color-mix(in srgb, var(--interactive-accent) 15%, var(--background-modifier-border));
+	--wn-bar-low: color-mix(in srgb, var(--interactive-accent) 40%, var(--background-primary));
+	--wn-bar-medium: color-mix(in srgb, var(--interactive-accent) 60%, var(--background-primary));
+	--wn-bar-high: var(--interactive-accent);
+	--wn-floating-stats-bg: var(--background-primary-alt);
+	--wn-floating-stats-border: var(--background-modifier-border);
+	--wn-floating-stats-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+	--wn-floating-stats-radius: 13px;
+	--wn-floating-stats-item-bg: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-modifier-hover));
+	--wn-floating-stats-focus-bg: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 24%, var(--background-primary-alt));
+	--wn-floating-stats-slack-bg: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-primary-alt));
 }

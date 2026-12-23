@@ -782,7 +782,7 @@ describe('RelationGraphView hover previews', () => {
 		return { view, plugin, mockApp, nodeA, nodeB, nodeFile, secondFile };
 	}
 
-	it('opens one lore card after 1000ms using real node file+heading identity, ignores repeated mousemove, and allows pointer entry into card', async () => {
+	it('opens one lore card after 500ms using real node file+heading identity, ignores repeated mousemove, and allows pointer entry into card', async () => {
 		const wrongFile = new MockTFile('Other.md', 'FictionA/Lore/Other.md', 'FictionA/Lore');
 		const { view, nodeA, nodeFile } = createGraphTestFixture({ sameNameWrongFile: wrongFile });
 
@@ -792,11 +792,11 @@ describe('RelationGraphView hover previews', () => {
 		const callbacks = capturedGraphCallbacks[capturedGraphCallbacks.length - 1];
 		expect(callbacks).toBeDefined();
 
-		// Hover nodeA -> repeated mousemove at 600ms must NOT restart the 1000ms timer
+		// Hover nodeA -> repeated mousemove at 300ms must NOT restart the 500ms timer
 		callbacks.onNodeHover(nodeA, { clientX: 200, clientY: 200 });
-		vi.advanceTimersByTime(600);
+		vi.advanceTimersByTime(300);
 		callbacks.onNodeHover(nodeA, { clientX: 202, clientY: 201 });
-		vi.advanceTimersByTime(399);
+		vi.advanceTimersByTime(199);
 		expect(buildCardSpy).not.toHaveBeenCalled();
 
 		vi.advanceTimersByTime(1);
@@ -826,20 +826,20 @@ describe('RelationGraphView hover previews', () => {
 		await view.loadGraphForFile(nodeFile.path);
 		const callbacks = capturedGraphCallbacks[capturedGraphCallbacks.length - 1];
 
-		// 1. Moving away before 1000ms cancels pending timer
+		// 1. Moving away before 500ms cancels pending timer
 		callbacks.onNodeHover(nodeA, { clientX: 200, clientY: 200 });
-		vi.advanceTimersByTime(500);
+		vi.advanceTimersByTime(300);
 		callbacks.onNodeHover(null, { clientX: 50, clientY: 50 });
-		vi.advanceTimersByTime(1000);
+		vi.advanceTimersByTime(500);
 		expect(buildCardSpy).not.toHaveBeenCalled();
 
 		// 2. Changing nodes cancels previous pending preview
 		callbacks.onNodeHover(nodeA, { clientX: 200, clientY: 200 });
-		vi.advanceTimersByTime(700);
+		vi.advanceTimersByTime(350);
 		callbacks.onNodeHover(nodeB, { clientX: 350, clientY: 260 });
-		vi.advanceTimersByTime(400);
+		vi.advanceTimersByTime(250);
 		expect(buildCardSpy).not.toHaveBeenCalled();
-		vi.advanceTimersByTime(600);
+		vi.advanceTimersByTime(250);
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(buildCardSpy).toHaveBeenCalledTimes(1);
@@ -852,14 +852,14 @@ describe('RelationGraphView hover previews', () => {
 		// 4. Canvas mouseleave clears pending timer
 		buildCardSpy.mockClear();
 		callbacks.onNodeHover(nodeA, { clientX: 200, clientY: 200 });
-		vi.advanceTimersByTime(500);
+		vi.advanceTimersByTime(250);
 		callbacks.onCanvasMouseLeave({ relatedTarget: null });
-		vi.advanceTimersByTime(1000);
+		vi.advanceTimersByTime(500);
 		expect(buildCardSpy).not.toHaveBeenCalled();
 
 		// 5. Hidden view clears active/pending preview
 		callbacks.onNodeHover(nodeA, { clientX: 200, clientY: 200 });
-		vi.advanceTimersByTime(1000);
+		vi.advanceTimersByTime(500);
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(bodyEl.querySelectorAll('.wn-lore-hover-popover')).toHaveLength(1);

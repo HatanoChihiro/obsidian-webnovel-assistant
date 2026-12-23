@@ -5,7 +5,7 @@ import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ProofreadingDiagnostic } from '../types/proofreading';
 import { t } from '../i18n';
 import { getProofreadingTypeLabel } from '../i18n/data-keys';
-import { isMobile, getPlatformTier } from '../utils/platform';
+import { isMobile, getPlatformTier, resolveHoverCardDelay } from '../utils/platform';
 import { isReplacementStale, computeDiagnosticContextFingerprint } from '../utils/proofreadingHelpers';
 import { forceProofreadingUpdate, dismissProofreadingInstance } from '../editor/ProofreadingExtension';
 
@@ -177,16 +177,21 @@ export class ProofreadingPopover extends Component {
 		if (this.immediate) {
 			this.show();
 		} else {
-			// 桌面端鼠标悬停防抖 (300ms)
-			this.showTimeout = this.ownerWindow.setTimeout(() => {
-				this.showTimeout = null;
-				if (this.isDisposed) return;
-				if (!this.targetEl.isConnected || !this.targetEl.matches(':hover')) {
-					this.hide();
-					return;
-				}
+			const delayMs = resolveHoverCardDelay(this.plugin.settings, 'proofreading');
+			if (delayMs <= 0) {
 				this.show();
-			}, 300);
+			} else {
+				// 桌面端鼠标悬停防抖
+				this.showTimeout = this.ownerWindow.setTimeout(() => {
+					this.showTimeout = null;
+					if (this.isDisposed) return;
+					if (!this.targetEl.isConnected || !this.targetEl.matches(':hover')) {
+						this.hide();
+						return;
+					}
+					this.show();
+				}, delayMs);
+			}
 		}
 
 		this.targetEl.addEventListener('mouseleave', this.onMouseLeaveTarget);
@@ -252,6 +257,13 @@ export class ProofreadingPopover extends Component {
 		}
 	};
 
+	private onMouseDownPopover = (e: MouseEvent) => {
+		const target = e.target as HTMLElement | null;
+		if (target?.closest?.('button, a, .clickable-icon, .wn-proofreading-popover-header, .wn-proofreading-popover-actions')) {
+			e.preventDefault();
+		}
+	};
+
 	private scheduleClose(): void {
 		if (this.closeTimeout !== null) {
 			this.ownerWindow.clearTimeout(this.closeTimeout);
@@ -292,8 +304,10 @@ export class ProofreadingPopover extends Component {
 			cls: `wn-proofreading-popover wn-proofreading-popover-${this.diag.type}`
 		});
 		this.popoverEl = popover;
+		popover.setAttribute?.('tabindex', '-1');
 		popover.addEventListener('mouseenter', this.onMouseEnterPopover);
 		popover.addEventListener('mouseleave', this.onMouseLeavePopover);
+		popover.addEventListener('mousedown', this.onMouseDownPopover);
 
 		// 头部徽标与原文展示
 		const header = popover.createDiv({ cls: 'wn-proofreading-popover-header' });
@@ -493,8 +507,13 @@ export class ProofreadingPopover extends Component {
 		}
 
 		if (this.popoverEl) {
+			const activeEl = this.ownerDocument.activeElement;
+			if (activeEl && this.popoverEl.contains(activeEl) && typeof (activeEl as HTMLElement).blur === 'function') {
+				(activeEl as HTMLElement).blur();
+			}
 			this.popoverEl.removeEventListener('mouseenter', this.onMouseEnterPopover);
 			this.popoverEl.removeEventListener('mouseleave', this.onMouseLeavePopover);
+			this.popoverEl.removeEventListener('mousedown', this.onMouseDownPopover);
 			this.popoverEl.remove();
 			this.popoverEl = null;
 		}
@@ -531,8 +550,13 @@ export class ProofreadingPopover extends Component {
 		this.ownerDocument.removeEventListener('click', this.onGlobalClick);
 
 		if (this.popoverEl) {
+			const activeEl = this.ownerDocument.activeElement;
+			if (activeEl && this.popoverEl.contains(activeEl) && typeof (activeEl as HTMLElement).blur === 'function') {
+				(activeEl as HTMLElement).blur();
+			}
 			this.popoverEl.removeEventListener('mouseenter', this.onMouseEnterPopover);
 			this.popoverEl.removeEventListener('mouseleave', this.onMouseLeavePopover);
+			this.popoverEl.removeEventListener('mousedown', this.onMouseDownPopover);
 			this.popoverEl.remove();
 			this.popoverEl = null;
 		}
