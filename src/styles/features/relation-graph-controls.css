@@ -1,0 +1,876 @@
+/* ========== Relation Graph Toolbar, Filters, Status Strip & Evolution Popover ========== */
+
+.wn-graph-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--wn-graph-toolbar-bg, transparent);
+	flex-shrink: 0;
+	z-index: 12;
+}
+
+.wn-graph-toolbar-left,
+.wn-graph-toolbar-right {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.wn-graph-segmented {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border-radius: var(--radius-s, 6px);
+	background-color: color-mix(in srgb, var(--background-secondary) 70%, transparent);
+	border: 1px solid var(--background-modifier-border);
+}
+
+.wn-lore-graph-container button.wn-graph-seg-btn {
+	appearance: none;
+	margin: 0;
+	height: 24px;
+	min-height: 24px;
+	padding: 0 10px;
+	border: 1px solid transparent;
+	border-radius: var(--radius-s, 4px);
+	background: transparent;
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: var(--wn-font-body);
+	font-weight: 500;
+	line-height: 1;
+	cursor: pointer;
+	box-shadow: none;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.wn-lore-graph-container button.wn-graph-seg-btn:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+.wn-lore-graph-container button.wn-graph-seg-btn.is-active {
+	color: var(--text-normal);
+	font-weight: 600;
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+}
+
+.wn-lore-graph-container button.wn-graph-trigger-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	margin: 0;
+	height: 28px;
+	min-height: 28px;
+	padding: 0 10px;
+	border-radius: var(--radius-s, 6px);
+	border: 1px solid var(--background-modifier-border);
+	background: transparent;
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: var(--wn-font-body);
+	line-height: 1;
+	cursor: pointer;
+	box-shadow: none;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.wn-lore-graph-container button.wn-graph-trigger-btn:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+}
+
+.wn-lore-graph-container button.wn-graph-trigger-btn.is-active {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	color: var(--text-normal);
+	font-weight: 500;
+}
+
+.wn-graph-trigger-icon,
+.wn-graph-trigger-chevron {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.wn-graph-trigger-btn.is-active .wn-graph-trigger-icon {
+	color: var(--interactive-accent);
+}
+
+.wn-graph-trigger-icon svg,
+.wn-graph-trigger-chevron svg {
+	width: 14px;
+	height: 14px;
+}
+
+.wn-graph-trigger-label {
+	max-width: 150px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-graph-filter-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: var(--wn-font-badge);
+	font-weight: 600;
+	line-height: 1;
+}
+
+.wn-lore-graph-container button.wn-graph-icon-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	width: 28px;
+	height: 28px;
+	min-height: 28px;
+	padding: 0;
+	border-radius: var(--radius-s, 6px);
+	border: 1px solid var(--background-modifier-border);
+	background: transparent;
+	background-color: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	box-shadow: none;
+	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.wn-lore-graph-container button.wn-graph-icon-btn:hover {
+	background: var(--background-modifier-hover);
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
+	color: var(--text-normal);
+}
+
+.wn-lore-graph-container button.wn-graph-icon-btn.is-active {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	color: var(--interactive-accent);
+}
+
+.wn-graph-icon-btn svg {
+	width: 14px;
+	height: 14px;
+}
+
+.wn-graph-context-pill {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 8px;
+	border-radius: 999px;
+	background-color: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+	white-space: nowrap;
+}
+
+/* Secondary Status Strip (auto-hidden when empty) */
+.wn-graph-status-strip {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 5px 12px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background-color: var(--wn-graph-status-strip-bg, color-mix(in srgb, var(--background-secondary-alt) 65%, transparent));
+	font-size: var(--wn-font-badge);
+	flex-shrink: 0;
+}
+
+.wn-graph-status-left,
+.wn-graph-status-right {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+}
+
+.wn-graph-diff-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 6px;
+	border-radius: 5px;
+	font-size: var(--wn-font-badge);
+	font-weight: 500;
+	line-height: 1.2;
+}
+
+.wn-graph-diff-badge.is-changed {
+	background-color: color-mix(in srgb, var(--wna-rg-diff-changed-color, var(--interactive-accent)) 16%, transparent);
+	color: var(--wna-rg-diff-changed-color, var(--interactive-accent));
+}
+
+.wn-graph-diff-badge.is-removed {
+	background-color: color-mix(in srgb, var(--wna-rg-diff-removed-color, var(--wn-status-failed, var(--text-error))) 16%, transparent);
+	color: var(--wna-rg-diff-removed-color, var(--wn-status-failed, var(--text-error)));
+}
+
+.wn-graph-diff-badge.is-exited {
+	background-color: color-mix(in srgb, var(--wna-rg-important-badge-color, var(--text-warning, var(--interactive-accent))) 18%, transparent);
+	color: var(--wna-rg-important-badge-color, var(--text-warning, var(--interactive-accent)));
+}
+
+.wn-graph-filter-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 6px;
+	border-radius: 5px;
+	background-color: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-primary));
+	border: 1px solid color-mix(in srgb, var(--interactive-accent) 28%, var(--background-modifier-border));
+	color: var(--text-normal);
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+}
+
+/* Toolbar Popovers (Milestones & Filter) */
+.wn-graph-popover {
+	padding: 6px;
+}
+
+.wn-graph-filter-popover {
+	padding: 10px;
+}
+
+.wn-graph-popover-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 6px 8px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	margin-bottom: 4px;
+}
+
+.wn-graph-popover-title {
+	font-size: var(--wn-font-body);
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.wn-graph-popover-inline-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	line-height: 1.3;
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+	cursor: pointer;
+	user-select: none;
+}
+
+.wn-graph-popover input.wn-graph-checkbox {
+	--checkbox-size: 14px;
+	--checkbox-color: var(--interactive-accent);
+	--checkbox-color-hover: var(--interactive-accent-hover);
+	width: 14px;
+	height: 14px;
+	min-width: 14px;
+	min-height: 14px;
+	margin: 0;
+	padding: 0;
+	flex-shrink: 0;
+	cursor: pointer;
+}
+
+.wn-graph-popover input.wn-graph-checkbox:checked {
+	background-color: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+}
+
+.wn-graph-popover-empty {
+	padding: 14px 8px;
+	text-align: center;
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+}
+
+.wn-graph-popover button.wn-graph-milestone-item {
+	appearance: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	margin: 0;
+	padding: 6px 8px;
+	height: auto;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	background-color: transparent;
+	color: var(--text-normal);
+	font-size: var(--wn-font-body);
+	text-align: left;
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.wn-graph-popover button.wn-graph-milestone-item:hover {
+	background: var(--background-modifier-hover);
+}
+
+.wn-graph-popover button.wn-graph-milestone-item.is-selected {
+	background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+	color: var(--interactive-accent);
+	font-weight: 500;
+}
+
+.wn-graph-milestone-item-left {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.wn-graph-milestone-star {
+	display: inline-flex;
+	align-items: center;
+	color: var(--text-warning, var(--interactive-accent));
+	flex-shrink: 0;
+}
+
+.wn-graph-milestone-star svg {
+	width: 12px;
+	height: 12px;
+}
+
+.wn-graph-milestone-dot {
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.wn-graph-milestone-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-graph-milestone-count {
+	flex-shrink: 0;
+	padding: 1px 6px;
+	border-radius: 4px;
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--wn-font-badge);
+}
+
+.wn-graph-filter-popover-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.wn-graph-filter-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.wn-graph-filter-section + .wn-graph-filter-section {
+	padding-top: 8px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.wn-graph-filter-section-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.wn-graph-popover button.wn-graph-filter-link-btn {
+	appearance: none;
+	margin: 0;
+	padding: 0 4px;
+	height: auto;
+	border: none;
+	background: transparent;
+	background-color: transparent;
+	color: var(--interactive-accent);
+	font-size: var(--wn-font-badge);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.wn-graph-popover button.wn-graph-filter-link-btn:hover {
+	text-decoration: underline;
+}
+
+.wn-graph-filter-chip-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+.wn-graph-popover button.wn-graph-filter-option-chip {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	margin: 0;
+	padding: 4px 8px;
+	height: auto;
+	border-radius: var(--radius-s, 6px);
+	border: 1px solid var(--background-modifier-border);
+	background: transparent;
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+	cursor: pointer;
+	box-shadow: none;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.wn-graph-popover button.wn-graph-filter-option-chip:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+.wn-graph-popover button.wn-graph-filter-option-chip.is-selected {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	color: var(--text-normal);
+	font-weight: 500;
+}
+
+.wn-graph-filter-category-chip {
+	display: inline-flex;
+	align-items: center;
+	border-radius: var(--radius-s, 6px);
+	border: 1px solid var(--background-modifier-border);
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--wn-font-badge);
+	line-height: 1.2;
+	overflow: hidden;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.wn-graph-filter-category-chip:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+
+.wn-graph-filter-category-chip.is-selected {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+	color: var(--text-normal);
+	font-weight: 500;
+}
+
+.wn-graph-popover button.wn-graph-category-shape-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	padding: 4px 4px 4px 6px;
+	width: auto;
+	height: auto;
+	min-height: 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	background-color: transparent;
+	color: inherit;
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.wn-graph-popover button.wn-graph-category-shape-btn:hover {
+	color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+}
+
+.wn-graph-popover button.wn-graph-category-toggle-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	margin: 0;
+	padding: 4px 8px 4px 3px;
+	height: auto;
+	min-height: 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	background-color: transparent;
+	color: inherit;
+	font-size: var(--wn-font-badge);
+	font-weight: inherit;
+	line-height: 1.2;
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.wn-graph-shape-glyph {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 11px;
+	height: 11px;
+	font-size: var(--wn-font-badge);
+	opacity: 0.85;
+	line-height: 1;
+	flex-shrink: 0;
+}
+
+.wn-graph-shape-glyph svg {
+	width: 11px;
+	height: 11px;
+	display: block;
+}
+
+.wn-graph-legend-more {
+	color: var(--text-faint);
+	font-size: var(--wn-font-badge);
+}
+
+.wn-graph-type-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 999px;
+	background-color: var(--wn-graph-dot-color, var(--interactive-accent));
+	flex-shrink: 0;
+}
+
+.wn-graph-filter-toggle-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	line-height: 1.3;
+	font-size: var(--wn-font-body);
+	color: var(--text-normal);
+	cursor: pointer;
+	user-select: none;
+}
+
+.wn-graph-filter-toggle-text {
+	min-width: 0;
+}
+
+.wn-graph-filter-toggle-sub {
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+}
+
+/* Edge Evolution Popover */
+.wn-graph-evo-popover {
+	position: absolute;
+	left: var(--wn-graph-evo-left, 16px);
+	top: var(--wn-graph-evo-top, 16px);
+	width: var(--wn-graph-evo-width, 280px);
+	z-index: 20;
+	border-radius: var(--wn-popover-radius, 10px);
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	background-color: var(--wn-popover-bg, var(--background-primary));
+	box-shadow: var(--wn-popover-shadow, 0 8px 24px rgba(0, 0, 0, 0.16));
+	padding: 10px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	font-size: var(--wn-font-body);
+}
+
+.wn-graph-evo-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.wn-graph-evo-title {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.wn-graph-evo-node-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-graph-evo-chevron {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.wn-graph-evo-chevron svg {
+	width: 12px;
+	height: 12px;
+}
+
+.wn-graph-evo-popover button.wn-graph-evo-close-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	padding: 2px;
+	width: 22px;
+	height: 22px;
+	min-height: 22px;
+	border: none;
+	border-radius: 5px;
+	background: transparent;
+	background-color: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.wn-graph-evo-popover button.wn-graph-evo-close-btn:hover {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+.wn-graph-evo-close-btn svg {
+	width: 14px;
+	height: 14px;
+}
+
+.wn-graph-evo-body {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 170px;
+	overflow-y: auto;
+}
+
+.wn-graph-evo-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 6px;
+	border-radius: 6px;
+	color: var(--text-muted);
+	font-size: var(--wn-font-badge);
+}
+
+.wn-graph-evo-row.is-current {
+	background-color: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	color: var(--text-normal);
+	font-weight: 500;
+}
+
+.wn-graph-evo-row.is-removed .wn-graph-evo-label {
+	text-decoration: line-through;
+	color: var(--wn-status-failed, var(--text-error));
+}
+
+.wn-graph-evo-step-main {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+.wn-graph-evo-scope {
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.wn-graph-evo-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-graph-evo-badge {
+	flex-shrink: 0;
+	font-size: var(--wn-font-badge);
+}
+
+.wn-graph-evo-badge.is-current {
+	color: var(--interactive-accent);
+}
+
+.wn-graph-evo-badge.is-removed {
+	color: var(--wn-status-failed, var(--text-error));
+}
+
+.wn-graph-evo-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-top: 6px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.wn-graph-evo-footer-hint {
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+}
+
+.wn-graph-evo-popover button.wn-graph-evo-edit-btn {
+	appearance: none;
+	margin: 0;
+	height: 24px;
+	min-height: 24px;
+	padding: 0 10px;
+	border-radius: var(--radius-s, 6px);
+	border: 1px solid var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	color: var(--text-normal);
+	font-size: var(--wn-font-badge);
+	font-weight: 500;
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.wn-graph-evo-popover button.wn-graph-evo-edit-btn:hover {
+	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+}
+
+/* Collapsible Legend & Footer Hint */
+.wn-graph-legend {
+	position: absolute;
+	bottom: 10px;
+	left: 10px;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	max-width: 300px;
+	padding: 6px 10px;
+	border-radius: var(--wn-graph-overlay-radius, 8px);
+	border: 1px solid var(--wn-graph-overlay-border, var(--background-modifier-border));
+	background-color: var(--wn-graph-overlay-bg, color-mix(in srgb, var(--background-primary) 92%, transparent));
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+	pointer-events: none;
+}
+
+.wn-graph-legend-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.wn-graph-legend-row.is-types,
+.wn-graph-legend-row.is-status {
+	padding-top: 4px;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.wn-graph-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+}
+
+.wn-graph-legend-line {
+	display: inline-block;
+	width: 14px;
+	height: 0;
+}
+
+.wn-graph-legend-line.is-changed {
+	border-top: 2px solid var(--wna-rg-diff-changed-color, var(--interactive-accent));
+}
+
+.wn-graph-legend-line.is-removed {
+	border-top: 2px dashed var(--wna-rg-diff-removed-color, var(--wn-status-failed, var(--text-error)));
+}
+
+.wn-graph-legend-ring {
+	display: inline-block;
+	width: 9px;
+	height: 9px;
+	border-radius: 999px;
+}
+
+.wn-graph-legend-ring.is-exited {
+	border: 1px dashed var(--wna-rg-exited-ring-color, var(--text-muted));
+	opacity: 0.7;
+}
+
+.wn-graph-footer-hint {
+	position: absolute;
+	bottom: 10px;
+	right: 10px;
+	z-index: 10;
+	padding: 3px 8px;
+	border-radius: var(--wn-graph-overlay-radius, 6px);
+	border: 1px solid var(--wn-graph-overlay-border, var(--background-modifier-border));
+	background-color: var(--wn-graph-overlay-bg, color-mix(in srgb, var(--background-primary) 88%, transparent));
+	font-size: var(--wn-font-badge);
+	color: var(--text-muted);
+	pointer-events: none;
+}
+
+/* Responsive overrides */
+body.is-phone .wn-graph-toolbar {
+	padding: 6px 8px;
+	gap: 6px;
+}
+
+body.is-phone .wn-graph-context-pill {
+	display: none;
+}
+
+body.is-phone .wn-graph-trigger-label {
+	max-width: 104px;
+}
+
+body.is-phone .wn-graph-legend {
+	bottom: 36px;
+	left: 8px;
+	max-width: calc(100% - 16px);
+}
+
+body.is-phone .wn-graph-footer-hint {
+	right: 8px;
+	bottom: 8px;
+}
+
+body.is-tablet .wn-graph-legend {
+	bottom: 4px;
+	left: 6px;
+	padding: 5px 8px;
+}
+
+body.is-tablet .wn-graph-footer-hint {
+	right: 6px;
+	bottom: 4px;
+	padding: 2px 7px;
+}

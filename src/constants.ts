@@ -440,8 +440,6 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 	hoverCardDelays: {
 		...DEFAULT_HOVER_CARD_DELAYS
 	},
-	loreGraphAutoLinkMentions: false,
-	loreGraphEnableGlobal: false,
 	advancedSearchQuery: '',
 	debugMode: false,
 	proofreading: {

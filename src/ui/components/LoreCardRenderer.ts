@@ -574,6 +574,7 @@ export class LoreCardRenderer {
 					if (sharedRo.callbacks.size === 0) {
 						sharedRo.observer.disconnect();
 						LoreCardRenderer.aliasResizeObservers.delete(ownerWindow);
+						LoreCardRenderer.trackedAliasWindows.delete(ownerWindow);
 					}
 				}
 			}

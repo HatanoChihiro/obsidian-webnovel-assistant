@@ -12,10 +12,10 @@
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m, 6px);
-	box-shadow: var(--shadow-s);
+	background: var(--wn-popover-bg, var(--background-primary));
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	border-radius: var(--wn-popover-radius, var(--radius-m, 6px));
+	box-shadow: var(--wn-popover-shadow, var(--shadow-s));
 	font-family: var(--font-interface);
 	box-sizing: border-box;
 }

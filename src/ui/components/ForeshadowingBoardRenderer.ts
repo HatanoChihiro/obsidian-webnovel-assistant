@@ -581,7 +581,7 @@ export class ForeshadowingBoardRenderer {
 					if (!fm) return;
 					const success = await fm.markAsPending(foreshadowingFile, entry.description);
 					if (success) {
-						showPluginNotice(t('notice.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.Pending) }) || '已恢复待回收');
+						showPluginNotice(t('common.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.Pending) }) || '已恢复待回收');
 						reloadBoard();
 					}
 				})();

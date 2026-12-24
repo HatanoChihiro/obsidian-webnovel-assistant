@@ -12,7 +12,7 @@ This guide covers desktop OBS browser sources. The plugin serves a local statist
 
 ## Connecting and Refreshing
 
-1. Open **Settings → WebNovel Assistant → Data Output → OBS Overlay** and enable the overlay. The default port is `24816`. Enabling starts the service immediately; changing the port restarts it automatically.
+1. Open **Settings → WebNovel Assistant → Data Output → OBS Data Overlay** and enable **Enable Data Overlay (OBS/Streaming)**. The default port is `24816`. Enabling starts the service immediately; changing the port restarts it automatically.
 2. Copy the URL and paste it into a browser source in OBS on the same computer. The default is `http://127.0.0.1:24816/`.
 3. Start with a **400×700px** browser source, then adjust for enabled items. The default card is 280px wide with an additional 1.1 scale factor; a small source can crop it.
 4. Choose the theme, background opacity, and visible statistics in plugin settings. Paste the examples you need into **Custom CSS**. Examples are independent; later rules win when the same property is repeated.

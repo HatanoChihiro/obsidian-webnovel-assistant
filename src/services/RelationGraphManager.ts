@@ -19,12 +19,28 @@ import { findBookRoot } from '../utils/path';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { t } from '../i18n';
 import { cleanLoreHeading } from './CharacterManager';
-import { parseRelationSuffix, type LoreRelationItem } from './lore/LoreEvolutionModel';
+import {
+	parseExitLine,
+	parseRelationSuffix,
+	type LoreExitInfo,
+	type LoreRelationItem
+} from './lore/LoreEvolutionModel';
 import {
 	buildLoreProgressContext,
 	resolveEffectiveLoreState,
-	type LoreProgressContext
+	type LoreProgressContext,
+	type LoreRelationTimelineEntry
 } from './lore/LoreEvolutionService';
+import {
+	collectGraphMilestones,
+	resolveCategoryShape,
+	resolveLoreFileCategory,
+	type GraphCategoryOption,
+	type GraphCategoryShape,
+	type GraphDataset,
+	type GraphEdgeDiffStatus,
+	type RawGraphNodeRecord
+} from './lore/LoreGraphProjectionService';
 import type { TimelineEntry } from './timeline/TimelineModel';
 
 // ==========================================
@@ -57,6 +73,20 @@ export interface GraphNode {
 	nodeType?: string;
 	/** 节点的别名列表（用于在正文扫描提及关联） */
 	aliases?: string[];
+	/** 所属设定分类键 */
+	categoryKey?: string;
+	/** 所属设定分类展示名 */
+	categoryLabel?: string;
+	/** 分类对应节点形状 */
+	shape?: GraphCategoryShape;
+	/** 是否标记为重要设定 */
+	important?: boolean;
+	/** 当前视角下是否已退场 */
+	isExited?: boolean;
+	/** 是否恰好在当前所选节点退场 */
+	exitedAtNode?: boolean;
+	/** 全书出场章数 */
+	appearanceCount?: number;
 }
 
 /**
@@ -76,6 +106,12 @@ export interface GraphEdge {
 	label: string;
 	/** 关系来源类型：explicit=用户在 ### 关系 中显式声明，mention=正文自动扫描 */
 	type: 'explicit' | 'mention';
+	/** 当前节点演变状态：normal=常态，changed=本节点新增/演变，removed_now=本节点刚解除 */
+	diffStatus?: GraphEdgeDiffStatus;
+	/** 发生演变时的上一阶段关系标签 */
+	prevLabel?: string;
+	/** 该对关系的完整演变历史（供点击连线弹窗展示） */
+	evolutionHistory?: LoreRelationTimelineEntry[];
 }
 
 /** 完整的图谱数据 */
@@ -87,7 +123,13 @@ export interface GraphData {
 /**
  * Update graph data while keeping the layout and interaction references of existing nodes.
  */
-export function reconcileGraphData(current: GraphData, incoming: GraphData, width: number, height: number): {
+export function reconcileGraphData(
+	current: GraphData,
+	incoming: GraphData,
+	width: number,
+	height: number,
+	preservedPositionIds?: ReadonlySet<string>
+): {
 	nodesChanged: boolean;
 	edgesChanged: boolean;
 	physicsChanged: boolean;
@@ -102,9 +144,11 @@ export function reconcileGraphData(current: GraphData, incoming: GraphData, widt
 	const nodes = incoming.nodes.map((next, index) => {
 		const node = previousNodes.get(next.id);
 		if (!node) {
-			const angle = index / incoming.nodes.length * Math.PI * 2;
-			next.x = cx + radius * Math.cos(angle);
-			next.y = cy + radius * Math.sin(angle);
+			if (!preservedPositionIds?.has(next.id)) {
+				const angle = index / incoming.nodes.length * Math.PI * 2;
+				next.x = cx + radius * Math.cos(angle);
+				next.y = cy + radius * Math.sin(angle);
+			}
 			nodesChanged = true;
 			physicsChanged = true;
 			return next;
@@ -115,6 +159,10 @@ export function reconcileGraphData(current: GraphData, incoming: GraphData, widt
 		physicsChanged ||= roleChanged || movedInOrder;
 		nodesChanged ||= movedInOrder;
 		if (roleChanged || node.file !== next.file || node.heading !== next.heading || node.sourcePath !== next.sourcePath ||
+			node.categoryKey !== next.categoryKey || node.categoryLabel !== next.categoryLabel ||
+			node.shape !== next.shape || node.important !== next.important ||
+			node.isExited !== next.isExited || node.exitedAtNode !== next.exitedAtNode ||
+			node.appearanceCount !== next.appearanceCount ||
 			(node.aliases?.length ?? 0) !== (next.aliases?.length ?? 0) ||
 			node.aliases?.some((alias, i) => alias !== next.aliases?.[i])) {
 			node.file = next.file;
@@ -123,6 +171,13 @@ export function reconcileGraphData(current: GraphData, incoming: GraphData, widt
 			node.isProtagonist = next.isProtagonist;
 			node.nodeType = next.nodeType;
 			node.aliases = next.aliases;
+			node.categoryKey = next.categoryKey;
+			node.categoryLabel = next.categoryLabel;
+			node.shape = next.shape;
+			node.important = next.important;
+			node.isExited = next.isExited;
+			node.exitedAtNode = next.exitedAtNode;
+			node.appearanceCount = next.appearanceCount;
 			nodesChanged = true;
 		}
 		return node;
@@ -132,7 +187,11 @@ export function reconcileGraphData(current: GraphData, incoming: GraphData, widt
 		edge.source !== incoming.edges[i].source || edge.target !== incoming.edges[i].target
 	);
 	const edgesChanged = linksChanged || current.edges.some((edge, i) =>
-		edge.label !== incoming.edges[i].label || edge.type !== incoming.edges[i].type
+		edge.label !== incoming.edges[i].label ||
+		edge.type !== incoming.edges[i].type ||
+		edge.diffStatus !== incoming.edges[i].diffStatus ||
+		edge.prevLabel !== incoming.edges[i].prevLabel ||
+		edge.evolutionHistory?.length !== incoming.edges[i].evolutionHistory?.length
 	);
 	if (nodesChanged) current.nodes = nodes;
 	if (edgesChanged) current.edges = incoming.edges;
@@ -189,8 +248,8 @@ export class RelationGraphManager {
 		options?: { enableGlobal?: boolean; autoLinkMentions?: boolean; files?: TFile[] }
 	): Promise<GraphData> {
 		let filesToParse: TFile[] = [];
-		const enableGlobal = options?.enableGlobal ?? this.plugin.settings.loreGraphEnableGlobal;
-		const autoLinkMentions = options?.autoLinkMentions ?? this.plugin.settings.loreGraphAutoLinkMentions;
+		const enableGlobal = options?.enableGlobal ?? false;
+		const autoLinkMentions = options?.autoLinkMentions ?? false;
 
 		if (options?.files && options.files.length > 0) {
 			filesToParse = options.files;
@@ -647,6 +706,402 @@ export class RelationGraphManager {
 	}
 
 	/**
+	 * 构建可供多视角投影引擎复用的完整设定图谱数据集（含分类、形状、重要度、退场、关系演变历史、每章出场与关键节点）。
+	 */
+	public async buildGraphDataset(
+		file?: TFile | null,
+		options?: { enableGlobal?: boolean; files?: TFile[]; activeChapterPath?: string | null; includeMentions?: boolean }
+	): Promise<GraphDataset> {
+		let filesToParse: TFile[] = [];
+		const enableGlobal = options?.enableGlobal ?? false;
+		const includeMentions = options?.includeMentions !== false;
+		let bookRoot = '';
+
+		if (options?.files && options.files.length > 0) {
+			filesToParse = options.files;
+			bookRoot = findBookRoot(this.app, this.plugin, filesToParse[0]) || '';
+		} else if (file) {
+			filesToParse = [file];
+			bookRoot = findBookRoot(this.app, this.plugin, file) || '';
+			if (enableGlobal) {
+				const loreFolder = this.plugin.characterManager?.findLoreFolder(bookRoot || '');
+				if (loreFolder && loreFolder instanceof TFolder) {
+					const getAllMdFiles = (folder: TFolder): TFile[] => {
+						let results: TFile[] = [];
+						for (const child of folder.children) {
+							if (child instanceof TFile && child.extension === 'md') {
+								results.push(child);
+							} else if (child instanceof TFolder) {
+								results = results.concat(getAllMdFiles(child));
+							}
+						}
+						return results;
+					};
+					const folderFiles = getAllMdFiles(loreFolder);
+					if (folderFiles.length > 0) {
+						filesToParse = folderFiles;
+					}
+				}
+			}
+		}
+
+		const bookFolder = bookRoot === '/' ? '' : bookRoot;
+		const loreFolder = this.plugin.characterManager?.findLoreFolder?.(bookFolder);
+		const loreFolderPath = loreFolder?.path?.replace(/^\/+|\/+$/g, '') ?? '';
+		const loreCandidates = this.plugin.characterManager?.getLoreCandidates?.();
+		const seriesCandidates = this.plugin.characterManager?.getSeriesLoreCandidates?.();
+
+		const categoryMap = new Map<string, GraphCategoryOption>();
+		const resolveCategory = (f: TFile, hasLevel2: boolean): GraphCategoryOption => {
+			const { key, label } = resolveLoreFileCategory({
+				filePath: f.path,
+				basename: f.basename,
+				parentName: f.parent?.name,
+				hasLevel2Headings: hasLevel2,
+				loreFolderPath,
+				loreCandidates,
+				seriesCandidates
+			});
+			const existing = categoryMap.get(key);
+			if (existing) return existing;
+			const created: GraphCategoryOption = {
+				key,
+				label,
+				shape: resolveCategoryShape(label, categoryMap.size)
+			};
+			categoryMap.set(key, created);
+			return created;
+		};
+
+		const rawRecords: RawGraphNodeRecord[] = [];
+		const recordById = new Map<string, RawGraphNodeRecord>();
+		const fileDataCache = new Map<TFile, { fileCache: CachedMetadata; lines: string[]; category: GraphCategoryOption }>();
+
+		for (const f of filesToParse) {
+			const fileCache = this.app.metadataCache.getFileCache(f) ?? {};
+			const content = await this.app.vault.cachedRead(f);
+			const lines = content.split('\n');
+			const headings = fileCache.headings || [];
+			const hasLevel2 = headings.some(h => h.level === 2);
+			const category = resolveCategory(f, hasLevel2);
+			fileDataCache.set(f, { fileCache, lines, category });
+			const nodes = this.extractNodes(f, fileCache, lines);
+
+			for (const node of nodes) {
+				if (recordById.has(node.id)) continue;
+				const cachedEntry = this.plugin.characterManager?.getCharacterFile?.(bookFolder, node.id);
+				let important = Boolean(cachedEntry?.important);
+				let exit: LoreExitInfo | undefined;
+
+				if (hasLevel2) {
+					const hIdx = headings.findIndex(
+						h => h.level === 2 && this.cleanHeadingText(h.heading) === node.id
+					);
+					if (hIdx >= 0) {
+						const hLine = headings[hIdx].heading || '';
+						if (/<!--\s*wn-important\s*-->/i.test(hLine)) {
+							important = true;
+						}
+						const start = headings[hIdx].position.end.line + 1;
+						const end = this.findNextHeadingLine(headings, hIdx, 2, lines.length);
+						exit = this.extractExitInfoFromLines(lines, start, end);
+					}
+				} else {
+					const fm = fileCache.frontmatter;
+					if (fm && (fm['important'] === true || fm['重要'] === true)) {
+						important = true;
+					}
+					exit = this.extractExitInfoFromLines(lines, 0, lines.length);
+				}
+
+				const resolvedNodeType = node.nodeType?.trim() || cachedEntry?.type?.trim() || undefined;
+				const resolvedIsProtagonist = Boolean(
+					node.isProtagonist ||
+					(resolvedNodeType && (
+						resolvedNodeType.includes('主角') ||
+						resolvedNodeType.includes('主人公') ||
+						resolvedNodeType.toLowerCase().includes('protagonist')
+					))
+				);
+
+				const record: RawGraphNodeRecord = {
+					id: node.id,
+					file: node.file,
+					sourcePath: node.sourcePath ?? f.path,
+					heading: node.heading,
+					categoryKey: category.key,
+					categoryLabel: category.label,
+					shape: category.shape,
+					nodeType: resolvedNodeType,
+					isProtagonist: resolvedIsProtagonist,
+					important,
+					aliases: node.aliases,
+					relations: [],
+					exit,
+					firstAppearanceIdx: null,
+					appearanceCount: 0,
+					mentionTargets: []
+				};
+				recordById.set(record.id, record);
+				rawRecords.push(record);
+			}
+		}
+
+		if (rawRecords.length === 0) {
+			return {
+				bookPath: bookFolder,
+				nodes: [],
+				categories: [],
+				types: [],
+				milestones: [],
+				currentChapterIdx: null,
+				currentChapterLabel: null,
+				latestChapterIdx: -1,
+				latestChapterLabel: null,
+				hasChapters: false
+			};
+		}
+
+		const nodeIds = new Set(rawRecords.map(r => r.id));
+		const nameOrAliasToNodeId = new Map<string, string>();
+		for (const rec of rawRecords) {
+			nameOrAliasToNodeId.set(rec.id, rec.id);
+		}
+		for (const rec of rawRecords) {
+			if (rec.aliases) {
+				for (const alias of rec.aliases) {
+					if (!nameOrAliasToNodeId.has(alias)) {
+						nameOrAliasToNodeId.set(alias, rec.id);
+					}
+				}
+			}
+		}
+		const allSearchTerms = includeMentions
+			? Array.from(nameOrAliasToNodeId.entries())
+				.map(([term, targetId]) => ({ term, targetId }))
+				.sort((a, b) => b.term.length - a.term.length)
+			: [];
+
+		// Build full progress context (chapters + timeline)
+		let progressCtx: LoreProgressContext | undefined;
+		try {
+			let tlEntries: TimelineEntry[] = [];
+			if (this.plugin.timelineManager?.loadEntries) {
+				try {
+					tlEntries = (await this.plugin.timelineManager.loadEntries(bookFolder)) ?? [];
+				} catch {
+					tlEntries = [];
+				}
+			}
+			progressCtx = buildLoreProgressContext(this.app, this.plugin, bookFolder, tlEntries);
+		} catch {
+			progressCtx = undefined;
+		}
+
+		// Parse relations & mention targets for every node
+		for (const f of filesToParse) {
+			const cached = fileDataCache.get(f);
+			if (!cached) continue;
+			const { fileCache, lines } = cached;
+			const headings = fileCache.headings || [];
+			const hasLevel2 = headings.some(h => h.level === 2);
+
+			if (hasLevel2) {
+				for (let i = 0; i < headings.length; i++) {
+					const heading = headings[i];
+					if (heading.level !== 2) continue;
+					const characterName = this.cleanHeadingText(heading.heading);
+					const record = recordById.get(characterName);
+					if (!record) continue;
+
+					const sectionStart = heading.position.end.line + 1;
+					const sectionEnd = this.findNextHeadingLine(headings, i, 2, lines.length);
+					const relationSection = this.findRelationSection(headings, i, sectionStart, sectionEnd, lines);
+					if (relationSection) {
+						record.relations.push(
+							...this.parseRawRelations(
+								characterName,
+								lines,
+								relationSection.startLine,
+								relationSection.endLine,
+								nodeIds,
+								nameOrAliasToNodeId
+							)
+						);
+					}
+					if (includeMentions) {
+						const mentionEdges = this.scanMentions(
+							characterName,
+							lines,
+							sectionStart,
+							sectionEnd,
+							relationSection,
+							allSearchTerms
+						);
+						record.mentionTargets = mentionEdges.map(edge => edge.target);
+					} else {
+						record.mentionTargets = [];
+					}
+				}
+			} else {
+				const characterName = this.cleanHeadingText(f.basename);
+				const record = recordById.get(characterName);
+				if (!record) continue;
+
+				const relationSection = this.findRelationSection(headings, -1, 0, lines.length, lines);
+				if (relationSection) {
+					record.relations.push(
+						...this.parseRawRelations(
+							characterName,
+							lines,
+							relationSection.startLine,
+							relationSection.endLine,
+							nodeIds,
+							nameOrAliasToNodeId
+						)
+					);
+				}
+				const fm = fileCache.frontmatter;
+				if (fm) {
+					const rawRelations = (fm['relations'] ?? fm['关系'] ?? fm['關係'] ?? fm['関係'] ?? fm['関係性']) as unknown;
+					if (Array.isArray(rawRelations)) {
+						for (const item of rawRelations) {
+							if (item && typeof item === 'object') {
+								const recObj = item as Record<string, unknown>;
+								const rawLabel = recObj['label'] ?? recObj['关系'] ?? recObj['關係'] ?? recObj['関係'] ?? recObj['関係性'] ?? recObj['type'];
+								const rawTarget = recObj['target'] ?? recObj['目标'] ?? recObj['目標'] ?? recObj['name'];
+								const label = typeof rawLabel === 'string' || typeof rawLabel === 'number' ? String(rawLabel).trim() : '';
+								const targetRaw = typeof rawTarget === 'string' || typeof rawTarget === 'number' ? String(rawTarget).trim() : '';
+								if (label && targetRaw) {
+									const targetId = nameOrAliasToNodeId.get(targetRaw) || targetRaw;
+									if (nodeIds.has(targetId) && targetId !== characterName) {
+										record.relations.push({ label, target: targetId });
+									}
+								}
+							}
+						}
+					}
+				}
+				if (includeMentions) {
+					const mentionEdges = this.scanMentions(
+						characterName,
+						lines,
+						0,
+						lines.length,
+						relationSection,
+						allSearchTerms
+					);
+					record.mentionTargets = mentionEdges.map(edge => edge.target);
+				} else {
+					record.mentionTargets = [];
+				}
+			}
+		}
+
+		// Compute per-node first appearance & appearance count across ordered chapters
+		const orderedChapters = progressCtx?.orderedChapters ?? [];
+		const hasChapters = orderedChapters.length > 0;
+		for (let chIdx = 0; chIdx < orderedChapters.length; chIdx++) {
+			const chInfo = orderedChapters[chIdx];
+			const abstractFile = this.app.vault.getAbstractFileByPath(chInfo.path);
+			if (!(abstractFile instanceof TFile)) continue;
+			const chCache = this.app.metadataCache.getFileCache(abstractFile);
+			const loreArray = chCache?.frontmatter?.lore as unknown;
+			if (!Array.isArray(loreArray)) continue;
+
+			const seenInChapter = new Set<string>();
+			for (const raw of loreArray) {
+				if (typeof raw !== 'string') continue;
+				const rawName = raw.split('×')[0].trim();
+				if (!rawName) continue;
+				const canonicalFromManager = this.plugin.characterManager?.getCharacterFile?.(bookFolder, rawName)?.heading;
+				const targetId = (canonicalFromManager && recordById.has(canonicalFromManager))
+					? canonicalFromManager
+					: nameOrAliasToNodeId.get(rawName);
+				if (!targetId || seenInChapter.has(targetId)) continue;
+				seenInChapter.add(targetId);
+
+				const rec = recordById.get(targetId);
+				if (!rec) continue;
+				if (rec.firstAppearanceIdx === null) {
+					rec.firstAppearanceIdx = chIdx;
+				}
+				rec.appearanceCount += 1;
+			}
+		}
+
+		// Resolve active chapter coordinate
+		const resolveChapterFromPath = (candidatePath: string | null | undefined): number | null => {
+			if (!candidatePath || !progressCtx) return null;
+			const idx = progressCtx.chapterIndexByPath.get(candidatePath);
+			return idx !== undefined ? idx : null;
+		};
+
+		let currentChapterIdx = resolveChapterFromPath(options?.activeChapterPath);
+		if (currentChapterIdx === null) {
+			currentChapterIdx = resolveChapterFromPath(this.app.workspace?.getActiveFile?.()?.path);
+		}
+		if (currentChapterIdx === null && this.plugin?.lastFilePath) {
+			currentChapterIdx = resolveChapterFromPath(this.plugin.lastFilePath);
+		}
+		if (currentChapterIdx === null && typeof this.app.workspace?.getLeavesOfType === 'function') {
+			const mdLeaves = this.app.workspace.getLeavesOfType('markdown') ?? [];
+			for (const leaf of mdLeaves) {
+				const leafView = leaf.view as { file?: TFile | null } | undefined;
+				const idx = resolveChapterFromPath(leafView?.file?.path);
+				if (idx !== null) {
+					currentChapterIdx = idx;
+					break;
+				}
+			}
+		}
+
+		const latestChapterIdx = hasChapters
+			? orderedChapters.length - 1
+			: ((progressCtx?.timelineNodes.length ?? 0) > 0 ? progressCtx!.timelineNodes.length - 1 : -1);
+		const currentChapterLabel =
+			currentChapterIdx !== null && orderedChapters[currentChapterIdx]
+				? orderedChapters[currentChapterIdx].basename
+				: null;
+		const latestChapterLabel = hasChapters
+			? orderedChapters[orderedChapters.length - 1].basename
+			: (latestChapterIdx >= 0 && progressCtx?.timelineNodes[latestChapterIdx]
+				? progressCtx.timelineNodes[latestChapterIdx].time
+				: null);
+
+		const typeSet = new Set<string>();
+		for (const rec of rawRecords) {
+			if (rec.nodeType?.trim()) {
+				typeSet.add(rec.nodeType.trim());
+			}
+		}
+
+		return {
+			bookPath: bookFolder,
+			nodes: rawRecords,
+			categories: Array.from(categoryMap.values()),
+			types: Array.from(typeSet),
+			milestones: collectGraphMilestones(rawRecords, progressCtx),
+			progressCtx,
+			currentChapterIdx,
+			currentChapterLabel,
+			latestChapterIdx,
+			latestChapterLabel,
+			hasChapters
+		};
+	}
+
+	private extractExitInfoFromLines(lines: string[], startLine: number, endLine: number): LoreExitInfo | undefined {
+		for (let i = startLine; i < endLine; i++) {
+			const trimmed = lines[i]?.trim();
+			if (!trimmed) continue;
+			const parsed = parseExitLine(trimmed);
+			if (parsed) return parsed;
+		}
+		return undefined;
+	}
+
+	/**
 	 * 解析 ### 关系 块中的显式关系声明
 	 *
 	 * 格式：`**关系标签**：目标角色[、目标角色2…]`
@@ -662,6 +1117,43 @@ export class RelationGraphManager {
 		nameOrAliasToNodeId?: Map<string, string>,
 		progressCtx?: LoreProgressContext
 	): GraphEdge[] {
+		const parsedRelations = this.parseRawRelations(
+			sourceName,
+			lines,
+			startLine,
+			endLine,
+			validNodeIds,
+			nameOrAliasToNodeId
+		);
+
+		if (parsedRelations.length === 0) {
+			return [];
+		}
+
+		const effective = resolveEffectiveLoreState({
+			baseBody: '',
+			relations: parsedRelations,
+			evolutions: [],
+			mode: 'latest',
+			ctx: progressCtx
+		});
+
+		return effective.effectiveRelations.map(rel => ({
+			source: sourceName,
+			target: rel.target,
+			label: rel.label,
+			type: 'explicit' as const,
+		}));
+	}
+
+	private parseRawRelations(
+		sourceName: string,
+		lines: string[],
+		startLine: number,
+		endLine: number,
+		validNodeIds: Set<string>,
+		nameOrAliasToNodeId?: Map<string, string>
+	): LoreRelationItem[] {
 		const parsedRelations: LoreRelationItem[] = [];
 
 		for (let i = startLine; i < endLine; i++) {
@@ -669,6 +1161,7 @@ export class RelationGraphManager {
 			if (!rawLine) continue;
 
 			const withoutBullet = rawLine.replace(/^[-*]\s+/, '');
+			const important = /<!--\s*wn-important\s*-->/i.test(withoutBullet);
 			const withoutMeta = withoutBullet
 				.replace(/(?:\s*<!--\s*wn-(?:tl:\s*[01]|end-tl:\s*[01]|important)\s*-->\s*)+$/i, '')
 				.trimEnd();
@@ -742,29 +1235,13 @@ export class RelationGraphManager {
 						...(scope ? { scope } : {}),
 						...(removed ? { removed: true } : {}),
 						...(removedAt ? { removedAt } : {}),
+						...(important ? { important: true } : {}),
 					});
 				}
 			}
 		}
 
-		if (parsedRelations.length === 0) {
-			return [];
-		}
-
-		const effective = resolveEffectiveLoreState({
-			baseBody: '',
-			relations: parsedRelations,
-			evolutions: [],
-			mode: 'latest',
-			ctx: progressCtx
-		});
-
-		return effective.effectiveRelations.map(rel => ({
-			source: sourceName,
-			target: rel.target,
-			label: rel.label,
-			type: 'explicit' as const,
-		}));
+		return parsedRelations;
 	}
 
 	/**

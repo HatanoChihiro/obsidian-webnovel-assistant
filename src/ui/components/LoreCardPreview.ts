@@ -72,9 +72,9 @@ export class LoreCardPreview extends Component {
 	/** 当前已弹出的面板实例，按打开先后排序，用于常驻数量上限的淘汰 */
 	private static readonly openPreviews: LoreCardPreview[] = [];
 	private static readonly allInstances = new Set<LoreCardPreview>();
-	/** 每个 Document 共享单个 MutationObserver，避免每张卡片各自创建 observer 并监听整条祖先链 */
-	private static readonly documentObservers = new WeakMap<
-		Document,
+	/** 每个挂载容器共享单个 MutationObserver，避免每张卡片各自创建 observer 或监听无关编辑器所在的 document.body */
+	private static readonly rootObservers = new WeakMap<
+		Node,
 		{ observer: MutationObserver; instances: Set<LoreCardPreview> }
 	>();
 
@@ -92,7 +92,7 @@ export class LoreCardPreview extends Component {
 	private cardComponent: Component | null = null;
 	private showTimeout: number | null = null;
 	private closeTimeout: number | null = null;
-	private observedDocument: Document | null = null;
+	private observedRoot: Node | null = null;
 	private isDisposed = false;
 	private isOpening = false;
 	/** 面板渲染期间收到关闭请求（滚动/Esc），渲染完成后不再挂载 */
@@ -224,17 +224,21 @@ export class LoreCardPreview extends Component {
 	private observeTargetAncestors(): void {
 		const doc = this.targetEl.ownerDocument ?? this.ownerDocument;
 		if (!doc) return;
-		if (this.observedDocument === doc) return;
-		if (this.observedDocument) {
+		const scopedRoot: Node | null = typeof this.targetEl.closest === 'function'
+			? this.targetEl.closest('.wn-workbench-body-scroll, .wn-lore-grid, .view-content, .workspace-leaf-content')
+			: null;
+		const observeRoot: Node | null = scopedRoot ?? doc.body ?? doc.documentElement ?? doc;
+		if (!observeRoot) return;
+		if (this.observedRoot === observeRoot) return;
+		if (this.observedRoot) {
 			this.disconnectDomObserver();
 		}
 
-		let shared = LoreCardPreview.documentObservers.get(doc);
+		let shared = LoreCardPreview.rootObservers.get(observeRoot);
 		if (!shared) {
 			const win = (doc.defaultView ?? this.ownerWindow) as (Window & { MutationObserver?: typeof MutationObserver }) | null;
 			const MutationObserverCtor = win?.MutationObserver ?? (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
-			const observeRoot = doc.body ?? doc.documentElement ?? doc;
-			if (!MutationObserverCtor || !observeRoot) return;
+			if (!MutationObserverCtor) return;
 
 			const instances = new Set<LoreCardPreview>();
 			const observer = new MutationObserverCtor((records: MutationRecord[]) => {
@@ -247,23 +251,23 @@ export class LoreCardPreview extends Component {
 			});
 			observer.observe(observeRoot, { childList: true, subtree: true });
 			shared = { observer, instances };
-			LoreCardPreview.documentObservers.set(doc, shared);
+			LoreCardPreview.rootObservers.set(observeRoot, shared);
 		}
 
 		shared.instances.add(this);
-		this.observedDocument = doc;
+		this.observedRoot = observeRoot;
 	}
 
 	private disconnectDomObserver(): void {
-		const doc = this.observedDocument;
-		if (!doc) return;
-		this.observedDocument = null;
-		const shared = LoreCardPreview.documentObservers.get(doc);
+		const root = this.observedRoot;
+		if (!root) return;
+		this.observedRoot = null;
+		const shared = LoreCardPreview.rootObservers.get(root);
 		if (!shared) return;
 		shared.instances.delete(this);
 		if (shared.instances.size === 0) {
 			shared.observer.disconnect();
-			LoreCardPreview.documentObservers.delete(doc);
+			LoreCardPreview.rootObservers.delete(root);
 		}
 	}
 

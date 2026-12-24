@@ -17,7 +17,6 @@ import { SetSeriesModal } from '../ui/SetSeriesModal';
 import { ChapterMergeModal } from '../ui/ChapterMergeModal';
 import { MobileChapterMergeModal } from '../ui/MobileChapterMergeModal';
 import type { WorkbenchView } from '../ui/WorkbenchView';
-import { RELATION_GRAPH_VIEW_TYPE } from '../ui/RelationGraphView';
 import { isExcludedFromWordCount } from '../utils/validation';
 
 export class MenuManager {
@@ -247,22 +246,6 @@ export class MenuManager {
 				});
 			});
 
-			const bookPath = this.plugin.characterManager.getBookPathForFile(file) || '';
-			const parentPath = file.parent?.path || '';
-			if (this.plugin.characterManager.isLorePath(bookPath, parentPath)) {
-				menu.addItem((item) => {
-					item.setTitle(t('menu.open-relation-graph')).setIcon('git-fork').setSection('webnovel-assistant').onClick(() => {
-						void (async () => {
-							const leaf = this.plugin.app.workspace.getLeaf('split', 'vertical');
-							await leaf.setViewState({
-								type: RELATION_GRAPH_VIEW_TYPE,
-								state: { filePath: file.path }
-							});
-						})();
-					});
-				});
-			}
-
 			menu.addItem((item) => {
 				item.setTitle(t('menu.start-task-tracking')).setIcon('trophy').setSection('webnovel-assistant').onClick(() => {
 					void this.openTaskModal(file);
@@ -304,22 +287,6 @@ export class MenuManager {
 						})();
 					});
 				});
-
-				const bookPath = this.plugin.characterManager.getBookPathForFile(file) || '';
-				const parentPath = file.parent?.path || '';
-				if (this.plugin.characterManager.isLorePath(bookPath, parentPath)) {
-					targetMenu.addItem((subItem) => {
-						subItem.setTitle(t('menu.open-relation-graph')).setIcon('git-fork').onClick(() => {
-							void (async () => {
-								const leaf = this.plugin.app.workspace.getLeaf('split', 'vertical');
-								await leaf.setViewState({
-									type: RELATION_GRAPH_VIEW_TYPE,
-									state: { filePath: file.path }
-								});
-							})();
-						});
-					});
-				}
 
 				targetMenu.addItem((subItem) => {
 					subItem.setTitle(t('menu.start-task-tracking')).setIcon('trophy').onClick(() => {

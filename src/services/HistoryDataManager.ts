@@ -287,6 +287,10 @@ export class HistoryDataManager {
 		return this.store.isDirty();
 	}
 
+	markClean(): void {
+		this.store.markClean(this.historyData);
+	}
+
 	getIsWriting(): boolean {
 		return this.store.isWriting;
 	}

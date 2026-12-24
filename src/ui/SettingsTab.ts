@@ -2606,29 +2606,6 @@ export class AccurateCountSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					}));
 		}
-
-		// 设定图谱是否自动关联提及的设定
-		new Setting(containerEl)
-			.setName(t('setting.lore-graph-auto-link-mentions'))
-			.setDesc(t('setting.lore-graph-auto-link-mentions-desc'))
-			.addToggle(toggle => toggle
-				.setValue(this.plugin.settings.loreGraphAutoLinkMentions)
-				.onChange(async (value: boolean) => {
-					this.plugin.settings.loreGraphAutoLinkMentions = value;
-					await this.plugin.saveSettings();
-					this.app.workspace.trigger('webnovel-workbench-lore-updated');
-				}));
-
-		// 启用跨文件图谱关联
-		new Setting(containerEl)
-			.setName(t('setting.lore-graph-enable-global'))
-			.setDesc(t('setting.lore-graph-enable-global-desc'))
-			.addToggle(toggle => toggle
-				.setValue(this.plugin.settings.loreGraphEnableGlobal)
-				.onChange(async (value: boolean) => {
-					this.plugin.settings.loreGraphEnableGlobal = value;
-					await this.plugin.saveSettings();
-				}));
 	}
 
 	// ── 时间线设置 ──

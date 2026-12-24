@@ -23,6 +23,8 @@
 <br />
 
 <a href="doc/USER_GUIDE.md"><kbd>📖 使用指南</kbd></a>
+<a href="doc/THEME_CSS_EXAMPLE.css"><kbd>🎨 主题 CSS 示例</kbd></a>
+<a href="doc/LORE_GRAPH_CSS_EXAMPLE.css"><kbd>🕸️ 图谱 CSS 示例</kbd></a>
 <a href="doc/OBS_OVERLAY_CSS_GUIDE.md"><kbd>🎥 OBS CSS 指南</kbd></a>
 <a href="doc/CHANGELOG.md"><kbd>📋 更新日志</kbd></a>
 
@@ -197,6 +199,16 @@
 
 </details>
 
+<details>
+<summary><kbd>🎨 主题与样式自定义</kbd></summary>
+
+将示例文件复制到仓库的 `.obsidian/snippets/` 目录，并在 **设置 → 外观 → CSS 代码片段** 中启用，按需取消注释并调整变量即可（无需重新编译插件）：
+
+- [全插件主题 CSS 变量示例](doc/THEME_CSS_EXAMPLE.css)：卡片表面、重要星标、浮层、便签壳体与色槽、护眼/沉浸模式、编辑器装饰及统计图表
+- [设定图谱 CSS 变量示例](doc/LORE_GRAPH_CSS_EXAMPLE.css)：节点、连线、方向标记、流光、演变状态、退场节点与工具栏/图例浮层
+
+</details>
+
 <br />
 
 ## 🌐 联网行为说明
@@ -252,6 +264,8 @@ Word counts & goals · Continuous manuscript writing · Writing Journey & chapte
 <br />
 
 <a href="doc/USER_GUIDE_EN.md"><kbd>📖 User Guide</kbd></a>
+<a href="doc/THEME_CSS_EXAMPLE.css"><kbd>🎨 Theme CSS Example</kbd></a>
+<a href="doc/LORE_GRAPH_CSS_EXAMPLE.css"><kbd>🕸️ Lore Graph CSS Example</kbd></a>
 <a href="doc/OBS_OVERLAY_CSS_GUIDE_EN.md"><kbd>🎥 OBS CSS Guide</kbd></a>
 <a href="doc/CHANGELOG.md"><kbd>📋 Changelog</kbd></a>
 
@@ -423,6 +437,16 @@ Requires Obsidian 1.8.7 or later.
 3. Start with **400×700px**, adjust for enabled items, and refresh the browser source after changing styles
 
 See [OBS Overlay CSS Guide](doc/OBS_OVERLAY_CSS_GUIDE_EN.md) for full customization.
+
+</details>
+
+<details>
+<summary><kbd>🎨 Theme & Style Customization</kbd></summary>
+
+Copy the example snippet into your vault's `.obsidian/snippets/` folder, enable it in **Settings → Appearance → CSS snippets**, and uncomment any variables you want to override (no plugin rebuild needed):
+
+- [Full-Plugin Theme CSS Example](doc/THEME_CSS_EXAMPLE.css): card surfaces, importance highlights, popovers, sticky notes, eye-care/immersive mode, editor decorations, and stats charts
+- [Lore Graph CSS Example](doc/LORE_GRAPH_CSS_EXAMPLE.css): nodes, edges, markers, pulse glow, evolution diff colors, exited nodes, and toolbar/legend overlays
 
 </details>
 

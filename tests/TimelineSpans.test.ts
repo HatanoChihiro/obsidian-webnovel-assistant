@@ -522,8 +522,24 @@ describe('Timeline major event spans and spanning items', () => {
 
 		expect(mainCol.hasClass('has-span-gutter')).toBe(true);
 		const rails = mainCol.querySelectorAll('.wn-timeline-span-rail');
-		expect(rails.filter(el => el.hasClass('is-major'))).toHaveLength(1);
-		expect(rails.filter(el => el.hasClass('is-item-span'))).toHaveLength(1);
+		const majorRails = rails.filter(el => el.hasClass('is-major'));
+		const itemSpanRails = rails.filter(el => el.hasClass('is-item-span'));
+		expect(majorRails).toHaveLength(1);
+		expect(itemSpanRails).toHaveLength(1);
+
+		for (const rail of [...majorRails, ...itemSpanRails]) {
+			const children = rail.children;
+			expect(children).toHaveLength(5);
+			expect(children[0].hasClass('wn-timeline-span-rail-cap')).toBe(true);
+			expect(children[0].hasClass('is-start')).toBe(true);
+			expect(children[1].hasClass('wn-timeline-span-rail-line')).toBe(true);
+			expect(children[1].hasClass('is-before-label')).toBe(true);
+			expect(children[2].hasClass('wn-timeline-span-rail-label')).toBe(true);
+			expect(children[3].hasClass('wn-timeline-span-rail-line')).toBe(true);
+			expect(children[3].hasClass('is-after-label')).toBe(true);
+			expect(children[4].hasClass('wn-timeline-span-rail-cap')).toBe(true);
+			expect(children[4].hasClass('is-end')).toBe(true);
+		}
 
 		ownerComponent.unload();
 	});

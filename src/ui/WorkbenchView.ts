@@ -1062,6 +1062,28 @@ export class WorkbenchView extends ItemView {
         }
     }
 
+    private getLoreGraphChapterMetadataKey(file: TFile): string | undefined {
+        const cache = this.app.metadataCache.getFileCache(file);
+        if (!cache) return undefined;
+        try {
+            const fm = cache.frontmatter;
+            if (!fm) return 'null';
+            const normalized: Record<string, unknown> = { ...fm };
+            if (Array.isArray(fm.lore)) {
+                const names = new Set<string>();
+                for (const item of fm.lore) {
+                    if (typeof item !== 'string') continue;
+                    const cleaned = item.replace(/\s*[×x]\s*\d+$/i, '').trim();
+                    if (cleaned) names.add(cleaned);
+                }
+                normalized.lore = Array.from(names).sort();
+            }
+            return JSON.stringify(normalized);
+        } catch {
+            return undefined;
+        }
+    }
+
     private handleMarkdownFileChanged(file: TAbstractFile): void {
         if (this.isSavingMetadata) return;
         if (!(file instanceof TFile) || file.extension !== 'md') return;
@@ -1089,6 +1111,19 @@ export class WorkbenchView extends ItemView {
         ) {
             this.scheduleRefresh(1000);
             return;
+        }
+
+        // In mounted Lore Graph mode, ignore lore mention count-only churn (e.g. `角色A×3` -> `角色A×4`)
+        // and refresh in-place when lore membership actually changes instead of rebuilding the whole board.
+        if (this.isLoreGraphMode() && this.mountedLoreGraph && this.isEligibleChapterFile(file)) {
+            const key = this.getLoreGraphChapterMetadataKey(file);
+            if (key !== undefined) {
+                const previous = this.chapterMetadataSnapshots.get(file);
+                this.chapterMetadataSnapshots.set(file, key);
+                if (previous === key) return;
+                this.scheduleMountedLoreGraphRefresh();
+                return;
+            }
         }
 
         // Chapter cards and waterfall cards display word counts; other boards only

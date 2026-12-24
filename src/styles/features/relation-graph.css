@@ -23,37 +23,12 @@
 	display: block;
 	width: 100%;
 	height: 100%;
-}
-
-
-/* ===== Relation Graph View ===== */
-
-/* Graph container: fills the entire view area */
-/* Merged into .wna-relation-graph-container below */
-
-/* Canvas adaptive container */
-.wna-relation-graph-container canvas {
-	width: 100%;
-	height: 100%;
-	display: block;
 	touch-action: none;
 }
 
 
-/* Operation hint text (bottom right) */
-.wna-relation-graph-hint {
-	position: absolute;
-	bottom: 12px;
-	right: 12px;
-	z-index: 10;
-	font-size: 0.75em;
-	color: var(--text-faint);
-	pointer-events: none;
-}
-
-
 /* Empty state hint when no data */
-.wna-relation-graph-empty {
+.wn-lore-graph-empty {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -69,7 +44,6 @@
    Extracted style variables, allowing users to customize via CSS Snippets without recompiling the plugin
    If not set, defaults from TS code will be used
 */
-.wna-relation-graph-container,
 .wn-lore-graph-container {
 	width: 100%;
 	height: 100%;
@@ -130,6 +104,20 @@
 	--wna-rg-mention-border-color: var(--text-faint);
 	--wna-rg-mention-line-dash: 4, 4;
 	--wna-rg-mention-label-dash: 2, 2;
+
+	/* 演变状态、重要标记与退场节点 */
+	--wna-rg-diff-changed-color: var(--interactive-accent);
+	--wna-rg-diff-removed-color: var(--wn-status-failed, var(--text-error));
+	--wna-rg-important-badge-color: var(--text-warning, var(--interactive-accent));
+	--wna-rg-exited-ring-color: var(--text-muted);
+	--wna-rg-exited-node-alpha: 0.52;
+
+	/* 工具栏、状态条与图例/提示浮层 */
+	--wn-graph-toolbar-bg: transparent;
+	--wn-graph-status-strip-bg: color-mix(in srgb, var(--background-secondary-alt) 65%, transparent);
+	--wn-graph-overlay-bg: color-mix(in srgb, var(--background-primary) 92%, transparent);
+	--wn-graph-overlay-border: var(--background-modifier-border);
+	--wn-graph-overlay-radius: 8px;
 }
 
 .wn-graph-color-probe {

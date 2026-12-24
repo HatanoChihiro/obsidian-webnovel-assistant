@@ -224,6 +224,41 @@ export function getInterpolationPlaceholders(text: string): string[] {
 	return Array.from(text.matchAll(/\{([a-zA-Z0-9_]+)\}/g), match => match[1]).sort();
 }
 
+export interface MissingI18nKeyIssue {
+	filePath: string;
+	line: number;
+	key: string;
+}
+
+export function findMissingI18nKeys(project: Project, refKeys: ReadonlySet<string>): MissingI18nKeyIssue[] {
+	const missing: MissingI18nKeyIssue[] = [];
+
+	for (const sf of project.getSourceFiles()) {
+		const fp = sf.getFilePath().replace(/\\/g, '/');
+		if (!fp.endsWith('.ts')) continue;
+		if (fp.includes('/node_modules/') || fp.includes('/scripts/') || fp.includes('/tests/')) continue;
+		if (!fp.includes('/src/') && !fp.endsWith('/main.ts')) continue;
+
+		for (const call of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+			const expr = call.getExpression();
+			if (!Node.isIdentifier(expr) || expr.getText() !== 't') continue;
+			const firstArg = call.getArguments()[0];
+			if (!firstArg) continue;
+			if (!Node.isStringLiteral(firstArg) && !Node.isNoSubstitutionTemplateLiteral(firstArg)) continue;
+			const key = firstArg.getLiteralText();
+			if (!refKeys.has(key)) {
+				missing.push({
+					filePath: sf.getFilePath(),
+					line: call.getStartLineNumber(),
+					key
+				});
+			}
+		}
+	}
+
+	return missing.sort((a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line);
+}
+
 export function findOrphanI18nKeys(project: Project, refKeys: ReadonlySet<string>): string[] {
 	const usedKeys = new Set<string>();
 	const dynamicPrefixes = new Set<string>();
@@ -367,6 +402,13 @@ export function runI18nAudit(options?: { failOnOrphans?: boolean; listOrphans?: 
 			hasErrors = true;
 			astIssueCount++;
 		}
+	}
+
+	const missingKeys = findMissingI18nKeys(project, refKeys);
+	if (missingKeys.length > 0) {
+		console.error(`❌ [Error] ${missingKeys.length} t() call(s) reference missing i18n keys (absent from ${referenceLocale}.json):`);
+		missingKeys.forEach(m => console.error(`  - ${m.filePath}:${m.line} -> ${m.key}`));
+		hasErrors = true;
 	}
 
 	const orphanKeys = findOrphanI18nKeys(project, refKeys);

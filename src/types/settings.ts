@@ -8,6 +8,7 @@ import type { TaskSettings } from './task';
 import type { NovelInfoSettings } from './homepage';
 import type { ProofreadingSettings } from './proofreading';
 import type { Locale } from '../i18n';
+import type { GraphCategoryShape } from '../services/lore/LoreGraphProjectionService';
 
 /** 排版功能相关设置 */
 export interface TypographySettings {
@@ -518,12 +519,6 @@ export interface AccurateCountSettings {
 	/** 悬停卡片显示延迟设置（毫秒，0 表示立即弹出） */
 	hoverCardDelays?: Partial<HoverCardDelaySettings>;
 
-	/** 设定图谱是否自动关联提及的设定 */
-	loreGraphAutoLinkMentions: boolean;
-
-	/** 是否启用跨文件图谱关联 */
-	loreGraphEnableGlobal: boolean;
-
 	/** 章节一览面板的排序模式（保留 sticky 兼容旧版配置） */
 	corkboardSortMode?: 'default' | 'timeline' | 'lore' | 'task' | 'sticky' | 'foreshadowing' | 'journey';
 
@@ -541,6 +536,9 @@ export interface AccurateCountSettings {
 
 	/** 设定看板筛选与排序持久状态（仅按钮类筛选与排序） */
 	loreBoardState?: LoreBoardPersistState;
+
+	/** 设定关系图谱按作品保存的视图与筛选偏好 */
+	loreGraphState?: Record<string, LoreGraphBookPersistState>;
 
 	/** 最近使用的设定模板路径列表（Vault 相对路径，上限 10） */
 	loreTemplateHistory: string[];
@@ -604,4 +602,23 @@ export interface LoreBoardPersistState {
 	appearanceSortDir?: LoreBoardSortDirection;
 	/** 出场统计：是否包含未出场设定 */
 	includeZeroAppearance?: boolean;
+}
+
+export interface LoreGraphBookPersistState {
+	/** 时间视角（关键节点不跨会话持久化，默认回退到上次基准态） */
+	timeMode?: 'initial' | 'current' | 'latest';
+	/** 勾选的分类键列表（未设置表示全选） */
+	selectedCategories?: string[];
+	/** 是否按当前节点隐藏未出场设定 */
+	hideUnappeared?: boolean;
+	/** 是否隐藏已退场设定（默认淡化显示） */
+	hideExited?: boolean;
+	/** 是否隐藏孤立节点 */
+	hideIsolated?: boolean;
+	/** 是否显示正文提及连线 */
+	showMentions?: boolean;
+	/** 是否显示左下角图例 */
+	showLegend?: boolean;
+	/** 按分类键记忆的节点形状映射 */
+	categoryShapes?: Record<string, GraphCategoryShape>;
 }

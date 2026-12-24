@@ -69,7 +69,7 @@ body {
 	--wn-note-card-header-border: rgba(0, 0, 0, 0.1);
 	/* 9. 沉浸模式画布、分栏与顶栏 (Immersive Mode) */
 	--wn-immersive-bg: color-mix(in srgb, var(--interactive-accent) 3%, transparent);
-	--wn-immersive-panel-border: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border));
+	--wn-immersive-panel-border: 1px solid color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border));
 	--wn-immersive-panel-radius: 12px;
 	--wn-immersive-panel-shadow: 0 4px 15px color-mix(in srgb, var(--interactive-accent) 8%, rgba(0, 0, 0, 0.05));
 	--wn-immersive-panel-shadow-hover: 0 6px 20px color-mix(in srgb, var(--interactive-accent) 12%, rgba(0, 0, 0, 0.1));

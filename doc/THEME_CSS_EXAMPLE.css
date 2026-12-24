@@ -1,46 +1,64 @@
 /* ========================================================================== */
-/* WebNovel Assistant — 全插件主题 CSS 变量完整示例                            */
+/* WebNovel Assistant — 全插件主题 CSS 变量完整示例 / Full-Plugin Theme CSS   */
 /*                                                                            */
-/* 使用方法：                                                                 */
+/* 使用方法 / How to use:                                                      */
 /* 1. 将本文件复制到仓库的 .obsidian/snippets/ 目录。                         */
+/*    Copy this file into your vault's .obsidian/snippets/ folder.            */
 /* 2. 在 Obsidian「设置 → 外观 → CSS 代码片段」中启用。                       */
+/*    Enable it in Settings → Appearance → CSS snippets.                      */
 /* 3. 下方启用状态的变量与插件默认值完全一致，直接启用不会改变默认视觉。       */
-/* 4. 取消对应注释即可自定义；设定图谱变量请另参考 LORE_GRAPH_CSS_EXAMPLE.css。 */
+/*    Active variables match plugin defaults; enabling as-is makes no change. */
+/* 4. 取消对应注释即可自定义；设定图谱变量请另参考 LORE_GRAPH_CSS_EXAMPLE.css。*/
+/*    Uncomment rules to override. See LORE_GRAPH_CSS_EXAMPLE.css for graph.  */
 /* ========================================================================== */
 
 body {
-	/* ---------- 1. 无状态毛玻璃卡片表面 ---------- */
+	/* ---------- 0. 全局界面字号基准与语义状态色 / Base UI Font & Semantic Status Colors ---------- */
+	/* 取消下一行注释可等比缩放工作台与侧栏全部 6 档字号（--wn-font-badge ～ --wn-font-hero）。 */
+	/* Uncomment below to scale all 6 workbench/sidebar UI font tiers proportionally. */
+	/* --wn-font-base: var(--font-ui-smaller, 12px); */
+	--wn-accent-light: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+	--wn-status-done: color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%);
+	--wn-status-done-light: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 40%, var(--text-success, var(--interactive-accent)) 60%) 15%, transparent);
+	--wn-status-failed: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
+	--wn-status-failed-light: color-mix(in srgb, color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%) 15%, transparent);
+	--wn-status-pending-light: color-mix(in srgb, var(--text-muted) 15%, transparent);
+
+	/* ---------- 1. 无状态毛玻璃卡片表面 / Stateless Glass Card Surface ---------- */
 	/* 覆盖创作主页、状态面板、大纲板、设定板、统计、时间线与写作历程中的无状态卡片。 */
+	/* Covers stateless cards across Homepage, Status Panel, Boards, Stats, Timeline, and Journey. */
 	--wn-glass-card-bg: linear-gradient(145deg, color-mix(in srgb, var(--interactive-accent) 7%, color-mix(in srgb, var(--background-secondary) 68%, transparent)), color-mix(in srgb, var(--background-secondary) 52%, transparent));
 	--wn-glass-card-blur: 14px;
 	--wn-glass-card-border: none;
 	/* 如需统一所有无状态卡片圆角，可取消下一行注释（默认各视图保留原有 6/8/10/12px）。 */
+	/* Uncomment below to unify stateless card radius (defaults keep per-view 6/8/10/12px). */
 	/* --wn-glass-card-radius: 10px; */
 	--wn-glass-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 	--wn-glass-card-shadow-hover: 0 8px 20px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 
-	/* ---------- 2. 重要卡片与星标高亮 ---------- */
+	/* ---------- 2. 重要卡片与星标高亮 / Importance Highlight & Star ---------- */
 	--wn-important-color: color-mix(in srgb, var(--color-yellow, var(--text-warning, var(--interactive-accent))) 80%, var(--text-normal));
 	--wn-important-border: color-mix(in srgb, var(--wn-important-color) 60%, var(--background-modifier-border));
 	--wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 70%, var(--background-modifier-border));
 	--wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 24%, transparent);
 	--wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 34%, transparent);
 
-	/* ---------- 3. 浮层表面（设定预览、校对、引用、便签调色盘） ---------- */
+	/* ---------- 3. 浮层表面 / Popover Surfaces (Lore Preview, Proofreading, Refs, Palette, Dropdowns & Graph Popovers) ---------- */
 	--wn-popover-bg: var(--background-primary);
 	--wn-popover-border: var(--background-modifier-border);
 	--wn-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 	--wn-popover-radius: var(--radius-m, 8px);
 
-	/* ---------- 4. 多分类 OKLCH 色盘整体质感旋钮 ---------- */
+	/* ---------- 4. 多分类 OKLCH 色盘整体质感旋钮 / OKLCH Multi-Category Palette Knobs ---------- */
 	/* 无需逐个手填颜色；调低 chroma 上限即可将时间线、设定图谱与设定轨迹整体变为低饱和风格。 */
+	/* Lower chroma limits to shift Timeline, Lore Graph, and Trajectory to a softer muted palette. */
 	--wn-palette-anchor: var(--interactive-accent);
 	--wn-palette-chroma-min: 0.09;
 	--wn-palette-chroma-max: 0.16;
 	--wn-palette-lore-chroma-min: 0.08;
 	--wn-palette-lore-chroma-max: 0.14;
 
-	/* ---------- 5. 便签壳体与色槽 ---------- */
+	/* ---------- 5. 便签壳体与色槽 / Sticky Notes Shell & Color Slots ---------- */
 	--wn-note-border: rgba(0, 0, 0, 0.1);
 	--wn-note-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
 	--wn-note-shadow-hover: 0 12px 35px rgba(0, 0, 0, 0.22);
@@ -55,8 +73,9 @@ body {
 	--wn-note-card-header-bg: rgba(0, 0, 0, 0.05);
 	--wn-note-card-header-border: rgba(0, 0, 0, 0.1);
 	/* 便签色槽默认留空以沿用插件设置中的配色；取消下方示例注释即可由主题接管全部便签。 */
+	/* Color slots stay unset to inherit plugin settings; uncomment Example 1 below to override. */
 
-	/* ---------- 6. 沉浸模式画布、分栏与顶栏 ---------- */
+	/* ---------- 6. 沉浸模式画布、分栏与顶栏 / Immersive Mode Canvas, Panels & Topbar ---------- */
 	--wn-immersive-bg: color-mix(in srgb, var(--interactive-accent) 3%, transparent);
 	--wn-immersive-panel-border: 1px solid color-mix(in srgb, var(--interactive-accent) 20%, var(--background-modifier-border));
 	--wn-immersive-panel-radius: 12px;
@@ -69,7 +88,7 @@ body {
 	--wn-immersive-topbar-focus-bg: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 25%, var(--interactive-accent));
 	--wn-immersive-topbar-slack-bg: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent));
 
-	/* ---------- 7. 正文编辑器装饰 ---------- */
+	/* ---------- 7. 正文编辑器装饰 / Editor Decorations ---------- */
 	--wn-lore-match-border: 1px dashed var(--interactive-accent);
 	--wn-lore-match-hover-bg: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
 	--wn-lore-match-color: inherit;
@@ -100,7 +119,7 @@ body {
 
 	--wn-typewriter-active-line-bg: transparent;
 
-	/* ---------- 8. 数据可视化色阶与移动端悬浮状态条 ---------- */
+	/* ---------- 8. 数据可视化色阶与移动端悬浮状态条 / Data Viz Scales & Mobile Floating Stats ---------- */
 	--wn-heat-negative: color-mix(in srgb, var(--interactive-accent) 30%, var(--text-error, var(--interactive-accent)) 70%);
 	--wn-heat-0: color-mix(in srgb, hsl(var(--accent-h) calc(var(--accent-s) * 0.1) clamp(35%, var(--accent-l), 65%)) 24%, var(--background-primary));
 	--wn-heat-1: color-mix(in srgb, var(--interactive-accent) 28%, var(--background-primary));
@@ -123,10 +142,10 @@ body {
 }
 
 /* ========================================================================== */
-/* 可选示例（取消对应整段注释即可生效）                                         */
+/* 可选示例（取消对应整段注释即可生效） / Optional Examples (uncomment to use) */
 /* ========================================================================== */
 
-/* ---------- 示例 1：明暗双模式接管全部便签色槽（支持 slot 1~9） ---------- */
+/* ---------- 示例 1 / Example 1: 明暗双模式接管全部便签色槽 / Sticky Note Slots (1~9) ---------- */
 /*
 body.theme-light {
 	--wn-note-slot-1-bg: #f6eedc;
@@ -159,7 +178,7 @@ body.theme-dark {
 }
 */
 
-/* ---------- 示例 2：接管护眼模式编辑区背景色 ---------- */
+/* ---------- 示例 2 / Example 2: 接管护眼模式编辑区背景色 / Eye Care Editor Background ---------- */
 /*
 body.theme-light {
 	--wn-eye-care-bg: #f3ede0;
@@ -170,7 +189,7 @@ body.theme-dark {
 }
 */
 
-/* ---------- 示例 3：正文中按设定分类 / 类型 / 重要度 / 单个名称区分样式 ---------- */
+/* ---------- 示例 3 / Example 3: 正文中按设定分类/类型/重要度/名称区分样式 / Lore Match Styles ---------- */
 /*
 .wn-character-match[data-lore-category="人物设定"] {
 	--wn-lore-match-border: 1px dashed var(--color-blue);
@@ -198,8 +217,9 @@ body.theme-dark {
 }
 */
 /* 提示：单独指定某个角色 / 设定名时，将 [data-character="名称"] 规则放在分类/类型规则之后即可覆盖通用样式。 */
+/* Tip: Place [data-character="Name"] after category/type rules so it takes precedence. */
 
-/* ---------- 示例 4：莫兰迪低饱和纸质卡片风格 ---------- */
+/* ---------- 示例 4 / Example 4: 莫兰迪低饱和纸质卡片风格 / Muted Paper Card Style ---------- */
 /*
 body {
 	--wn-glass-card-bg: var(--background-secondary);

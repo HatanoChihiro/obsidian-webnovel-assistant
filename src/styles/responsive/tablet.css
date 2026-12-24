@@ -115,6 +115,14 @@ body.is-tablet [data-type="webnovel-workbench"] .wn-corkboard-header > .wn-workb
 	margin-top: 6px;
 }
 
+body.is-tablet .workspace-leaf-content[data-type="webnovel-workbench"] .view-content.wn-workbench-container.is-graph-mode {
+	padding-bottom: 6px;
+}
+
+body.is-tablet .wn-workbench-body-scroll.is-graph-mode {
+	padding-bottom: 0;
+}
+
 /* Align Quick corner panels comfortably inside tablet viewports without changing desktop */
 body.is-tablet .modal-container.wn-corner-modal-container {
 	padding: 44px 16px 20px 16px;

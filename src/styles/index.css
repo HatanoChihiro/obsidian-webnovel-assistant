@@ -21,6 +21,7 @@
 @import "./features/typography-card.css";
 @import "./features/eye-care-homepage-compat.css";
 @import "./features/relation-graph.css";
+@import "./features/relation-graph-controls.css";
 @import "./features/floating-stats.css";
 @import "./features/word-count.css";
 @import "./features/immersive.css";

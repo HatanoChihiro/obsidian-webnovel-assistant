@@ -1,14 +1,10 @@
 import { showPluginNotice } from '../../services/PluginNoticeService';
-import { TFile, setTooltip, type Component, type App } from 'obsidian';
+import { type TFile, setTooltip, type Component, type App } from 'obsidian';
 import { t, getLocale } from '../../i18n';
-import { reconcileGraphData, type RelationGraphManager } from '../../services/RelationGraphManager';
-import { ForceLayoutEngine } from '../../services/ForceLayoutEngine';
+import { type RelationGraphManager } from '../../services/RelationGraphManager';
 import type { CharacterManager, LoreEntry } from '../../services/CharacterManager';
-import { cleanLoreHeading } from '../../services/CharacterManager';
 import type { AccurateCountSettings } from '../../types/settings';
-import { GRAPH_STYLE_DEFAULTS, GraphRenderer, type GraphRenderState, type ThemeColors } from './GraphRenderer';
-import { GraphInteractionController } from './GraphInteractionController';
-import { GraphHoverAdapter } from './GraphHoverAdapter';
+import { GraphWorkspaceController } from './graph/GraphWorkspaceController';
 import { LoreCardRenderer, type LoreBodyReadCache } from './LoreCardRenderer';
 import { LoreCardPreview } from './LoreCardPreview';
 import { LoreEditModal, type LoreEditPlugin } from '../LoreEditModal';
@@ -17,7 +13,6 @@ import type { TimelineManager } from '../../services/TimelineManager';
 import type { TimelineEntry } from '../../services/timeline/TimelineModel';
 import type { WebNovelAssistantPlugin } from '../../types/plugin';
 import { DraggableListHelper } from '../../utils/DraggableListHelper';
-import { smartLocateAndHighlight } from '../../utils/leaf';
 import { getDeterministicChapterDisplayOrder } from '../../utils/chapterDisplayOrder';
 import {
     analyzeLoreAppearances,
@@ -65,7 +60,7 @@ export type LoreBoardCharacterManager = LoreBoardCardsCharacterManager &
 export type LoreBoardRelationGraphManager = Pick<
     RelationGraphManager,
     'buildGraphData'
->;
+> & Partial<Pick<RelationGraphManager, 'buildGraphDataset'>>;
 
 export type LoreBoardSettings = LoreBoardCardsSettings &
     Pick<AccurateCountSettings, 'loreBoardLayout'> &
@@ -698,13 +693,6 @@ export class LoreBoardRenderer {
         }
     }
 
-    private static getInitialGraphScale(nodeCount: number): number {
-        if (nodeCount <= 6) return 2.2;
-        if (nodeCount <= 12) return 1.6;
-        if (nodeCount <= 25) return 1.2;
-        return 1.0;
-    }
-
     private static async renderGraph(
         container: HTMLElement,
         app: App,
@@ -718,407 +706,67 @@ export class LoreBoardRenderer {
             isDisposed = true;
         });
 
-        container.empty();
-        container.addClass('wn-lore-graph-container');
-
         const effectiveFiles = plugin.characterManager.getEffectiveLoreFiles(bookPath);
         if (effectiveFiles.length === 0) {
+            container.empty();
+            container.addClass('wn-lore-graph-container');
             container.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.no-lore') });
             return;
         }
 
-        const graphManager = plugin.relationGraphManager;
-        const data = await graphManager.buildGraphData(effectiveFiles[0], { files: effectiveFiles, enableGlobal: false });
-        if (isDisposed) return;
-
-        if (data.nodes.length === 0) {
-            container.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.no-lore') });
-            return;
-        }
-
-        const graphWrapper = container.createDiv('wn-lore-graph-wrapper');
-        const canvas = graphWrapper.createEl('canvas', { cls: 'wn-lore-graph-canvas' });
-
-        // 获取并计算 Canvas 实际物理与设备像素尺寸
-        const rect = graphWrapper.getBoundingClientRect();
-        const initialWidth = rect.width || 600;
-        const initialHeight = rect.height || 400;
-        const DPR = window.devicePixelRatio || 1;
-        canvas.width = initialWidth * DPR;
-        canvas.height = initialHeight * DPR;
-        // 不在 canvas 上设置固定 css width/height 内联样式，由 CSS .wn-lore-graph-canvas (width: 100%; height: 100%) 自适应填充容器
-
-        // 像 RelationGraphView 一样，在力导向引擎启动前将节点在大圆上均匀分布，避免中心重叠或初始暴弹
-        const cx = initialWidth / 2;
-        const cy = initialHeight / 2;
-        const radius = Math.min(cx, cy) * 0.8;
-
-        data.nodes.forEach((node, i) => {
-            const angle = (i / data.nodes.length) * Math.PI * 2;
-            node.x = cx + radius * Math.cos(angle);
-            node.y = cy + radius * Math.sin(angle);
-            node.vx = 0;
-            node.vy = 0;
-            node.pinned = false;
-        });
-
-        const engine = new ForceLayoutEngine(data.nodes, data.edges, initialWidth, initialHeight);
-
-        const nodeCount = data.nodes.length;
-        const initialScale = this.getInitialGraphScale(nodeCount);
-
-        const state: GraphRenderState = {
-            graphData: data,
-            scale: initialScale,
-            panX: 0,
-            panY: 0,
-            selectedNode: null,
-            hoveredNode: null,
-            localFocusNode: null,
-            edgeDrawModeMap: new Map(),
-            edgeOffsetMap: new Map(),
-            combinedLabelMap: new Map(),
-            filterMatchNodeIds: matchedLoreHeadings
-        };
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        let cachedThemeMode: boolean | null = null;
-        let currentColors: ThemeColors | null = null;
-
-        const HOVER_PULSE_FRAME_INTERVAL_MS = 45;
-        let animationFrameId = 0;
-        let currentAnimationToken = 0;
-        let needsRender = true;
-
-        const isHidden = () => {
-            if (isDisposed || !canvas.isConnected) return true;
-            const doc = canvas.ownerDocument;
-            if (doc && (doc.hidden || doc.visibilityState === 'hidden')) return true;
-            const rect = graphWrapper.getBoundingClientRect();
-            return rect.width === 0 || rect.height === 0;
-        };
-
-        const requestRender = () => {
-            needsRender = true;
-            if (!animationFrameId && !isHidden()) {
-                startAnimationLoop(false);
-            }
-        };
-
-        const ownerWin = canvas.ownerDocument.defaultView ?? window;
-
-        const startAnimationLoop = (isFirstLoad: boolean = false) => {
-            if (animationFrameId) {
-                ownerWin.cancelAnimationFrame(animationFrameId);
-                animationFrameId = 0;
-            }
-
-            if (isHidden()) return;
-
-            const token = ++currentAnimationToken;
-
-            if (isFirstLoad) {
-                state.panX = 0;
-                state.panY = 0;
-                state.scale = this.getInitialGraphScale(nodeCount);
-            }
-
-            let lastPulseRenderTime = 0;
-
-            const loop = () => {
-                if (currentAnimationToken !== token) return;
-                if (isHidden()) {
-                    animationFrameId = 0;
-                    return;
-                }
-
-                const ticksPerFrame = 3;
-                let physicsRunning = false;
-                for (let i = 0; i < ticksPerFrame; i++) {
-                    const running = engine.tick();
-                    if (running) physicsRunning = true;
-                }
-
-                const hasHoverPulse = Boolean(state.hoveredNode || state.selectedNode);
-                const now = performance.now();
-                const shouldRenderHoverPulse = hasHoverPulse && (now - lastPulseRenderTime >= HOVER_PULSE_FRAME_INTERVAL_MS);
-                if (physicsRunning || needsRender || shouldRenderHoverPulse) {
-                    const isDark = canvas.ownerDocument.body.classList.contains('theme-dark');
-                    if (!currentColors || cachedThemeMode !== isDark) {
-                        cachedThemeMode = isDark;
-                        currentColors = GraphRenderer.getThemeColors(canvas.parentElement || canvas.ownerDocument.body);
-                        GraphRenderer.buildEdgeOffsets(data, state, currentColors.curveOffset, true);
-                    }
-                    const w = canvas.width / GraphRenderer.DPR;
-                    const h = canvas.height / GraphRenderer.DPR;
-                    state.animTime = now;
-                    GraphRenderer.render(ctx, w, h, data, state, currentColors);
-                    needsRender = false;
-                    if (hasHoverPulse) {
-                        lastPulseRenderTime = now;
-                    }
-                }
-
-                if (physicsRunning || hasHoverPulse) {
-                    animationFrameId = ownerWin.requestAnimationFrame(loop);
-                } else {
-                    animationFrameId = 0;
-                }
-            };
-
-            animationFrameId = ownerWin.requestAnimationFrame(loop);
-        };
-
-        const hoverAdapter = new GraphHoverAdapter({
+        const workspace = new GraphWorkspaceController({
             app,
-            canvas,
-            anchorParent: graphWrapper,
-            state,
-            characterManager: plugin.characterManager,
-            pluginContext: plugin,
-            getSettings: () => ({
-                enableLorePopover: plugin.settings.enableLorePopover,
-                enableMobileLorePopover: plugin.settings.enableMobileLorePopover ?? false,
-                lorePopoverCollapse: plugin.settings.lorePopoverCollapse,
-                hoverCardDelays: plugin.settings.hoverCardDelays
-            }),
-            getBookPath: () => bookPath,
-            isHidden
+            plugin,
+            container,
+            bookPath,
+            files: effectiveFiles,
+            primaryFile: effectiveFiles[0],
+            matchedLoreHeadings
         });
 
-        const doc = canvas.ownerDocument;
-        const onVisibilityChange = () => {
-            if (isHidden()) {
-                hoverAdapter.cancel();
-                state.hoveredNode = null;
-                if (animationFrameId) ownerWin.cancelAnimationFrame(animationFrameId);
-                animationFrameId = 0;
-            } else if (!animationFrameId) {
-                requestRender();
-            }
-        };
-        doc.addEventListener('visibilitychange', onVisibilityChange);
-
-        ownerComponent.registerEvent(app.workspace.on('layout-change', onVisibilityChange));
-        ownerComponent.registerEvent(app.workspace.on('active-leaf-change', onVisibilityChange));
-
-        ownerComponent.registerEvent(app.workspace.on('css-change', () => {
-            cachedThemeMode = null;
-            currentColors = null;
-            requestRender();
+        ownerComponent.registerEvent(app.workspace.on('layout-change', () => {
+            workspace.onVisibilityCheck();
         }));
-
-        let isFirstValidResize = true;
-        let lastWidth = initialWidth;
-        let lastHeight = initialHeight;
-
-        const resizeCanvas = () => {
-            if (isHidden()) {
-                hoverAdapter.cancel();
-                state.hoveredNode = null;
-                return;
-            }
-            const rect = graphWrapper.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) return;
-            if (!isFirstValidResize && rect.width === lastWidth && rect.height === lastHeight) return;
-
-            const DPR = ownerWin.devicePixelRatio || 1;
-            canvas.width = rect.width * DPR;
-            canvas.height = rect.height * DPR;
-
-            if (isFirstValidResize) {
-                isFirstValidResize = false;
-                // 如果初次渲染发生在离屏 buffer 中 (600x400)，DOM 挂载后根据真实容器尺寸平移节点至真实居中点
-                const dx = (rect.width - initialWidth) / 2;
-                const dy = (rect.height - initialHeight) / 2;
-                if (dx !== 0 || dy !== 0) {
-                    data.nodes.forEach(node => {
-                        node.x += dx;
-                        node.y += dy;
-                    });
-                }
-                lastWidth = rect.width;
-                lastHeight = rect.height;
-                engine.resize(rect.width, rect.height);
-                if (engine.isConverged) {
-                    engine.reset();
-                    startAnimationLoop(false);
-                }
-                requestRender();
-                return;
-            }
-
-            // 容器尺寸发生实质变化（例如双击词条分屏打开文档后工作台宽度减半）
-            hoverAdapter.cancel();
-            const dx = (rect.width - lastWidth) / 2;
-            const dy = (rect.height - lastHeight) / 2;
-            lastWidth = rect.width;
-            lastHeight = rect.height;
-
-            if (dx !== 0 || dy !== 0) {
-                data.nodes.forEach(node => {
-                    node.x += dx;
-                    node.y += dy;
-                });
-            }
-
-            engine.resize(rect.width, rect.height);
-
-            const viewport = GraphRenderer.calculateProtagonistViewport(rect.width, rect.height, data.nodes);
-            state.scale = viewport.scale;
-            state.panX = viewport.panX;
-            state.panY = viewport.panY;
-
-            if (engine.isConverged) {
-                engine.reset();
-                startAnimationLoop(false);
-            }
-            requestRender();
-        };
-
-        const ro = new ResizeObserver(() => {
-            resizeCanvas();
-        });
-        ro.observe(graphWrapper);
-
-        // 启动初次布局动画
-        startAnimationLoop(true);
-
-        const controller = new GraphInteractionController(canvas, state, {
-            requestRender: () => requestRender(),
-            onNodeDoubleClick: (node) => {
-                hoverAdapter.cancel();
-                // 高亮选中双击的节点
-                state.selectedNode = node;
-                requestRender();
-
-                // 双击节点：打开对应设定文档并精准定位至标题行
-                const entry = plugin.characterManager.getCharacterFile(bookPath, node.id);
-                const targetFile = entry?.file ?? node.file ?? (node.sourcePath ? app.vault.getAbstractFileByPath(node.sourcePath) : null);
-                if (targetFile instanceof TFile) {
-                    const cache = app.metadataCache.getFileCache(targetFile);
-                    let fallbackLine: number | undefined;
-                    const headingToFind = entry?.heading ?? node.heading ?? node.id;
-                    if (cache?.headings) {
-                        for (const h of cache.headings) {
-                            const rawHeading = cleanLoreHeading(h.heading);
-                            if (rawHeading === cleanLoreHeading(headingToFind)) {
-                                fallbackLine = h.position.start.line;
-                                break;
-                            }
-                        }
-                    }
-                    void smartLocateAndHighlight(app, targetFile, [`## ${headingToFind}`, `# ${headingToFind}`, headingToFind, node.id], {
-                        splitIfNew: true,
-                        fallbackLine
-                    });
-                } else {
-                    showPluginNotice(t('relation.character-not-found', { id: node.id }) || `未找到设定 ${node.id} 的设定文件`);
-                }
-            },
-            onBackgroundDoubleClick: () => {
-                hoverAdapter.cancel();
-                state.localFocusNode = null;
-                state.selectedNode = null;
-                requestRender();
-            },
-            onNodeHover: (node, e) => {
-                state.hoveredNode = node;
-                hoverAdapter.handleNodeHover(node, e);
-            },
-            onCanvasMouseLeave: (e) => {
-                hoverAdapter.handleCanvasMouseLeave(e);
-            },
-            onViewportInteraction: () => {
-                hoverAdapter.cancel();
-            },
-            onNodeDragStart: (node) => {
-                const ln = engine.nodes.find(n => n.id === node.id);
-                if (ln) {
-                    ln.pinned = true;
-                    ln.fx = node.x;
-                    ln.fy = node.y;
-                }
-                node.pinned = true;
-                // 注意：单击节点选中时不触发 engine.reheat()，防止图谱因为节点选中而重新打乱跳动
-            },
-            onNodeDrag: (node, x, y) => {
-                const ln = engine.nodes.find(n => n.id === node.id);
-                if (ln) {
-                    ln.fx = x;
-                    ln.fy = y;
-                    ln.x = x;
-                    ln.y = y;
-                }
-                node.x = x;
-                node.y = y;
-
-                if (engine.isConverged) {
-                    engine.reheat();
-                    startAnimationLoop(false);
-                } else {
-                    engine.reheat();
-                }
-                requestRender();
-            },
-            onNodeDragEnd: (node) => {
-                const ln = engine.nodes.find(n => n.id === node.id);
-                if (ln) {
-                    ln.pinned = true;
-                    ln.fx = node.x;
-                    ln.fy = node.y;
-                }
-                node.pinned = true;
-            }
-        });
-
-        controller.updateLayout(data);
-        controller.bindEvents();
-
+        ownerComponent.registerEvent(app.workspace.on('active-leaf-change', (leaf) => {
+            const leafFile = (leaf?.view as { file?: TFile | null } | undefined)?.file
+                ?? app.workspace.getActiveFile?.()
+                ?? null;
+            workspace.onActiveFileChange(leafFile);
+            workspace.onVisibilityCheck();
+        }));
+        ownerComponent.registerEvent(app.workspace.on('file-open', (file) => {
+            workspace.onActiveFileChange(file ?? null);
+        }));
+        ownerComponent.registerEvent(app.workspace.on('css-change', () => {
+            workspace.onThemeChange();
+        }));
         ownerComponent.register(() => {
             isDisposed = true;
-            hoverAdapter.dispose();
-            state.hoveredNode = null;
-            if (animationFrameId) {
-                ownerWin.cancelAnimationFrame(animationFrameId);
-                animationFrameId = 0;
-            }
-            doc.removeEventListener('visibilitychange', onVisibilityChange);
-            engine.destroy();
-            controller.unbindEvents();
-            ro.disconnect();
+            workspace.destroy();
         });
+
+        const loaded = await workspace.load({
+            primaryFile: effectiveFiles[0],
+            files: effectiveFiles,
+            bookPath,
+            matchedLoreHeadings,
+            forceResetPositions: true
+        });
+        if (isDisposed || !loaded) {
+            return;
+        }
 
         return async (nextMatches, isStale) => {
             if (isDisposed || isStale()) return false;
             const nextFiles = plugin.characterManager.getEffectiveLoreFiles(bookPath);
             if (nextFiles.length === 0 || nextMatches?.size === 0) return false;
-
-            const nextData = await graphManager.buildGraphData(nextFiles[0], { files: nextFiles, enableGlobal: false });
-            if (isDisposed || isStale()) return false;
-            if (nextData.nodes.length === 0) return false;
-
-            const { nodesChanged, edgesChanged, physicsChanged } = reconcileGraphData(data, nextData, lastWidth, lastHeight);
-            const currentMatches = state.filterMatchNodeIds;
-            const filterChanged = currentMatches?.size !== nextMatches?.size ||
-                (nextMatches !== undefined && [...nextMatches].some(id => !currentMatches?.has(id)));
-            if (!nodesChanged && !edgesChanged && !filterChanged) return true;
-
-            if (filterChanged) state.filterMatchNodeIds = nextMatches;
-            if (nodesChanged) {
-                if (state.selectedNode && !data.nodes.includes(state.selectedNode)) state.selectedNode = null;
-                hoverAdapter.cancel();
-                state.hoveredNode = null;
-                controller.updateLayout(data);
-            }
-            if (edgesChanged) {
-                GraphRenderer.buildEdgeOffsets(data, state, currentColors?.curveOffset ?? GRAPH_STYLE_DEFAULTS.CURVE_OFFSET, true);
-            }
-            if (physicsChanged) engine.updateData(data.nodes, data.edges);
-            requestRender();
-            return true;
+            const ok = await workspace.load({
+                primaryFile: nextFiles[0],
+                files: nextFiles,
+                bookPath,
+                matchedLoreHeadings: nextMatches
+            });
+            return ok;
         };
     }
 }

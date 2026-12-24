@@ -938,7 +938,7 @@ Select **Trajectory** in the Workbench timeline (use the top-right toggle to swi
 
 ### Lore Management
 
-Lore Management brings inline quick reference, the Workbench Lore Board (Card overview / Appearances / Relation graph), the standalone relationship graph, and the standalone Lore Overview under one category. All views share the same lore files and cache, and support dynamic **State Evolution** and **Exit Tracking**.
+Lore Management brings inline quick reference, the Workbench Lore Board (Card overview / Appearances / Relation graph), and the standalone Lore Overview under one category. All views share the same lore files and cache, and support dynamic **State Evolution** and **Exit Tracking**.
 
 #### Lore Quick Reference
 
@@ -1036,16 +1036,16 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 ##### Overview
 - **Auto Relationship Parsing**: Generate a relationship graph of characters with a single click, based on the mutual mentions parsed by "Lore Quick Reference" (dashed lines).
 - **Explicit Relationship Definition**: In the character lore Markdown files, use `### Relations` or `### 关系` to establish explicit relationships (solid lines). It supports unordered lists, such as `- **Relation**: Target Character`.
-- **Active Intervals & Separate Concurrent Arcs**: Displays only relationships that remain active at the latest story progress (hiding expired or ended relations), and renders multiple concurrent relationships between the same pair as separate curved lines.
-- **Theme-Harmonized Colors & Custom Styles**: Node type colors derive from the active theme's accent color (`oklch`, while keeping protagonist highlights), and support deep customization via CSS Snippets; copy and customize the [complete Lore Graph CSS snippet example](LORE_GRAPH_CSS_EXAMPLE.css), which applies to both the standalone graph and Workbench Full Lore Graph.
+- **Timeline Perspectives & Separate Concurrent Arcs**: Switch between `Initial / Current / Latest / Milestones` to inspect relation evolutions, removals, and character exits at any point in the story, while rendering multiple concurrent relationships between the same pair as separate curved lines.
+- **Theme-Harmonized Colors & Custom Styles**: Node type colors derive from the active theme's accent color (`oklch`, while keeping protagonist highlights), and support deep customization via CSS Snippets; copy and customize the [complete Lore Graph CSS snippet example](LORE_GRAPH_CSS_EXAMPLE.css), which applies to the Workbench Lore Graph.
 - **Dynamic Interaction**: Double-click to jump to the character document, scroll wheel to zoom, and right-click to pan the canvas. Hover to highlight related nodes and edges.
-- **Node Lore Cards**: On desktop, hover over a node to preview its lore card (hover delay can be customized under **Settings → Writing Tools → Hover Card Display Delays**), then move the pointer into the card to keep reading or use its controls. Available in both the Workbench and standalone graph, controlled by **Settings → Writing Tools → Enable Lore Hover Cards**. Borrowed series lore remains read-only; dragging, panning, or zooming closes the card.
+- **Node Lore Cards**: On desktop, hover over a node to preview its lore card (hover delay can be customized under **Settings → Writing Tools → Hover Card Display Delays**), then move the pointer into the card to keep reading or use its controls. Controlled by **Settings → Writing Tools → Enable Lore Hover Cards**. Borrowed series lore remains read-only; dragging, panning, or zooming closes the card.
 
 ##### How to Use
 
 ###### Open Lore Graph
-1. Right-click any document **inside the Lore folder**, and select **Open Relation Graph** from the context menu, or switch to **Relation graph** in the Workbench Lore board.
-2. The plugin will automatically infer the novel this document belongs to, load global characters, and open the graph view in the right sidebar or Workbench.
+1. Switch to **Relation graph** in the Workbench Lore board.
+2. The plugin automatically loads the full lore set for the current book, with `Initial / Current / Latest / Milestones` views and multi-dimensional filters in the toolbar.
 
 ###### Define Explicit Relationships
 1. In the lore document (e.g., `Characters.md`), find the character heading where you want to add relationships (e.g., `## Protagonist`), or configure them visually in the **Relations** tab of the lore edit modal.
@@ -1064,8 +1064,7 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 
 ##### Related Settings
 - **Collapse Subheadings in Hover Card**: For long quick-reference content, collapse level-3 and deeper subheadings by default and expand them on click.
-- **Auto-Link Mentions**: When enabled, the graph creates relationships from mentions of other lore names or aliases. When disabled, it displays only relationships explicitly defined under `### Relations`.
-- **Enable Cross-File Lore Graph**: When enabled, the graph reads the entire lore folder and builds global relationships. This may add processing cost with very large lore collections. When disabled, it stays within the current lore document.
+- **Manuscript Mention Links**: Moved to the **Filter** popover in the Workbench **Relation graph** toolbar (**Show manuscript mention links**), persisted per book; when disabled, only relationships explicitly defined under `### Relations` are shown.
 
 #### Lore Overview
 
@@ -1671,6 +1670,7 @@ A:
 
 - [OBS Overlay CSS Guide](OBS_OVERLAY_CSS_GUIDE_EN.md)
 - [Full-Plugin Theme CSS Example](THEME_CSS_EXAMPLE.css)
+- [Lore Graph CSS Example](LORE_GRAPH_CSS_EXAMPLE.css)
 - [README](../README.md#english)
 
 ---

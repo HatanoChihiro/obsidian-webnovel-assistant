@@ -17,6 +17,7 @@ import { ForeshadowingBoardRenderer } from '../src/ui/components/ForeshadowingBo
 import { ForeshadowingStatus } from '../src/types/foreshadowing';
 import { Component, Platform, type TFile } from 'obsidian';
 import { RelationGraphManager, type GraphData, type GraphNode } from '../src/services/RelationGraphManager';
+import { projectGraphSnapshot } from '../src/services/lore/LoreGraphProjectionService';
 import { getLatestChapterFolderPath } from '../src/utils/path';
 import { LoreBoardRenderer } from '../src/ui/components/LoreBoardRenderer';
 import { LoreCardRenderer } from '../src/ui/components/LoreCardRenderer';
@@ -459,7 +460,7 @@ describe('WorkbenchView', () => {
 		expect(view.getDisplayText()).toBe('view.workbench');
 	});
 
-	it('uses the shared mention setting for the full lore graph while preserving explicit edges and nodes', async () => {
+	it('uses the per-book graph filter showMentions preference while preserving explicit edges and nodes', async () => {
 		const source = new MockTFile('Cedar.md', 'Fiction/Lore/Cedar.md') as unknown as TFile;
 		const target = new MockTFile('Brook.md', 'Fiction/Lore/Brook.md') as unknown as TFile;
 		const ally = new MockTFile('Harbor.md', 'Fiction/Lore/Harbor.md') as unknown as TFile;
@@ -469,31 +470,27 @@ describe('WorkbenchView', () => {
 			file === target ? { frontmatter: { aliases: ['Stream'] } } : {});
 		vi.mocked(plugin.characterManager.getEffectiveLoreFiles).mockReturnValue([source, target, ally]);
 		plugin.settings.loreBoardLayout = 'graph';
-		const settings = { loreGraphAutoLinkMentions: false, loreGraphEnableGlobal: false };
 		const manager = new RelationGraphManager(mockApp as unknown as import('obsidian').App,
-			{ settings } as unknown as import('../src/types/plugin').WebNovelAssistantPlugin);
-		let renderedData: GraphData = { nodes: [], edges: [] };
-		plugin.relationGraphManager = {
-			buildGraphData: async (file, options) => {
-				renderedData = await manager.buildGraphData(file, options);
-				// Inspect the real graph data without starting canvas animation in this test.
-				return { nodes: [], edges: [] };
-			}
-		};
-		for (const enabled of [false, true, false]) {
-			settings.loreGraphAutoLinkMentions = enabled;
-			await LoreBoardRenderer.render({
-				app: mockApp as unknown as import('obsidian').App,
-				plugin,
-				container: new MockElement() as unknown as HTMLElement,
-				files: [], currentBookPath: 'Fiction', ownerComponent: new Component()
+			{ settings: plugin.settings } as unknown as import('../src/types/plugin').WebNovelAssistantPlugin);
+		const dataset = await manager.buildGraphDataset(source, { files: [source, target, ally] });
+		for (const showMentions of [false, true, false]) {
+			const projected = projectGraphSnapshot(dataset, {
+				timeMode: 'latest',
+				milestoneId: null,
+				selectedCategories: null,
+				selectedTypes: null,
+				hideUnappeared: false,
+				hideExited: false,
+				importantOnly: false,
+				hideIsolated: false,
+				showMentions
 			});
-			expect(renderedData.nodes.map(node => node.id)).toEqual(['Cedar', 'Brook', 'Harbor']);
-			expect(renderedData.edges.filter(edge => edge.type === 'explicit')).toEqual([
+			expect(projected.graphData.nodes.map(node => node.id)).toEqual(['Cedar', 'Brook', 'Harbor']);
+			expect(projected.graphData.edges.filter(edge => edge.type === 'explicit').map(({ source: s, target: t, label, type }) => ({ source: s, target: t, label, type }))).toEqual([
 				{ source: 'Cedar', target: 'Harbor', label: 'Ally', type: 'explicit' }
 			]);
-			expect(renderedData.edges.filter(edge => edge.type === 'mention')).toEqual(enabled
-				? [{ source: 'Cedar', target: 'Brook', label: 'relation-graph.edge-mention', type: 'mention' }]
+			expect(projected.graphData.edges.filter(edge => edge.type === 'mention').map(({ source: s, target: t, label, type }) => ({ source: s, target: t, label, type }))).toEqual(showMentions
+				? [{ source: 'Cedar', target: 'Brook', label: 'mention', type: 'mention' }]
 				: []);
 		}
 	});

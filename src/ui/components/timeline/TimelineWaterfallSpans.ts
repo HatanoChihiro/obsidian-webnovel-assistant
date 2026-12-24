@@ -155,8 +155,7 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 		}
 
 		railEl.createSpan({ cls: 'wn-timeline-span-rail-cap is-start' });
-		railEl.createSpan({ cls: 'wn-timeline-span-rail-line' });
-		railEl.createSpan({ cls: 'wn-timeline-span-rail-cap is-end' });
+		railEl.createSpan({ cls: 'wn-timeline-span-rail-line is-before-label' });
 
 		if (isMajor) {
 			const { span } = entryData;
@@ -214,6 +213,9 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 				};
 			}
 		}
+
+		railEl.createSpan({ cls: 'wn-timeline-span-rail-line is-after-label' });
+		railEl.createSpan({ cls: 'wn-timeline-span-rail-cap is-end' });
 
 		railEl.addEventListener('mouseenter', () => {
 			railEl.addClass('is-hovered');

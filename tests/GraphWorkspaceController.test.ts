@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockElement } from './mocks/MockElement';
-import { RelationGraphView, type RelationGraphViewPlugin } from '../src/ui/RelationGraphView';
+import {
+	GraphWorkspaceController,
+	type GraphWorkspacePluginContext
+} from '../src/ui/components/graph/GraphWorkspaceController';
 import type { GraphData, GraphNode } from '../src/services/RelationGraphManager';
 import { GraphRenderer, type GraphRenderState, type ThemeColors } from '../src/ui/components/GraphRenderer';
 import { LoreCardRenderer } from '../src/ui/components/LoreCardRenderer';
@@ -38,7 +41,6 @@ const { MockTFile } = vi.hoisted(() => {
 	translate: vi.fn()
 });
 
-
 vi.stubGlobal('window', {
 	requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
 	cancelAnimationFrame: (id: number) => clearTimeout(id),
@@ -52,22 +54,6 @@ vi.stubGlobal('ResizeObserver', class {
 });
 
 vi.mock('obsidian', () => {
-	class MockItemView {
-		app: unknown;
-		containerEl: MockElement;
-		contentEl: MockElement;
-
-		constructor(leaf: { app: unknown }) {
-			this.app = leaf.app;
-			this.containerEl = new MockElement('workspace-leaf-content');
-			this.contentEl = new MockElement('view-content');
-			this.containerEl.children.push(this.contentEl);
-			this.contentEl.parentElement = this.containerEl;
-		}
-
-		registerEvent(): void {}
-	}
-
 	class MockComponent {
 		private loaded = false;
 		load(): void { this.loaded = true; }
@@ -82,7 +68,6 @@ vi.mock('obsidian', () => {
 	}
 
 	return {
-		ItemView: MockItemView,
 		Component: MockComponent,
 		Modal: class {
 			modalEl = new MockElement('modal');
@@ -102,7 +87,6 @@ vi.mock('obsidian', () => {
 		setTooltip: vi.fn()
 	};
 });
-
 
 vi.mock('../src/services/ForceLayoutEngine', () => ({
 	ForceLayoutEngine: class {
@@ -126,6 +110,7 @@ vi.mock('../src/ui/components/GraphRenderer', () => ({
 		drawGraph: vi.fn(),
 		computeThemeColors: vi.fn().mockReturnValue({}),
 		getThemeColors: vi.fn().mockReturnValue({}),
+		releaseColorProbe: vi.fn(),
 		buildEdgeOffsets: vi.fn(),
 		render: vi.fn()
 	}
@@ -231,8 +216,8 @@ describe('graph render work per frame', () => {
 	});
 });
 
-describe('RelationGraphView lifecycle & input narrowing', () => {
-	let plugin: RelationGraphViewPlugin;
+describe('GraphWorkspaceController reload stability & empty recovery', () => {
+	let plugin: GraphWorkspacePluginContext;
 	let mockApp: {
 		vault: {
 			getAbstractFileByPath: ReturnType<typeof vi.fn>;
@@ -244,52 +229,36 @@ describe('RelationGraphView lifecycle & input narrowing', () => {
 			on: ReturnType<typeof vi.fn>;
 		};
 	};
-	let metadataChangedCb: ((file: unknown) => void) | null = null;
-	let loreUpdatedCb: (() => void) | null = null;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
-		metadataChangedCb = null;
-		loreUpdatedCb = null;
-
+		vi.clearAllMocks();
 		mockApp = {
 			vault: {
 				getAbstractFileByPath: vi.fn()
 			},
 			metadataCache: {
-				on: vi.fn((event: string, cb: (file: unknown) => void) => {
-					if (event === 'changed') metadataChangedCb = cb;
-					return { id: 'meta-event' };
-				})
+				on: vi.fn(() => ({ id: 'meta-evt' }))
 			},
 			workspace: {
-				on: vi.fn((event: string, cb: () => void) => {
-					if (event === 'webnovel-workbench-lore-updated') loreUpdatedCb = cb;
-					return { id: 'ws-event' };
-				})
+				on: vi.fn(() => ({ id: 'ws-evt' }))
 			}
 		};
-
 		plugin = {
+			app: mockApp as never,
+			settings: {
+				enableLorePopover: false,
+				enableMobileLorePopover: false,
+				lorePopoverCollapse: false
+			},
 			characterManager: {
 				ensureInitialized: vi.fn().mockResolvedValue(undefined),
-				getBookPathForFile: vi.fn((file: { path: string }) => {
-					if (file.path.startsWith('BookA/')) return 'BookA';
-					if (file.path.startsWith('BookB/')) return 'BookB';
-					return null;
-				}),
-				getCharacterFile: vi.fn(),
-				isLorePath: vi.fn((bookPath: string, parentPath: string) => {
-					return parentPath === `${bookPath}/设定` || parentPath.startsWith(`${bookPath}/设定/`);
-				})
-			} as never,
+				getBookPathForFile: vi.fn(() => 'BookA'),
+				getCharacterFile: vi.fn(() => null),
+				isLorePath: vi.fn(() => true)
+			},
 			relationGraphManager: {
-				buildGraphData: vi.fn().mockResolvedValue({
-					nodes: [
-						{ id: 'Alice', heading: 'Alice', file: new MockTFile('Alice.md', 'BookA/设定/Alice.md', 'BookA/设定') }
-					],
-					edges: []
-				})
+				buildGraphData: vi.fn().mockResolvedValue({ nodes: [], edges: [] })
 			}
 		};
 	});
@@ -298,167 +267,49 @@ describe('RelationGraphView lifecycle & input narrowing', () => {
 		vi.useRealTimers();
 	});
 
-	it('skips reload on same-book chapter edits while reloading on lore file edits', async () => {
-		const displayedLore = new MockTFile('Alice.md', 'BookA/设定/Alice.md', 'BookA/设定');
-		mockApp.vault.getAbstractFileByPath.mockImplementation((path: string) => {
-			if (path === displayedLore.path) return displayedLore;
-			return null;
-		});
-
-		const mockLeaf = { app: mockApp };
-		const view = new RelationGraphView(mockLeaf as never, plugin);
-
-		await view.onOpen();
-		await view.loadGraphForFile(displayedLore.path);
-
-		const buildGraphSpy = vi.spyOn(plugin.relationGraphManager, 'buildGraphData');
-		buildGraphSpy.mockClear();
-
-		// 1. Edit a chapter in the same book (BookA/第1章.md)
-		const chapterFile = new MockTFile('第1章.md', 'BookA/第1章.md', 'BookA');
-		expect(metadataChangedCb).not.toBeNull();
-		metadataChangedCb!(chapterFile);
-
-		vi.advanceTimersByTime(1000);
-		// Chapter edit must be skipped!
-		expect(buildGraphSpy).not.toHaveBeenCalled();
-
-		// 2. Edit a lore file in the same book (BookA/设定/Bob.md)
-		const otherLoreFile = new MockTFile('Bob.md', 'BookA/设定/Bob.md', 'BookA/设定');
-		metadataChangedCb!(otherLoreFile);
-
-		vi.advanceTimersByTime(1000);
-		// Lore file edit must trigger reload!
-		expect(buildGraphSpy).toHaveBeenCalledTimes(1);
-	});
-
-	it('preserves reload when the displayed file itself is a non-lore file', async () => {
-		const nonLoreFile = new MockTFile('Chapter1.md', 'BookA/Chapter1.md', 'BookA');
-		mockApp.vault.getAbstractFileByPath.mockImplementation((path: string) => {
-			if (path === nonLoreFile.path) return nonLoreFile;
-			return null;
-		});
-
-		const mockLeaf = { app: mockApp };
-		const view = new RelationGraphView(mockLeaf as never, plugin);
-
-		await view.onOpen();
-		await view.loadGraphForFile(nonLoreFile.path);
-
-		const buildGraphSpy = vi.spyOn(plugin.relationGraphManager, 'buildGraphData');
-		buildGraphSpy.mockClear();
-
-		// Editing the displayed non-lore file must reload
-		metadataChangedCb!(nonLoreFile);
-		vi.advanceTimersByTime(1000);
-		expect(buildGraphSpy).toHaveBeenCalledTimes(1);
-	});
-
-	it('merges metadata and lore notifications through view debounce and cancels on close', async () => {
-		const displayedLore = new MockTFile('Alice.md', 'BookA/设定/Alice.md', 'BookA/设定');
-		mockApp.vault.getAbstractFileByPath.mockImplementation((path: string) => {
-			if (path === displayedLore.path) return displayedLore;
-			return null;
-		});
-
-		const mockLeaf = { app: mockApp };
-		const view = new RelationGraphView(mockLeaf as never, plugin);
-
-		await view.onOpen();
-		await view.loadGraphForFile(displayedLore.path);
-
-		const buildGraphSpy = vi.spyOn(plugin.relationGraphManager, 'buildGraphData');
-		buildGraphSpy.mockClear();
-
-		// Rapidly trigger both metadata changed and lore updated
-		metadataChangedCb!(displayedLore);
-		loreUpdatedCb!();
-
-		// Advance less than debounce duration (e.g. 200ms)
-		vi.advanceTimersByTime(200);
-		expect(buildGraphSpy).not.toHaveBeenCalled();
-
-		// Close view before debounce finishes
-		await view.onClose();
-		vi.advanceTimersByTime(1000);
-
-		// Must be cancelled on close
-		expect(buildGraphSpy).not.toHaveBeenCalled();
-	});
-
-	it('coalesces refresh requests while a graph build is still pending', async () => {
-		const file = new MockTFile('Alice.md', 'BookA/设定/Alice.md', 'BookA/设定');
-		mockApp.vault.getAbstractFileByPath.mockReturnValue(file);
-		const view = new RelationGraphView({ app: mockApp } as never, plugin);
-		await view.onOpen();
-		await view.loadGraphForFile(file.path);
-		let resolve!: (data: { nodes: []; edges: [] }) => void;
-		const pending = new Promise<{ nodes: []; edges: [] }>(done => { resolve = done; });
-		const build = vi.mocked(plugin.relationGraphManager.buildGraphData);
-		build.mockClear();
-		build.mockImplementationOnce(() => pending).mockResolvedValue({ nodes: [], edges: [] });
-		const first = view['softReloadGraph']();
-		const second = view['softReloadGraph']();
-		expect(build).toHaveBeenCalledOnce();
-		resolve({ nodes: [], edges: [] });
-		await Promise.all([first, second]);
-		expect(build).toHaveBeenCalledTimes(2);
-		await view.onClose();
-	});
-
 	it('avoids stale graph result after switching file input during pending load', async () => {
-		const fileA = new MockTFile('Alice.md', 'BookA/设定/Alice.md', 'BookA/设定');
-		const fileB = new MockTFile('Bob.md', 'BookA/设定/Bob.md', 'BookA/设定');
+		const fileA = new MockTFile('A.md', 'BookA/设定/A.md', 'BookA/设定') as unknown as import('obsidian').TFile;
+		const fileB = new MockTFile('B.md', 'BookA/设定/B.md', 'BookA/设定') as unknown as import('obsidian').TFile;
 
-		mockApp.vault.getAbstractFileByPath.mockImplementation((path: string) => {
-			if (path === fileA.path) return fileA;
-			if (path === fileB.path) return fileB;
-			return null;
-		});
-
-		let resolveA!: (data: unknown) => void;
-		const slowPromiseA = new Promise(resolve => { resolveA = resolve; });
-
+		let resolveA!: (val: GraphData) => void;
+		let resolveB!: (val: GraphData) => void;
 		plugin.relationGraphManager.buildGraphData = vi.fn().mockImplementation((file: { path: string }) => {
-			if (file.path === fileA.path) return slowPromiseA;
-			return Promise.resolve({
-				nodes: [{ id: 'Bob', heading: 'Bob', file: fileB }],
-				edges: []
-			});
+			if (file.path === fileA.path) {
+				return new Promise<GraphData>(r => { resolveA = r; });
+			}
+			return new Promise<GraphData>(r => { resolveB = r; });
 		});
 
-		const mockLeaf = { app: mockApp };
-		const view = new RelationGraphView(mockLeaf as never, plugin);
-		await view.onOpen();
+		const container = new MockElement('div');
+		const controller = new GraphWorkspaceController({
+			app: mockApp as never,
+			plugin,
+			container: container as never,
+			bookPath: 'BookA'
+		});
 
-		// Start loading fileA (which is slow)
-		const loadAPromise = view.loadGraphForFile(fileA.path);
-		await Promise.resolve();
+		const loadA = controller.load({ primaryFile: fileA, bookPath: 'BookA' });
+		const loadB = controller.load({ primaryFile: fileB, bookPath: 'BookA' });
+
 		expect(plugin.relationGraphManager.buildGraphData).toHaveBeenCalledWith(fileA);
+		expect(plugin.relationGraphManager.buildGraphData).toHaveBeenCalledWith(fileB);
 
-		// Switch to fileB immediately
-		await view.loadGraphForFile(fileB.path);
-		expect(view.getState().filePath).toBe(fileB.path);
+		resolveB({ nodes: [{ id: 'Bob', heading: 'Bob', file: fileB, x: 0, y: 0, vx: 0, vy: 0, pinned: false }], edges: [] });
+		await loadB;
 
-		// Now fileA finally resolves
-		resolveA({
-			nodes: [{ id: 'Alice', heading: 'Alice', file: fileA }],
-			edges: []
-		});
-		await loadAPromise;
+		resolveA({ nodes: [{ id: 'Alice', heading: 'Alice', file: fileA, x: 0, y: 0, vx: 0, vy: 0, pinned: false }], edges: [] });
+		await loadA;
 
-		// Stale data for fileA must not overwrite fileB!
-		expect((view as unknown as { graphData: { nodes: Array<{ id: string }> } }).graphData.nodes[0].id).toBe('Bob');
+		expect(controller.getGraphData().nodes[0].id).toBe('Bob');
+		controller.destroy();
 	});
 
 	it('keeps node coordinates, identity, viewport, selection, and converged physics stable across edge additions, label edits, and equivalent reloads', async () => {
-		const loreFile = new MockTFile('Cast.md', 'BookA/设定/Cast.md', 'BookA/设定');
-		mockApp.vault.getAbstractFileByPath.mockImplementation((path: string) => (path === loreFile.path ? loreFile : null));
-
+		const loreFile = new MockTFile('Cast.md', 'BookA/设定/Cast.md', 'BookA/设定') as unknown as import('obsidian').TFile;
 		const makeGraph = (edges: GraphData['edges']): GraphData => ({
 			nodes: [
-				{ id: 'NodeA', heading: 'NodeA', file: loreFile as never, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false },
-				{ id: 'NodeB', heading: 'NodeB', file: loreFile as never, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }
+				{ id: 'NodeA', heading: 'NodeA', file: loreFile, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false },
+				{ id: 'NodeB', heading: 'NodeB', file: loreFile, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }
 			],
 			edges
 		});
@@ -468,165 +319,307 @@ describe('RelationGraphView lifecycle & input narrowing', () => {
 		]);
 		plugin.relationGraphManager.buildGraphData = vi.fn(async () => currentResult);
 
-		const view = new RelationGraphView({ app: mockApp } as never, plugin);
-		await view.onOpen();
-		await view.loadGraphForFile(loreFile.path);
+		const container = new MockElement('div');
+		const controller = new GraphWorkspaceController({
+			app: mockApp as never,
+			plugin,
+			container: container as never,
+			bookPath: 'BookA'
+		});
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA', forceResetPositions: true });
 
 		// Flush initial rAF
 		vi.advanceTimersByTime(20);
 
-		const internal = view as unknown as {
-			graphData: GraphData;
-			renderState: GraphRenderState;
-			engine: { updateData: ReturnType<typeof vi.fn>; reheat: ReturnType<typeof vi.fn>; tick: ReturnType<typeof vi.fn> };
-			softReloadGraph: () => Promise<void>;
+		const graphData = controller.getGraphData();
+		const renderState = controller.getRenderState();
+		const engine = controller.getEngine() as unknown as {
+			updateData: ReturnType<typeof vi.fn>;
+			reheat: ReturnType<typeof vi.fn>;
+			tick: ReturnType<typeof vi.fn>;
 		};
 
 		// Set deterministic converged coordinates, pinned state, viewport pan/zoom, and selection
-		const origNodeA = internal.graphData.nodes[0];
-		const origNodeB = internal.graphData.nodes[1];
+		const origNodeA = graphData.nodes[0];
+		const origNodeB = graphData.nodes[1];
 		origNodeA.x = 180;
 		origNodeA.y = 210;
 		origNodeA.pinned = true;
 		origNodeB.x = 340;
 		origNodeB.y = 290;
-		internal.renderState.scale = 1.75;
-		internal.renderState.panX = 42;
-		internal.renderState.panY = -18;
-		internal.renderState.selectedNode = origNodeA;
-		internal.engine.tick.mockReturnValue(false);
+		renderState.scale = 1.75;
+		renderState.panX = 42;
+		renderState.panY = -18;
+		renderState.selectedNode = origNodeA;
+		engine.tick.mockReturnValue(false);
 
 		const buildEdgeOffsetsSpy = vi.mocked(GraphRenderer.buildEdgeOffsets);
 		const renderSpy = vi.mocked(GraphRenderer.render);
 		buildEdgeOffsetsSpy.mockClear();
 		renderSpy.mockClear();
-		internal.engine.updateData.mockClear();
-		internal.engine.reheat.mockClear();
+		engine.updateData.mockClear();
+		engine.reheat.mockClear();
 
-		// 1. Equivalent reload: must be a complete no-op (no edge rebuild, no physics update, no reheat, no repaint)
+		// 1. Equivalent reload: must be a complete no-op
 		currentResult = makeGraph([
 			{ source: 'NodeA', target: 'NodeB', label: 'Ally', type: 'explicit' }
 		]);
-		await internal.softReloadGraph();
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA' });
 		vi.advanceTimersByTime(20);
 
-		expect(internal.graphData.nodes[0]).toBe(origNodeA);
-		expect(internal.graphData.nodes[1]).toBe(origNodeB);
+		expect(controller.getGraphData().nodes[0]).toBe(origNodeA);
+		expect(controller.getGraphData().nodes[1]).toBe(origNodeB);
 		expect(origNodeA.x).toBe(180);
 		expect(origNodeA.y).toBe(210);
 		expect(origNodeB.x).toBe(340);
 		expect(origNodeB.y).toBe(290);
-		expect(internal.engine.reheat).not.toHaveBeenCalled();
-		expect(internal.engine.updateData).not.toHaveBeenCalled();
+		expect(engine.reheat).not.toHaveBeenCalled();
+		expect(engine.updateData).not.toHaveBeenCalled();
 		expect(buildEdgeOffsetsSpy).not.toHaveBeenCalled();
 		expect(renderSpy).not.toHaveBeenCalled();
 
-		// 2. Label-only edit: rebuilds edge offsets with force=true and repaints without reheating or physics update
+		// 2. Label-only edit: rebuilds edge offsets with force=true and repaints without reheating
 		currentResult = makeGraph([
 			{ source: 'NodeA', target: 'NodeB', label: 'Mentor', type: 'explicit' }
 		]);
-		await internal.softReloadGraph();
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA' });
 		vi.advanceTimersByTime(20);
 
-		expect(internal.graphData.nodes[0]).toBe(origNodeA);
+		expect(controller.getGraphData().nodes[0]).toBe(origNodeA);
 		expect(origNodeA.x).toBe(180);
 		expect(origNodeA.y).toBe(210);
 		expect(origNodeA.pinned).toBe(true);
 		expect(origNodeB.x).toBe(340);
 		expect(origNodeB.y).toBe(290);
-		expect(internal.renderState.scale).toBe(1.75);
-		expect(internal.renderState.panX).toBe(42);
-		expect(internal.renderState.panY).toBe(-18);
-		expect(internal.renderState.selectedNode).toBe(origNodeA);
-		expect(internal.engine.reheat).not.toHaveBeenCalled();
-		expect(internal.engine.updateData).not.toHaveBeenCalled();
-		expect(buildEdgeOffsetsSpy).toHaveBeenCalledWith(internal.graphData, internal.renderState, undefined, true);
+		expect(renderState.scale).toBe(1.75);
+		expect(renderState.panX).toBe(42);
+		expect(renderState.panY).toBe(-18);
+		expect(renderState.selectedNode).toBe(origNodeA);
+		expect(engine.reheat).not.toHaveBeenCalled();
+		expect(engine.updateData).not.toHaveBeenCalled();
+		expect(buildEdgeOffsetsSpy).toHaveBeenCalledWith(controller.getGraphData(), renderState, undefined, true);
 		expect(renderSpy).toHaveBeenCalled();
 
 		// 3. Adding a reverse edge between existing nodes: updates dormant engine without reheat, preserves coordinates
 		buildEdgeOffsetsSpy.mockClear();
 		renderSpy.mockClear();
-		internal.engine.updateData.mockClear();
-		internal.engine.reheat.mockClear();
+		engine.updateData.mockClear();
+		engine.reheat.mockClear();
 		currentResult = makeGraph([
 			{ source: 'NodeA', target: 'NodeB', label: 'Mentor', type: 'explicit' },
 			{ source: 'NodeB', target: 'NodeA', label: 'Rival', type: 'explicit' }
 		]);
-		await internal.softReloadGraph();
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA' });
 		vi.advanceTimersByTime(20);
 
-		expect(internal.graphData.nodes[0]).toBe(origNodeA);
-		expect(internal.graphData.nodes[1]).toBe(origNodeB);
+		expect(controller.getGraphData().nodes[0]).toBe(origNodeA);
+		expect(controller.getGraphData().nodes[1]).toBe(origNodeB);
 		expect(origNodeA.x).toBe(180);
 		expect(origNodeA.y).toBe(210);
 		expect(origNodeB.x).toBe(340);
 		expect(origNodeB.y).toBe(290);
-		expect(internal.engine.updateData).toHaveBeenCalledTimes(1);
-		expect(internal.engine.reheat).not.toHaveBeenCalled();
-		expect(buildEdgeOffsetsSpy).toHaveBeenCalledWith(internal.graphData, internal.renderState, undefined, true);
+		expect(engine.updateData).toHaveBeenCalledTimes(1);
+		expect(engine.reheat).not.toHaveBeenCalled();
+		expect(buildEdgeOffsetsSpy).toHaveBeenCalledWith(controller.getGraphData(), renderState, undefined, true);
 		expect(renderSpy).toHaveBeenCalled();
 
 		// 4. Genuine new node receives initial position while retained nodes preserve coordinates, and removed selection clears
-		internal.engine.updateData.mockClear();
-		internal.engine.reheat.mockClear();
-		internal.renderState.selectedNode = origNodeB;
+		engine.updateData.mockClear();
+		engine.reheat.mockClear();
+		renderState.selectedNode = origNodeB;
 		currentResult = {
 			nodes: [
-				{ id: 'NodeA', heading: 'NodeA', file: loreFile as never, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false },
-				{ id: 'NodeC', heading: 'NodeC', file: loreFile as never, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }
+				{ id: 'NodeA', heading: 'NodeA', file: loreFile, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false },
+				{ id: 'NodeC', heading: 'NodeC', file: loreFile, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }
 			],
 			edges: [{ source: 'NodeA', target: 'NodeC', label: 'Friend', type: 'explicit' }]
 		};
-		await internal.softReloadGraph();
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA' });
 
-		expect(internal.graphData.nodes).toHaveLength(2);
-		expect(internal.graphData.nodes[0]).toBe(origNodeA);
+		expect(controller.getGraphData().nodes).toHaveLength(2);
+		expect(controller.getGraphData().nodes[0]).toBe(origNodeA);
 		expect(origNodeA.x).toBe(180);
 		expect(origNodeA.y).toBe(210);
-		expect(internal.graphData.nodes[1].id).toBe('NodeC');
-		expect(internal.graphData.nodes[1].x !== 0 || internal.graphData.nodes[1].y !== 0).toBe(true);
-		expect(internal.renderState.selectedNode).toBeNull();
-		expect(internal.engine.updateData).toHaveBeenCalledTimes(1);
-		expect(internal.engine.reheat).not.toHaveBeenCalled();
+		expect(controller.getGraphData().nodes[1].id).toBe('NodeC');
+		expect(controller.getGraphData().nodes[1].x !== 0 || controller.getGraphData().nodes[1].y !== 0).toBe(true);
+		expect(renderState.selectedNode).toBeNull();
+		expect(engine.updateData).toHaveBeenCalledTimes(1);
+		expect(engine.reheat).not.toHaveBeenCalled();
 
-		await view.onClose();
+		controller.destroy();
 	});
 
-	it('restores canvas visibility and clears empty message when standalone graph recovers from empty state', async () => {
-		const loreFile = new MockTFile('Cast.md', 'BookA/设定/Cast.md', 'BookA/设定');
-		mockApp.vault.getAbstractFileByPath.mockImplementation((path: string) => (path === loreFile.path ? loreFile : null));
+	it('restores canvas visibility and clears empty message when graph recovers from empty state', async () => {
+		const loreFile = new MockTFile('Cast.md', 'BookA/设定/Cast.md', 'BookA/设定') as unknown as import('obsidian').TFile;
 
 		let currentResult: GraphData = {
-			nodes: [{ id: 'NodeA', heading: 'NodeA', file: loreFile as never, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }],
+			nodes: [{ id: 'NodeA', heading: 'NodeA', file: loreFile, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }],
 			edges: []
 		};
 		plugin.relationGraphManager.buildGraphData = vi.fn(async () => currentResult);
 
-		const view = new RelationGraphView({ app: mockApp } as never, plugin);
-		await view.onOpen();
-		await view.loadGraphForFile(loreFile.path);
+		const container = new MockElement('div');
+		const controller = new GraphWorkspaceController({
+			app: mockApp as never,
+			plugin,
+			container: container as never,
+			bookPath: 'BookA'
+		});
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA', forceResetPositions: true });
 
 		// Transition to empty
 		currentResult = { nodes: [], edges: [] };
-		await view['softReloadGraph']();
-		const canvas = view['canvas'] as unknown as { hidden?: boolean };
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA' });
+		const canvas = controller.getCanvas() as unknown as { hidden?: boolean };
 		expect(canvas.hidden).toBe(true);
-		expect(view.contentEl.querySelector('.wna-relation-graph-empty')).not.toBeNull();
+		expect(container.querySelector('.wn-lore-graph-empty')).not.toBeNull();
 
 		// Recover with restored data
 		currentResult = {
-			nodes: [{ id: 'NodeA', heading: 'NodeA', file: loreFile as never, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }],
+			nodes: [{ id: 'NodeA', heading: 'NodeA', file: loreFile, sourcePath: loreFile.path, x: 0, y: 0, vx: 0, vy: 0, pinned: false }],
 			edges: []
 		};
-		await view['softReloadGraph']();
+		await controller.load({ primaryFile: loreFile, bookPath: 'BookA' });
 		expect(canvas.hidden).toBe(false);
-		expect(view.contentEl.querySelector('.wna-relation-graph-empty')).toBeNull();
+		expect(container.querySelector('.wn-lore-graph-empty')).toBeNull();
 
-		await view.onClose();
+		controller.destroy();
+	});
+
+	it('toggles both legend and footer hints together and honors persisted showLegend=false', async () => {
+		const container = new MockElement('div');
+		const controller = new GraphWorkspaceController({
+			app: mockApp as never,
+			plugin,
+			container: container as never,
+			bookPath: 'BookA'
+		});
+		const legendEl = container.querySelector('.wn-graph-legend')!;
+		const footerEl = container.querySelector('.wn-graph-footer-hint')!;
+		const toggleBtn = container.querySelectorAll('.wn-graph-icon-btn')[0]!;
+
+		const legendHide = vi.spyOn(legendEl, 'hide');
+		const legendShow = vi.spyOn(legendEl, 'show');
+		const footerHide = vi.spyOn(footerEl, 'hide');
+		const footerShow = vi.spyOn(footerEl, 'show');
+
+		toggleBtn.dispatchEvent('click', { stopPropagation: () => {} });
+		expect(legendHide).toHaveBeenCalledTimes(1);
+		expect(footerHide).toHaveBeenCalledTimes(1);
+		expect(toggleBtn.getAttribute('aria-pressed')).toBe('false');
+
+		toggleBtn.dispatchEvent('click', { stopPropagation: () => {} });
+		expect(legendShow).toHaveBeenCalledTimes(1);
+		expect(footerShow).toHaveBeenCalledTimes(1);
+		expect(toggleBtn.getAttribute('aria-pressed')).toBe('true');
+
+		controller.destroy();
+
+		// Persisted showLegend=false hides both on initial build
+		const persistedPlugin: GraphWorkspacePluginContext = {
+			...plugin,
+			settings: {
+				...plugin.settings,
+				loreGraphState: {
+					BookB: {
+						timeMode: 'latest',
+						showLegend: false,
+						hideUnappeared: false,
+						hideExited: false,
+						hideIsolated: false,
+						showMentions: false
+					}
+				}
+			}
+		};
+		const hideSpy = vi.spyOn(MockElement.prototype, 'hide');
+		try {
+			const persistedContainer = new MockElement('div');
+			const persistedController = new GraphWorkspaceController({
+				app: mockApp as never,
+				plugin: persistedPlugin,
+				container: persistedContainer as never,
+				bookPath: 'BookB'
+			});
+			const pLegend = persistedContainer.querySelector('.wn-graph-legend')!;
+			const pFooter = persistedContainer.querySelector('.wn-graph-footer-hint')!;
+			const pToggle = persistedContainer.querySelectorAll('.wn-graph-icon-btn')[0]!;
+			expect(hideSpy.mock.instances).toContain(pLegend);
+			expect(hideSpy.mock.instances).toContain(pFooter);
+			expect(pToggle.getAttribute('aria-pressed')).toBe('false');
+			persistedController.destroy();
+		} finally {
+			hideSpy.mockRestore();
+		}
+	});
+
+	it('renders up to 8 category legend items with +N overflow and persists cycled shape', async () => {
+		const container = new MockElement('div');
+		const file = new MockTFile('Lore.md', 'BookA/设定/Lore.md', 'BookA/设定');
+		const cats = Array.from({ length: 9 }, (_, i) => ({
+			key: `c${i + 1}`,
+			label: `Cat${i + 1}`,
+			shape: 'circle' as const
+		}));
+		const saveSettings = vi.fn().mockResolvedValue(undefined);
+		const plugin: GraphWorkspacePluginContext = {
+			settings: { loreGraphState: {} },
+			saveSettings,
+			characterManager: { getCharacterFile: () => null },
+			relationGraphManager: {
+				buildGraphData: vi.fn().mockResolvedValue({ nodes: [], edges: [] }),
+				buildGraphDataset: vi.fn().mockResolvedValue({
+					bookPath: 'BookA',
+					nodes: cats.map((c, i) => ({
+						id: `N${i + 1}`,
+						file,
+						sourcePath: file.path,
+						heading: `N${i + 1}`,
+						categoryKey: c.key,
+						categoryLabel: c.label,
+						shape: 'circle',
+						relations: [],
+						firstAppearanceIdx: null,
+						appearanceCount: 0,
+						mentionTargets: []
+					})),
+					categories: cats,
+					types: [],
+					milestones: [],
+					currentChapterIdx: null,
+					currentChapterLabel: null,
+					latestChapterIdx: -1,
+					latestChapterLabel: null,
+					hasChapters: false
+				})
+			}
+		};
+
+		const controller = new GraphWorkspaceController({
+			app: mockApp as never,
+			plugin,
+			container: container as never,
+			bookPath: 'BookA'
+		});
+		await controller.load({ files: [file as never] });
+
+		const legendEl = container.querySelector('.wn-graph-legend')!;
+		expect(legendEl.querySelectorAll('.wn-graph-shape-glyph')).toHaveLength(8);
+		expect(legendEl.querySelector('.wn-graph-legend-more')?.textContent).toBe('+1');
+
+		const nextShape = (controller as unknown as { cycleCategoryShape: (k: string) => string }).cycleCategoryShape('c1');
+		expect(nextShape).toBe('rounded-rect');
+		expect(legendEl.querySelector('.wn-graph-shape-glyph')?.getAttribute('data-shape')).toBe('rounded-rect');
+
+		vi.advanceTimersByTime(350);
+		expect(saveSettings).toHaveBeenCalled();
+		expect(plugin.settings?.loreGraphState?.BookA?.categoryShapes?.c1).toBe('rounded-rect');
+
+		controller.destroy();
 	});
 });
 
-describe('RelationGraphView hover previews', () => {
+describe('GraphWorkspaceController hover previews', () => {
 	let ownerWindow: Window & EventTarget;
 	let ownerDocument: Document & { visibilityState: string };
 	let bodyEl: MockElement;
@@ -774,20 +767,24 @@ describe('RelationGraphView hover previews', () => {
 					edges: []
 				})
 			}
-		} as unknown as RelationGraphViewPlugin;
+		} as unknown as GraphWorkspacePluginContext;
 
-		const view = new RelationGraphView({ app: mockApp } as never, plugin);
-		(view.containerEl as unknown as { ownerDocument: Document }).ownerDocument = ownerDocument;
-		(view.contentEl as unknown as { ownerDocument: Document }).ownerDocument = ownerDocument;
-		return { view, plugin, mockApp, nodeA, nodeB, nodeFile, secondFile };
+		const container = new MockElement('div');
+		(container as unknown as { ownerDocument: Document }).ownerDocument = ownerDocument;
+		const controller = new GraphWorkspaceController({
+			app: mockApp as never,
+			plugin,
+			container: container as never,
+			bookPath: 'FictionA'
+		});
+		return { controller, container, plugin, mockApp, nodeA, nodeB, nodeFile, secondFile };
 	}
 
 	it('opens one lore card after 500ms using real node file+heading identity, ignores repeated mousemove, and allows pointer entry into card', async () => {
 		const wrongFile = new MockTFile('Other.md', 'FictionA/Lore/Other.md', 'FictionA/Lore');
-		const { view, nodeA, nodeFile } = createGraphTestFixture({ sameNameWrongFile: wrongFile });
+		const { controller, nodeA, nodeFile } = createGraphTestFixture({ sameNameWrongFile: wrongFile });
 
-		await view.onOpen();
-		await view.loadGraphForFile(nodeFile.path);
+		await controller.load({ primaryFile: nodeFile as never, bookPath: 'FictionA', forceResetPositions: true });
 
 		const callbacks = capturedGraphCallbacks[capturedGraphCallbacks.length - 1];
 		expect(callbacks).toBeDefined();
@@ -816,14 +813,13 @@ describe('RelationGraphView hover previews', () => {
 		vi.advanceTimersByTime(300);
 		expect(bodyEl.querySelectorAll('.wn-lore-hover-popover')).toHaveLength(1);
 
-		await view.onClose();
+		controller.destroy();
 		expect(bodyEl.querySelectorAll('.wn-lore-hover-popover')).toHaveLength(0);
 	});
 
-	it('cancels stale previews and late async reattachment on node change, interaction, mouseleave, hidden view, reload, and close', async () => {
-		const { view, nodeA, nodeB, nodeFile } = createGraphTestFixture();
-		await view.onOpen();
-		await view.loadGraphForFile(nodeFile.path);
+	it('cancels stale previews and late async reattachment on node change, interaction, mouseleave, hidden view, reload, and destroy', async () => {
+		const { controller, container, nodeA, nodeB, nodeFile } = createGraphTestFixture();
+		await controller.load({ primaryFile: nodeFile as never, bookPath: 'FictionA', forceResetPositions: true });
 		const callbacks = capturedGraphCallbacks[capturedGraphCallbacks.length - 1];
 
 		// 1. Moving away before 500ms cancels pending timer
@@ -867,34 +863,32 @@ describe('RelationGraphView hover previews', () => {
 		ownerDocument.dispatchEvent(new Event('visibilitychange'));
 		expect(bodyEl.querySelectorAll('.wn-lore-hover-popover')).toHaveLength(0);
 
-		// 6. Late async buildCardDOM resolution after onClose must not attach card or leave anchor
+		// 6. Late async buildCardDOM resolution after destroy must not attach card or leave anchor
 		ownerDocument.visibilityState = 'visible';
 		ownerDocument.dispatchEvent(new Event('visibilitychange'));
 		let resolveBuild!: () => void;
 		buildCardSpy.mockImplementationOnce(() => new Promise<void>(resolve => { resolveBuild = resolve; }));
 		callbacks.onNodeHover(nodeA, { clientX: 200, clientY: 200 });
 		vi.advanceTimersByTime(1000);
-		await view.onClose();
+		controller.destroy();
 		resolveBuild();
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(bodyEl.querySelectorAll('.wn-lore-hover-popover')).toHaveLength(0);
-		expect(view.contentEl.querySelectorAll('.wn-graph-hover-anchor')).toHaveLength(0);
+		expect(container.querySelectorAll('.wn-graph-hover-anchor')).toHaveLength(0);
 	});
 
 	it('respects enableLorePopover=false and hides edit button for borrowed entries', async () => {
 		const disabledFixture = createGraphTestFixture({ enableLorePopover: false });
-		await disabledFixture.view.onOpen();
-		await disabledFixture.view.loadGraphForFile(disabledFixture.nodeFile.path);
+		await disabledFixture.controller.load({ primaryFile: disabledFixture.nodeFile as never, bookPath: 'FictionA', forceResetPositions: true });
 		const disabledCb = capturedGraphCallbacks[capturedGraphCallbacks.length - 1];
 		disabledCb.onNodeHover(disabledFixture.nodeA, { clientX: 200, clientY: 200 });
 		vi.advanceTimersByTime(1200);
 		expect(buildCardSpy).not.toHaveBeenCalled();
-		await disabledFixture.view.onClose();
+		disabledFixture.controller.destroy();
 
 		const borrowedFixture = createGraphTestFixture({ enableLorePopover: true, isBorrowed: true });
-		await borrowedFixture.view.onOpen();
-		await borrowedFixture.view.loadGraphForFile(borrowedFixture.nodeFile.path);
+		await borrowedFixture.controller.load({ primaryFile: borrowedFixture.nodeFile as never, bookPath: 'FictionA', forceResetPositions: true });
 		const borrowedCb = capturedGraphCallbacks[capturedGraphCallbacks.length - 1];
 		borrowedCb.onNodeHover(borrowedFixture.nodeA, { clientX: 200, clientY: 200 });
 		vi.advanceTimersByTime(1000);
@@ -907,7 +901,7 @@ describe('RelationGraphView hover previews', () => {
 			expect.anything(),
 			expect.objectContaining({ hideEditButton: true })
 		);
-		await borrowedFixture.view.onClose();
+		borrowedFixture.controller.destroy();
 	});
 
 	it('stops rAF loop after static highlight frame when only selectedNode is set and throttles hover pulse (~22fps)', async () => {
@@ -934,29 +928,29 @@ describe('RelationGraphView hover previews', () => {
 		};
 
 		try {
-			await fixture.view.onOpen();
-			await fixture.view.loadGraphForFile(fixture.nodeFile.path);
+			await fixture.controller.load({ primaryFile: fixture.nodeFile as never, bookPath: 'FictionA', forceResetPositions: true });
 			// Drain initial physics frames (mock engine tick returns false immediately)
 			const renderSpy = vi.spyOn(GraphRenderer, 'render');
 			renderSpy.mockClear();
 			runNextFrame();
 			expect(scheduledFrames.size).toBe(0);
 
-			// Selecting a node keeps rAF alive (throttled at >= 45ms); clearing selection stops rAF
+			// Selecting a node renders the static highlight frame and stops rAF (0% idle CPU)
 			let fakeNow = 1000;
 			const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
 			try {
-				const renderState = (fixture.view as unknown as { renderState: GraphRenderState }).renderState;
+				const renderState = fixture.controller.getRenderState();
 				renderState.selectedNode = fixture.nodeA;
-				(fixture.view as unknown as { requestRender: () => void }).requestRender();
+				fixture.controller.requestRender();
 				expect(scheduledFrames.size).toBe(1);
 				renderSpy.mockClear();
 				runNextFrame();
 				expect(renderSpy).toHaveBeenCalledTimes(1);
-				expect(scheduledFrames.size).toBe(1);
+				expect(scheduledFrames.size).toBe(0);
 
-				// Clearing both selectedNode and hoveredNode stops the rAF loop after the frame renders
+				// Clearing selectedNode keeps rAF stopped after rendering once
 				renderState.selectedNode = null;
+				fixture.controller.requestRender();
 				fakeNow += 50;
 				runNextFrame();
 				expect(scheduledFrames.size).toBe(0);
@@ -964,7 +958,7 @@ describe('RelationGraphView hover previews', () => {
 				// Hovering a node keeps rAF alive and throttles renders to >= 45ms
 				fakeNow += 50;
 				renderState.hoveredNode = fixture.nodeA;
-				(fixture.view as unknown as { requestRender: () => void }).requestRender();
+				fixture.controller.requestRender();
 				renderSpy.mockClear();
 
 				// Initial hover frame renders immediately
@@ -994,7 +988,7 @@ describe('RelationGraphView hover previews', () => {
 				perfSpy.mockRestore();
 				Object.defineProperty(ownerDocument, 'hidden', { value: false, configurable: true });
 			}
-			await fixture.view.onClose();
+			fixture.controller.destroy();
 		} finally {
 			ownerWin.requestAnimationFrame = origRaf;
 			ownerWin.cancelAnimationFrame = origCancel;

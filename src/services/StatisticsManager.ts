@@ -151,15 +151,14 @@ export class StatisticsManager {
 				this.plugin.sessionAddedWords += delta;
 			}
 
-			// 3. 节流防抖，保存数据到磁盘
+			// 3. 节流防抖，保存数据到磁盘（settings.historyData 与 historyManager.historyData 共享同一引用，无需双写）
 			this.plugin.adaptiveDebounceManager.debounceFixed('save-settings', () => {
-				this.plugin.saveSettings().catch(err => {
+				this.plugin.saveSettings().then(() => {
+					this.plugin.historyManager.markClean?.();
+				}).catch(err => {
 					Logger.error('[StatisticsManager] 保存设置失败:', err);
 				});
-				this.plugin.historyManager.saveHistory().catch(err => {
-					Logger.error('[StatisticsManager] 保存历史数据失败:', err);
-				});
-			}, 1000);
+			}, 5000);
 			
 		} catch (error) {
 			Logger.error('[StatisticsManager] 更新统计失败:', error);

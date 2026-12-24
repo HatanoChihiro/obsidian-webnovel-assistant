@@ -1,3 +1,37 @@
+## 🛠 v4.3.5
+
+### 功能优化
+
+- **设定关系图谱时间视角**：工作台「关系图谱」新增「初始 / 当前 / 最新」视角切换与「关键节点」直跳，可按章节或时间线节点回溯关系演变、解除与退场状态；「当前」模式自动跟随正在编辑的章节实时更新，切换视角时节点位置保持稳定。
+- **图谱多维筛选与形状图例**：新增统一筛选浮层，支持按设定分类与类型多选筛选，支持按所选节点隐藏未出场设定、隐藏已退场设定（默认淡化并带虚线圈）、隐藏孤立节点及按作品开关正文提及连线；不同分类自动以 8 种几何形状区分，可在筛选浮层点击形状图标自由切换并按作品记忆，左下角图例同步展示分类形状、类型颜色与演变状态（可一键显隐）。
+- **图谱关系演变速览**：点击任意显式关系连线即可弹出关系演变悬浮卡，查看完整阶段演变记录并一键跳转至设定编辑弹窗的「关系」页签。
+- **简化图谱入口与设置**：移除旧版独立单文件关系图谱视图及设置页中的冗余关联开关，统一使用工作台全量设定关系图谱。
+- **时间轴跨节点轴线适配透明主题**：大事件与跨节点事件的左侧竖向轴线在描述标签处自动断开，避免在透明或半透明主题下轴线透出文字影响阅读。
+- **写作与图谱性能及内存优化**：优化长文输入时的统计落盘节流、沉浸模式顶栏刷新、设定卡片预览监听与桌面端中文输入法字数边栏响应；同时改进设定关系图谱的画布资源回收、高分屏缩放清晰度、选中态静置能耗与分屏写作稳定性，避免长时间使用出现内存积压或图谱被意外重置。
+- **主题自定义变量与双语文档完善**：为新版设定图谱界面与演变状态开放对应 CSS 样式变量，全插件与图谱 CSS 示例升级为中英双语注释并在 README 提供直达入口。
+
+### Bug 修复
+
+- 修复平板端双指捏合缩放设定关系图谱时画面向左上角偏移的问题，支持以双指中心平滑缩放与平移。
+- 修复沉浸模式分栏默认边框样式未生效，以及部分界面与提示文案缺失翻译的问题。
+
+### English Changelog
+
+#### Improvements
+
+- **Lore Relation Graph Timeline Perspectives**: Added `Initial / Current / Latest` view modes and a `Milestones` jump menu to the Workbench Lore Graph so you can inspect relation evolutions, removals, and character exits at any point in the story; `Current` mode tracks your active chapter automatically while preserving node positions across view switches.
+- **Graph Filtering & Customizable Category Shapes**: Added a unified filter popover for category/type multi-select, hiding unappeared or exited lore (exited nodes are dimmed with a dashed ring by default), hiding isolated nodes, and toggling manuscript mention links per book. Categories are distinguished with 8 geometric shapes that can be cycled from the filter popover and saved per book, shown alongside type colors and evolution states in a collapsible legend.
+- **Inline Relation Evolution Popover**: Clicking any explicit relation link opens a floating evolution card showing its full stage history with a one-click jump to the Lore Edit modal's Relations tab.
+- **Streamlined Graph Entry & Settings**: Removed the legacy standalone single-file Relation Graph view and redundant link toggles in Settings in favor of the unified Workbench Lore Graph.
+- **Transparent Theme Support for Timeline Span Rails**: Split the vertical axis line around event labels for major events and cross-node events in the timeline waterfall and sidebar views so translucent themes remain crisp and legible.
+- **Writing & Graph Performance and Memory Optimization**: Optimized background stat persistence throttling, Immersive Mode topbar refreshes, lore card preview observation, and desktop IME word-count gutter responsiveness during long-chapter writing; also improved Lore Graph canvas memory cleanup, HiDPI zoom sharpness, idle efficiency when focused, and split-pane stability so typing no longer resets the mounted graph.
+- **Expanded Theme CSS Variables & Bilingual Guides**: Exposed CSS variables for the upgraded Lore Graph UI and evolution states, added bilingual comments to both CSS snippet examples, and linked all CSS guides from the README.
+
+#### Bug Fixes
+
+- Fixed tablet two-finger pinch-to-zoom drifting toward the top-left corner in the Lore Relation Graph, enabling smooth zooming and panning anchored between your fingers.
+- Fixed the default Immersive Mode panel border variable not applying and resolved missing localization strings in several UI labels and tooltips.
+
 ## 🛠 v4.3.4
 
 ### 功能优化

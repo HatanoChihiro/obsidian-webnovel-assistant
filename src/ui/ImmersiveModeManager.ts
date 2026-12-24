@@ -74,7 +74,7 @@ export type ImmersiveModeManagerDebounceManager = Pick<
 export type ImmersiveModeManagerStatisticsManager = Pick<
 	StatisticsManager,
 	'getCoreStats'
-> & Partial<Pick<StatisticsManager, 'getSessionSpeed'>>;
+> & Partial<Pick<StatisticsManager, 'getSessionSpeed' | 'withKnownChapterWords'>>;
 
 export type ImmersiveModeManagerTaskManager = Pick<
 	TaskManager,
@@ -103,6 +103,8 @@ export interface ImmersiveModeManagerPlugin extends Omit<FindBookRootPlugin, 'se
 	isTracking?: boolean;
 	focusMs?: number;
 	slackMs?: number;
+	lastFilePath?: string | null;
+	lastFileWords?: number;
 	mobileFloatingStats?: Pick<MobileFloatingStats, 'update'> | null;
 	settings: ImmersiveModeManagerSettings;
 	stickyNoteManager: ImmersiveModeManagerStickyNoteManager;
@@ -2191,7 +2193,7 @@ export class ImmersiveModeManager {
 		const ownerWin = this.sessionDocument.defaultView ?? window;
 		this.updateIntervalWindow = ownerWin;
 		this.updateInterval = ownerWin.setInterval(() => {
-			void this.renderTopBarContent();
+			void this.renderTopBarContent(true);
 		}, 1000);
 	}
 
@@ -2224,7 +2226,7 @@ export class ImmersiveModeManager {
 		this.lastTypewriterEnabled = null;
 	}
 
-	private async renderTopBarContent(): Promise<void> {
+	private async renderTopBarContent(useCachedWordCount: boolean = false): Promise<void> {
 		if (!this.topBarEl) return;
 		const immersive = this.plugin.settings.immersive;
 		const showManuscriptControl = immersive.immersiveShowManuscriptControl !== false;
@@ -2262,7 +2264,22 @@ export class ImmersiveModeManager {
 		this.checkPomodoroReminder();
 
 		try {
-			const stats = this.plugin.statisticsManager.getCoreStats();
+			const activeFile = useCachedWordCount
+				? (this.plugin.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? null)
+				: null;
+			const stats = (
+				useCachedWordCount
+				&& activeFile
+				&& activeFile.path === this.plugin.lastFilePath
+				&& typeof this.plugin.lastFileWords === 'number'
+				&& typeof this.plugin.statisticsManager.withKnownChapterWords === 'function'
+			)
+				? this.plugin.statisticsManager.withKnownChapterWords(
+					activeFile.path,
+					this.plugin.lastFileWords,
+					() => this.plugin.statisticsManager.getCoreStats()
+				)
+				: this.plugin.statisticsManager.getCoreStats();
 			
 			let taskWords = 0;
 			let taskGoal = 0;

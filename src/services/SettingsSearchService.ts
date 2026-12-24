@@ -175,8 +175,6 @@ export const SETTINGS_SEARCH_CATALOGUE: readonly SettingCatalogueEntry[] = [
 		{ titleKey: 'setting.lore-card-hover-preview', descKeys: ['setting.lore-card-hover-preview-desc'], sectionKey: 'setting.lore-lookup', fallbackKeys: ['setting.lore-card-preview-enabled'] },
 		{ titleKey: 'setting.lore-card-preview-persistent', descKeys: ['setting.lore-card-preview-persistent-desc'], sectionKey: 'setting.lore-lookup', fallbackKeys: ['setting.lore-card-preview-enabled'] },
 		{ titleKey: 'setting.lore-card-preview-max-count', descKeys: ['setting.lore-card-preview-max-count-desc'], sectionKey: 'setting.lore-lookup', fallbackKeys: ['setting.lore-card-preview-enabled'] },
-		{ titleKey: 'setting.lore-graph-auto-link-mentions', descKeys: ['setting.lore-graph-auto-link-mentions-desc'], sectionKey: 'setting.lore-lookup' },
-		{ titleKey: 'setting.lore-graph-enable-global', descKeys: ['setting.lore-graph-enable-global-desc'], sectionKey: 'setting.lore-lookup' },
 		{ titleKey: 'setting.hover-card-delays', descKeys: ['setting.hover-card-delays-desc'], isHeading: true, platform: 'desktop' },
 		{ titleKey: 'setting.hover-delay-editor-lore-ref', descKeys: ['setting.hover-delay-editor-lore-ref-desc'], sectionKey: 'setting.hover-card-delays', platform: 'desktop' },
 		{ titleKey: 'setting.hover-delay-board-lore', descKeys: ['setting.hover-delay-board-lore-desc'], sectionKey: 'setting.hover-card-delays', platform: 'desktop' },

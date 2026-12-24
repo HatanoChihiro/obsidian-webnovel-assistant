@@ -12,7 +12,6 @@ import { StickyNoteListView } from '../ui/StickyNoteListView';
 import { ChapterOverviewView, CORKBOARD_VIEW_TYPE } from '../ui/ChapterOverviewView';
 import { LoreOverviewView, LORE_OVERVIEW_VIEW_TYPE } from '../ui/LoreOverviewView';
 import { WorkbenchView, WORKBENCH_VIEW_TYPE } from '../ui/WorkbenchView';
-import { RelationGraphView, RELATION_GRAPH_VIEW_TYPE } from '../ui/RelationGraphView';
 
 export class ViewManager {
 	private plugin: WebNovelAssistantPlugin;
@@ -28,7 +27,6 @@ export class ViewManager {
 		this.plugin.registerView(WORKBENCH_VIEW_TYPE, (leaf) => new WorkbenchView(leaf, this.plugin));
 		this.plugin.registerView(CORKBOARD_VIEW_TYPE, (leaf) => new ChapterOverviewView(leaf, this.plugin));
 		this.plugin.registerView(LORE_OVERVIEW_VIEW_TYPE, (leaf) => new LoreOverviewView(leaf, this.plugin));
-		this.plugin.registerView(RELATION_GRAPH_VIEW_TYPE, (leaf) => new RelationGraphView(leaf, this.plugin));
 		this.plugin.registerView(VIEW_TYPES.STICKY_NOTE_LIST, (leaf) => new StickyNoteListView(leaf, this.plugin));
 		this.plugin.registerView(VIEW_TYPES.IMMERSIVE_CHAPTER_LIST, (leaf) => new ImmersiveChapterListView(leaf, this.plugin));
 		this.plugin.registerView(VIEW_TYPES.IMMERSIVE_CHAPTER_STATUS, (leaf) => new ImmersiveChapterStatusView(leaf, this.plugin));

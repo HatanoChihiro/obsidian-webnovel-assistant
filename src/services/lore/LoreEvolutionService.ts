@@ -867,9 +867,10 @@ export function resolveEffectiveLoreState(input: {
 	evolutions: LoreEvolutionStage[];
 	mode: 'latest' | 'chapter';
 	chapterPath?: string;
+	targetIndex?: number;
 	ctx?: LoreProgressContext;
 }): EffectiveLoreState {
-	const { baseBody, relations, evolutions, mode, chapterPath, ctx } = input;
+	const { baseBody, relations, evolutions, mode, chapterPath, targetIndex, ctx } = input;
 	const hasEvolutionData = evolutions.length > 0 || relations.some(r => isBoundScope(r.scope) || r.removed);
 
 	const lastChapterIdx = ctx
@@ -879,10 +880,14 @@ export function resolveEffectiveLoreState(input: {
 		: -1;
 
 	let targetIdx = lastChapterIdx;
-	if (mode === 'chapter' && chapterPath && ctx) {
-		const resolvedIdx = ctx.chapterIndexByPath.get(chapterPath);
-		if (resolvedIdx !== undefined) {
-			targetIdx = resolvedIdx;
+	if (mode === 'chapter') {
+		if (typeof targetIndex === 'number') {
+			targetIdx = targetIndex;
+		} else if (chapterPath && ctx) {
+			const resolvedIdx = ctx.chapterIndexByPath.get(chapterPath);
+			if (resolvedIdx !== undefined) {
+				targetIdx = resolvedIdx;
+			}
 		}
 	}
 
