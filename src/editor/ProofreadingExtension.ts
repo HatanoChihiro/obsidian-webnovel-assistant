@@ -1,20 +1,20 @@
 import { MarkdownView, editorInfoField, type App, type WorkspaceLeaf, type TFile } from 'obsidian';
-import { Prec, StateEffect, type Extension } from '@codemirror/state';
+import { Prec, type Extension } from '@codemirror/state';
 import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ProofreadingDiagnostic } from '../types/proofreading';
 import { ProofreadingPopover } from '../ui/ProofreadingPopover';
 import { expandAndMergeRanges, computeDiagnosticContextFingerprint } from '../utils/proofreadingHelpers';
+import { getDocumentBodyStartOffset } from '../utils/leaf';
+import {
+	forceProofreadingUpdate,
+	dismissProofreadingInstance
+} from './proofreadingEffects';
 
-export interface DismissProofreadingInstancePayload {
-	from: number;
-	to: number;
-	ruleId: string;
-	original: string;
-}
-
-export const forceProofreadingUpdate = StateEffect.define<null>();
-export const dismissProofreadingInstance = StateEffect.define<DismissProofreadingInstancePayload>();
+export {
+	forceProofreadingUpdate,
+	dismissProofreadingInstance
+};
 
 const touchStateMap = new WeakMap<EditorView, { startX: number; startY: number }>();
 const PROOFREADING_DOC_CHANGE_DEBOUNCE_MS = 200;
@@ -33,6 +33,7 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 		private ownerWindow: Window | null;
 		private view: EditorView;
 		private pendingUpdateAfterComposition = false;
+		private lastSourcePath: string | null = null;
 		private dismissedRanges: Array<{
 			from: number;
 			to: number;
@@ -48,6 +49,10 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 			if (plugin.proofreadingManager) {
 				this.unsubscribeRefresh = plugin.proofreadingManager.onRefresh(() => {
 					if (this.destroyed) return;
+					if (!this.isEnabled() && this.decorations === Decoration.none && this.activeDiagnostics.size === 0 && !this.activePopover) {
+						this.clearWhenDisabled();
+						return;
+					}
 					if (this.view.composing) {
 						this.pendingUpdateAfterComposition = true;
 						return;
@@ -55,6 +60,25 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 					// 仅通过 CodeMirror StateEffect 事务通知视图安全更新，禁止外部直接重赋 decorations
 					view.dispatch({ effects: forceProofreadingUpdate.of(null) });
 				});
+			}
+		}
+
+		private isEnabled(): boolean {
+			return Boolean(plugin.settings?.proofreading?.enabled && plugin.proofreadingManager);
+		}
+
+		private clearWhenDisabled(): void {
+			this.clearDebounce();
+			this.pendingUpdateAfterComposition = false;
+			if (this.activePopover) {
+				this.activePopover.hide();
+				this.activePopover = null;
+			}
+			if (this.activeDiagnostics.size > 0) {
+				this.activeDiagnostics.clear();
+			}
+			if (this.decorations !== Decoration.none) {
+				this.decorations = Decoration.none;
 			}
 		}
 
@@ -72,6 +96,10 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 		}
 
 		update(update: ViewUpdate) {
+			if (!this.isEnabled()) {
+				this.clearWhenDisabled();
+				return;
+			}
 			let hasDismissEffect = false;
 			for (const tr of update.transactions) {
 				for (const effect of tr.effects) {
@@ -106,6 +134,11 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 			);
 
 			if (update.viewportChanged || hasForceEffect || hasDismissEffect) {
+				const currentFilePath = this.getFile(update.view)?.path ?? null;
+				if (currentFilePath !== this.lastSourcePath) {
+					this.lastSourcePath = currentFilePath;
+					this.dismissedRanges = [];
+				}
 				if (update.view.composing) {
 					if (update.docChanged && update.changes) {
 						this.decorations = this.decorations.map(update.changes);
@@ -129,20 +162,7 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 					this.clearDebounce();
 					return;
 				}
-				this.clearDebounce();
-				if (this.ownerWindow) {
-					this.debounceTimer = this.ownerWindow.setTimeout(() => {
-						this.debounceTimer = null;
-						if (this.destroyed) return;
-						if (this.view.composing) {
-							this.pendingUpdateAfterComposition = true;
-							return;
-						}
-						this.view.dispatch({ effects: forceProofreadingUpdate.of(null) });
-					}, PROOFREADING_DOC_CHANGE_DEBOUNCE_MS);
-				} else {
-					this.decorations = this.buildDecorations(update.view);
-				}
+				this.scheduleDebouncedUpdate(update.view);
 				return;
 			}
 
@@ -152,14 +172,40 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 			}
 		}
 
-		public handleCompositionEnd(view: EditorView): void {
-			if (this.destroyed || view.composing || !this.pendingUpdateAfterComposition) return;
-			this.pendingUpdateAfterComposition = false;
-			if (typeof view.dispatch === 'function') {
-				view.dispatch({ effects: forceProofreadingUpdate.of(null) });
+		private scheduleDebouncedUpdate(view: EditorView): void {
+			if (!this.isEnabled()) {
+				this.clearWhenDisabled();
+				return;
+			}
+			this.clearDebounce();
+			if (this.ownerWindow && typeof view.dispatch === 'function') {
+				this.debounceTimer = this.ownerWindow.setTimeout(() => {
+					this.debounceTimer = null;
+					if (this.destroyed) return;
+					if (!this.isEnabled()) {
+						this.clearWhenDisabled();
+						return;
+					}
+					if (this.view.composing) {
+						this.pendingUpdateAfterComposition = true;
+						return;
+					}
+					this.view.dispatch({ effects: forceProofreadingUpdate.of(null) });
+				}, PROOFREADING_DOC_CHANGE_DEBOUNCE_MS);
 			} else {
 				this.decorations = this.buildDecorations(view);
 			}
+		}
+
+		public handleCompositionEnd(view: EditorView): void {
+			if (this.destroyed || !this.pendingUpdateAfterComposition) return;
+			if (!this.isEnabled()) {
+				this.clearWhenDisabled();
+				return;
+			}
+			this.pendingUpdateAfterComposition = false;
+			// Defer past CM6's compositionend microtask flush so update() doesn't clear pending DOMObserver records.
+			this.scheduleDebouncedUpdate(view);
 		}
 
 		destroy() {
@@ -225,8 +271,22 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 				return Decoration.none;
 			}
 
+			const bodyStart = getDocumentBodyStartOffset(view.state.doc);
+			if (bodyStart >= docLen) {
+				return Decoration.none;
+			}
+
+			const bodyVisibleRanges = view.visibleRanges
+				.map(vr => ({ from: Math.max(vr.from, bodyStart), to: vr.to }))
+				.filter(vr => vr.to > vr.from);
+			if (bodyVisibleRanges.length === 0) {
+				return Decoration.none;
+			}
+
 			const maxLen = plugin.proofreadingManager.getMaxPatternLength();
-			const mergedRanges = expandAndMergeRanges(view.visibleRanges, maxLen, docLen);
+			const mergedRanges = expandAndMergeRanges(bodyVisibleRanges, maxLen, docLen)
+				.map(range => ({ from: Math.max(range.from, bodyStart), to: range.to }))
+				.filter(range => range.to > range.from);
 
 			const builder = [];
 			const seenKeys = new Set<string>();
@@ -242,8 +302,8 @@ export function buildProofreadingExtension(app: App, plugin: WebNovelAssistantPl
 					const docFrom = range.from + diag.from;
 					const docTo = range.from + diag.to;
 
-					// 确保落在实际视口范围内
-					const isInVisible = view.visibleRanges.some(vr => docFrom < vr.to && docTo > vr.from);
+					// 确保落在实际视口正文范围内
+					const isInVisible = bodyVisibleRanges.some(vr => docFrom < vr.to && docTo > vr.from);
 					if (!isInVisible) continue;
 
 					// 1. 优先检查当前会话中的局部映射忽略区间（实时打字/移动抗漂移）

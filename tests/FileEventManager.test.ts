@@ -58,6 +58,7 @@ describe('FileEventManager', () => {
 				updateFileCache: vi.fn().mockReturnValue(100),
 				getFileCache: vi.fn().mockReturnValue(50),
 				invalidateCache: vi.fn(),
+				invalidateFolderEntries: vi.fn().mockReturnValue(0),
 				updateCachePath: vi.fn(),
 				isFileCacheCurrent: vi.fn().mockReturnValue(false),
 				getEntries: vi.fn().mockReturnValue([])
@@ -112,7 +113,7 @@ describe('FileEventManager', () => {
 		(nonEligibleFile as any).extension = 'txt';
 
 		await modifyHandler(nonEligibleFile);
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalled();
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalled();
 	});
 
 	it('should handle file creation and update word count cache', async () => {
@@ -124,7 +125,7 @@ describe('FileEventManager', () => {
 
 		await createHandler(testFile);
 
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledWith(testFile);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledWith(testFile);
 		expect(mockPlugin.cacheManager.updateFileCache).toHaveBeenCalled();
 		expect(mockPlugin.refreshFolderCounts).toHaveBeenCalled();
 		expect(mockPlugin.app.workspace.trigger).not.toHaveBeenCalled();
@@ -254,7 +255,7 @@ describe('FileEventManager', () => {
 
 		await createHandler(testFile);
 
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalled();
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalled();
 	});
 
 	it('does not read files after readiness when 100 replayed files already match current cache', async () => {
@@ -270,7 +271,7 @@ describe('FileEventManager', () => {
 			await createHandler(file);
 		}
 
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalled();
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalled();
 
 		mockPlugin.app.workspace.layoutReady = true;
 		for (const cb of mockPlugin._layoutReadyCallbacks) {
@@ -278,7 +279,7 @@ describe('FileEventManager', () => {
 		}
 		await vi.runAllTimersAsync();
 
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalled();
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalled();
 	});
 
 	it('reads only stale or missing files during drain after layout readiness', async () => {
@@ -297,7 +298,7 @@ describe('FileEventManager', () => {
 		await createHandler(fileFresh);
 		await createHandler(fileStale);
 
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalled();
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalled();
 
 		mockPlugin.app.workspace.layoutReady = true;
 		for (const cb of mockPlugin._layoutReadyCallbacks) {
@@ -305,8 +306,8 @@ describe('FileEventManager', () => {
 		}
 		await vi.runAllTimersAsync();
 
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledTimes(1);
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledWith(fileStale);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledTimes(1);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledWith(fileStale);
 	});
 
 	it('coalesces repeated pre-layout creates for the same file path', async () => {
@@ -328,7 +329,7 @@ describe('FileEventManager', () => {
 		}
 		await vi.runAllTimersAsync();
 
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledTimes(1);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledTimes(1);
 	});
 
 	it('counts pre-layout files even if showExplorerCounts is false', async () => {
@@ -363,7 +364,7 @@ describe('FileEventManager', () => {
 		const createHandler = vaultEvents['create'];
 		await createHandler(testFile);
 
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledWith(testFile);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledWith(testFile);
 		expect(mockPlugin.cacheManager.updateFileCache).toHaveBeenCalled();
 	});
 
@@ -387,7 +388,7 @@ describe('FileEventManager', () => {
 
 		await vi.runAllTimersAsync();
 
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledWith(testFile);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledWith(testFile);
 		expect(mockPlugin.cacheManager.updateFileCache).toHaveBeenCalled();
 	});
 
@@ -431,12 +432,12 @@ describe('FileEventManager', () => {
 		}
 		await vi.runAllTimersAsync();
 
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalledWith(deletedFile);
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalledWith(replacedFile);
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledWith(newRenamedFile);
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalledWith(deletedFile);
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalledWith(replacedFile);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledWith(newRenamedFile);
 
 		// 4. Test unload before drain
-		mockPlugin.app.vault.read.mockClear();
+		mockPlugin.app.vault.cachedRead.mockClear();
 		mockPlugin.app.workspace.layoutReady = false;
 		const fileUnload = new TFile('unload.md', 'Novel/unload.md');
 		mockPlugin._vaultFiles[fileUnload.path] = fileUnload;
@@ -449,7 +450,7 @@ describe('FileEventManager', () => {
 			cb();
 		}
 		await vi.runAllTimersAsync();
-		expect(mockPlugin.app.vault.read).not.toHaveBeenCalled();
+		expect(mockPlugin.app.vault.cachedRead).not.toHaveBeenCalled();
 	});
 
 	it('rejects stale startup read result when superseded by newer editing/cache changes', async () => {
@@ -462,7 +463,7 @@ describe('FileEventManager', () => {
 		mockPlugin._vaultFiles[testFile.path] = testFile;
 
 		// Slow read simulation
-		mockPlugin.app.vault.read.mockImplementation(async () => {
+		mockPlugin.app.vault.cachedRead.mockImplementation(async () => {
 			testFile.stat = { mtime: 2000 };
 			return 'old slow content';
 		});
@@ -486,7 +487,7 @@ describe('FileEventManager', () => {
 		const file = new TFile('draft.md', 'Novel/draft.md');
 		file.stat = { mtime: 1000 };
 		mockPlugin._vaultFiles[file.path] = file;
-		mockPlugin.app.vault.read.mockImplementation(async () => {
+		mockPlugin.app.vault.cachedRead.mockImplementation(async () => {
 			// EditorTracker updates the cache before autosave changes mtime.
 			mockPlugin.cacheManager.isFileCacheCurrent.mockReturnValue(true);
 			return 'old disk content';
@@ -495,7 +496,7 @@ describe('FileEventManager', () => {
 		mockPlugin.app.workspace.layoutReady = true;
 		for (const cb of mockPlugin._layoutReadyCallbacks) cb();
 		await vi.runAllTimersAsync();
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledTimes(1);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledTimes(1);
 		expect(mockPlugin.cacheManager.updateFileCache).not.toHaveBeenCalled();
 		await manager.destroy();
 	});
@@ -507,12 +508,12 @@ describe('FileEventManager', () => {
 		const file = new TFile('pending.md', 'Novel/pending.md');
 		mockPlugin._vaultFiles[file.path] = file;
 		let resolveRead!: (content: string) => void;
-		mockPlugin.app.vault.read.mockReturnValue(new Promise<string>(resolve => { resolveRead = resolve; }));
+		mockPlugin.app.vault.cachedRead.mockReturnValue(new Promise<string>(resolve => { resolveRead = resolve; }));
 		await vaultEvents['create'](file);
 		mockPlugin.app.workspace.layoutReady = true;
 		for (const cb of mockPlugin._layoutReadyCallbacks) cb();
 		await vi.advanceTimersToNextTimerAsync();
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledTimes(1);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledTimes(1);
 		let finished = false;
 		const cleanup = manager.destroy().then(() => { finished = true; });
 		await Promise.resolve();
@@ -543,10 +544,10 @@ describe('FileEventManager', () => {
 		});
 		vi.advanceTimersToNextTimer();
 		await batchComplete;
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledTimes(25);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledTimes(25);
 		const cleanup = manager.destroy();
 		expect(vi.getTimerCount()).toBe(0);
 		await cleanup;
-		expect(mockPlugin.app.vault.read).toHaveBeenCalledTimes(25);
+		expect(mockPlugin.app.vault.cachedRead).toHaveBeenCalledTimes(25);
 	});
 });

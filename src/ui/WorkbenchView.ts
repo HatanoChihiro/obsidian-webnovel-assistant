@@ -1,6 +1,6 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
-import { TFile, TFolder, Vault, Component, type TAbstractFile, type WorkspaceLeaf, ItemView, Menu, Modal, Setting, setIcon, setTooltip } from 'obsidian';
-import type { App, ViewStateResult } from 'obsidian';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
+import { TFile, TFolder, Vault, Component, type TAbstractFile, type WorkspaceLeaf, ItemView, Menu, setIcon, setTooltip } from 'obsidian';
+import type { ViewStateResult } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../types/foreshadowing';
 import type { AccurateCountSettings } from '../types/settings';
 import type { TaskSettings } from '../types/task';
@@ -11,7 +11,6 @@ import { collectTimelineTypeOptions } from '../utils/timelineColors';
 import { t } from '../i18n';
 import { getNovelStatusText, getNovelInfoLabel } from '../i18n/data-keys';
 import { CorkboardGridRenderer, type CorkboardGridPlugin } from './components/CorkboardGridRenderer';
-import { ChapterCard } from './components/ChapterCard';
 import { TimelineBoardRenderer, type TimelineBoardPlugin, type TimelineBoardTimelineManager } from './components/TimelineBoardRenderer';
 import { clearTrajectoryViewport, type TrajectoryLaneMode } from './components/TrajectoryBoardRenderer';
 import { getTimelineEntryLores, type PendingTimelineEvent, type TimelineEntry, type TimelineSpan } from '../services/TimelineManager';
@@ -42,18 +41,23 @@ export {
 	WORKBENCH_BOARD_IDS,
 	getWorkbenchBoardLabel
 };
+import { NewChapterModal, type NewChapterModalPlugin } from './workbench/modals';
+import {
+	flushPendingCardUpdatesOp,
+	getChapterMetadataKey as getChapterMetadataKeyHelper,
+	getLoreGraphChapterMetadataKey as getLoreGraphChapterMetadataKeyHelper
+} from './workbench/WorkbenchCardIncrementalUpdater';
+import { handleChapterDropOp } from './workbench/WorkbenchChapterDropHandler';
+import { renderWorkbenchFilterBarOp, type WorkbenchFilterMode } from './workbench/WorkbenchFilterBar';
 import { Logger } from '../utils/Logger';
-import { getDestructiveButtonClass } from '../utils/ui';
 import {
 	getLoreAliasesForBook,
 	WorkbenchFilterIndex,
 	rememberWorkbenchSearchHistory,
 	normalizeWorkbenchSearchText
 } from '../services/WorkbenchFilterIndex';
-import { renderWorkbenchSearchBar } from './components/WorkbenchSearchBar';
 import { MultiSelectFilterRow } from './components/MultiSelectFilterRow';
 import { MultiSelectDropdownPopover } from './components/MultiSelectDropdown';
-import { resolveChapterTemplate, type ChapterTemplateSettings } from '../utils/template';
 import type { CacheManager } from '../services/CacheManager';
 import type { AdaptiveDebounceManager } from '../services/AdaptiveDebounceManager';
 import type { HomepageManager } from '../services/HomepageManager';
@@ -133,12 +137,6 @@ export type WorkbenchFileExplorerPatcher = Pick<
 	'refreshAllExplorers'
 >;
 
-export type NewChapterModalSettings = ChapterTemplateSettings;
-
-export interface NewChapterModalPlugin {
-	settings: NewChapterModalSettings;
-}
-
 export interface WorkbenchViewPlugin
 	extends Omit<CorkboardGridPlugin, 'settings'>,
 		Omit<TimelineBoardPlugin, 'settings' | 'timelineManager' | 'characterManager' | 'cacheManager' | 'menuManager'>,
@@ -166,76 +164,6 @@ export interface WorkbenchViewPlugin
 	isFileInStrictChapterException(file: TFile): boolean;
 	isPluginGeneratedFile(basename: string): boolean;
 	calculateAccurateWords(content: string): number;
-}
-
-class NewChapterModal extends Modal {
-    constructor(
-        app: App, 
-        private plugin: NewChapterModalPlugin,
-        private defaultPrefix: string, 
-        private onSubmit: (title: string, templateContent: string) => void
-    ) {
-        super(app);
-        this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
-    }
-    onOpen() {
-        const { contentEl } = this;
-        new Setting(contentEl).setHeading().setName(t('corkboard.new-chapter'));
-        const inputEl = contentEl.createEl('input', { type: 'text', cls: 'wn-new-chapter-input' });
-        inputEl.value = this.defaultPrefix;
-
-        const btn = contentEl.createEl('button', { text: t('common.confirm') });
-        btn.onclick = () => {
-            const title = inputEl.value.trim();
-            if (title) {
-                resolveChapterTemplate(this.app, this.plugin.settings, (templateContent) => {
-                    if (templateContent === null) {
-                        return;
-                    }
-                    this.onSubmit(title, templateContent);
-                    this.close();
-                });
-            }
-        };
-        inputEl.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') btn.click();
-        });
-        const modalWin = inputEl.ownerDocument?.defaultView ?? window;
-        modalWin.setTimeout(() => {
-            if (inputEl.isConnected !== false) {
-                inputEl.focus();
-                inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
-            }
-        }, 50);
-    }
-    onClose() { this.contentEl.empty(); }
-}
-
-class ConfirmModal extends Modal {
-    constructor(app: App, private message: string, private onConfirm: () => void) {
-        super(app);
-        this.modalEl.addClass('wn-plugin-modal', 'wn-modal-content-heading');
-    }
-    onOpen() {
-        const { contentEl } = this;
-        new Setting(contentEl).setHeading().setName(t('common.warning'));
-        contentEl.createEl('p', { text: this.message });
-        const btnContainer = contentEl.createDiv({ cls: 'wn-base-button-container' });
-        
-        const cancelBtn = btnContainer.createEl('button', { type: 'button', text: t('common.cancel') });
-        cancelBtn.onclick = () => this.close();
-        
-        const confirmBtn = btnContainer.createEl('button', {
-            type: 'button',
-            text: t('common.confirm'),
-            cls: getDestructiveButtonClass()
-        });
-        confirmBtn.onclick = () => {
-            this.onConfirm();
-            this.close();
-        };
-    }
-    onClose() { this.contentEl.empty(); }
 }
 
 export const WORKBENCH_VIEW_TYPE = 'webnovel-workbench';
@@ -756,13 +684,13 @@ export class WorkbenchView extends ItemView {
     }
 
     private isEligibleChapterFile(file: TFile): boolean {
+        const lorePath = this.plugin.settings.loreFolderName || t('common.default-lore-folder-name');
+        if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
+            return this.plugin.isFileInStrictChapterException(file);
+        }
         if (this.plugin.settings.enableStrictChapterMode
             && !ChapterSorter.isChapterFile(file.name)
             && !this.plugin.isFileInStrictChapterException(file)) {
-            return false;
-        }
-        const lorePath = this.plugin.settings.loreFolderName || t('common.default-lore-folder-name');
-        if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
             return false;
         }
         return true;
@@ -964,124 +892,38 @@ export class WorkbenchView extends ItemView {
     }
 
     private async flushPendingCardUpdates(): Promise<void> {
-        if (this.isClosed || !this.container) {
-            this.pendingCardUpdates.clear();
-            return;
-        }
-
-        if (this.isReloadingBoard) {
-            this.pendingCardUpdates.clear();
-            this.hasPendingReload = true;
-            return;
-        }
-
-        if (this.sortMode !== 'default' || this.hasActiveFilter('default') || this.isChapterImportantOnly) {
-            this.pendingCardUpdates.clear();
-            void this.reloadBoard();
-            return;
-        }
-
-        const pathsToProcess = Array.from(this.pendingCardUpdates);
-        this.pendingCardUpdates.clear();
-
-        const bookPathAtStart = this.currentBookPath;
-        const renderIdAtStart = this.currentRenderId;
-
-        let cardElMap: Map<string, HTMLElement> | null = null;
-        if (pathsToProcess.length > 1) {
-            cardElMap = new Map<string, HTMLElement>();
-            const cards = this.container.querySelectorAll('.wn-corkboard-card');
-            for (let i = 0; i < cards.length; i++) {
-                const card = cards[i] as HTMLElement;
-                const dp = card.getAttribute('data-path');
-                if (dp) cardElMap.set(dp, card);
-            }
-        }
-
-        for (const filePath of pathsToProcess) {
-            if (this.isClosed || this.currentBookPath !== bookPathAtStart || this.currentRenderId !== renderIdAtStart) {
-                return;
-            }
-
-            const oldCard = cardElMap ? (cardElMap.get(filePath) ?? null) : this.findCardElement(filePath);
-            if (!oldCard) {
-                void this.reloadBoard();
-                return;
-            }
-
-            const editorEl = this.getCardEditorElement(oldCard);
-            if (editorEl) {
-                this.deferCardUpdateUntilBlur(filePath, editorEl);
-                continue;
-            }
-
-            const file = this.app.vault.getAbstractFileByPath(filePath);
-            if (!(file instanceof TFile)) {
-                void this.reloadBoard();
-                return;
-            }
-
-            const doc = this.container.ownerDocument;
-            const detached = (doc.win as unknown as Window & { createDiv(cls?: string): HTMLDivElement }).createDiv();
-            const cardForeshadowings = this.cachedForeshadowingMap?.get(filePath) || [];
-
-            const newCard = ChapterCard.render(
-                detached,
-                file,
-                this.app,
-                this.plugin,
-                cardForeshadowings,
-                {
-                    draggable: !this.isDescending,
-                    currentBookPath: this.currentBookPath || '',
-                    onSaveStateChange: (isSaving) => { this.handleSaveStateChange(isSaving); },
-                }
-            );
-
-            if (this.isClosed || this.currentBookPath !== bookPathAtStart || this.currentRenderId !== renderIdAtStart) {
-                return;
-            }
-
-            if (oldCard.hasClass('is-volume-collapsed')) {
-                newCard.addClass('is-volume-collapsed');
-            }
-            oldCard.replaceWith(newCard);
-            if (cardElMap) {
-                cardElMap.set(filePath, newCard);
-            }
-        }
+        // eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps WorkbenchView fields synced
+        const self = this;
+        await flushPendingCardUpdatesOp({
+            app: this.app,
+            plugin: this.plugin,
+            get container() { return self.container; },
+            get isClosed() { return self.isClosed; },
+            get isReloadingBoard() { return self.isReloadingBoard; },
+            get hasPendingReload() { return self.hasPendingReload; },
+            set hasPendingReload(v) { self.hasPendingReload = v; },
+            get sortMode() { return self.sortMode; },
+            get isChapterImportantOnly() { return self.isChapterImportantOnly; },
+            get isDescending() { return self.isDescending; },
+            get currentBookPath() { return self.currentBookPath; },
+            get currentRenderId() { return self.currentRenderId; },
+            pendingCardUpdates: this.pendingCardUpdates,
+            get cachedForeshadowingMap() { return self.cachedForeshadowingMap; },
+            hasActiveFilter: (mode) => this.hasActiveFilter(mode),
+            reloadBoard: () => this.reloadBoard(),
+            findCardElement: (filePath) => this.findCardElement(filePath),
+            getCardEditorElement: (card) => this.getCardEditorElement(card),
+            deferCardUpdateUntilBlur: (filePath, editorEl) => this.deferCardUpdateUntilBlur(filePath, editorEl),
+            handleSaveStateChange: (isSaving) => this.handleSaveStateChange(isSaving)
+        });
     }
 
     private getChapterMetadataKey(file: TFile): string | undefined {
-        const cache = this.app.metadataCache.getFileCache(file);
-        if (!cache) return undefined;
-        try {
-            return JSON.stringify(cache.frontmatter ?? null);
-        } catch {
-            return undefined;
-        }
+        return getChapterMetadataKeyHelper(this.app, file);
     }
 
     private getLoreGraphChapterMetadataKey(file: TFile): string | undefined {
-        const cache = this.app.metadataCache.getFileCache(file);
-        if (!cache) return undefined;
-        try {
-            const fm = cache.frontmatter;
-            if (!fm) return 'null';
-            const normalized: Record<string, unknown> = { ...fm };
-            if (Array.isArray(fm.lore)) {
-                const names = new Set<string>();
-                for (const item of fm.lore) {
-                    if (typeof item !== 'string') continue;
-                    const cleaned = item.replace(/\s*[×x]\s*\d+$/i, '').trim();
-                    if (cleaned) names.add(cleaned);
-                }
-                normalized.lore = Array.from(names).sort();
-            }
-            return JSON.stringify(normalized);
-        } catch {
-            return undefined;
-        }
+        return getLoreGraphChapterMetadataKeyHelper(this.app, file);
     }
 
     private handleMarkdownFileChanged(file: TAbstractFile): void {
@@ -1165,224 +1007,27 @@ export class WorkbenchView extends ItemView {
     }
 
     private async handleChapterDrop(fromPath: string, toPath: string, insertAfter: boolean) {
-        if (this.isReorderingChapters) return;
-        if (fromPath === toPath) return;
-
-        // 【限制】：为了防止跨卷拖拽产生重命名的bug，默认拖拽只能在同一文件夹下进行
-        const fromFolder = fromPath.substring(0, fromPath.lastIndexOf('/'));
-        const toFolder = toPath.substring(0, toPath.lastIndexOf('/'));
-        if (fromFolder !== toFolder) {
-            showPluginNotice(t('error.cross-volume-drag-not-supported'));
-            return;
-        }
-
-        const rawFiles = this.getBookMarkdownFiles().filter((file: TFile) => this.isEligibleChapterFile(file));
-        
-        const files = getDeterministicChapterDisplayOrder(rawFiles, {
-            currentBookPath: this.currentBookPath || '',
-            isDescending: false,
-            enableSmartChapterSort: this.plugin.settings.enableSmartChapterSort,
-            customSortOrder: this.plugin.settings.customSortOrder
-        });
-
-        const fromIdx = files.findIndex((f: TFile) => f.path === fromPath);
-        const toIdx = files.findIndex((f: TFile) => f.path === toPath);
-        if (fromIdx === -1 || toIdx === -1) return;
-
-        let targetIdx = insertAfter ? toIdx + 1 : toIdx;
-        if (fromIdx < targetIdx) targetIdx--; 
-
-        if (fromIdx === targetIdx) return;
-
-        const movedFile = files[fromIdx];
-        const newFiles = [...files];
-        newFiles.splice(fromIdx, 1);
-        newFiles.splice(targetIdx, 0, movedFile);
-
-        const startIdx = Math.min(fromIdx, targetIdx);
-        const endIdx = Math.max(fromIdx, targetIdx);
-        const affectedFiles = newFiles.slice(startIdx, endIdx + 1);
-
-        const renameOperations: { file: TFile, oldName: string, newName: string, newPath: string }[] = [];
-        const customOrderUpdates: Record<string, number> = { ...this.plugin.settings.customSortOrder };
-
-        const originalSlots = files.slice(startIdx, endIdx + 1).map((f: TFile) => ({
-            file: f,
-            ext: ChapterSorter.extractChapterNumber(f.name)
-        }));
-
-        const isMainSequenceDecimal = originalSlots.every(s => Boolean(s.ext?.isDecimal));
-
-        const mainSlots = originalSlots.filter(s => {
-            if (!s.ext || s.ext.number === -1) return false;
-            if (s.ext.isDecimal && !isMainSequenceDecimal) return false;
-            return true;
-        });
-
-        const mainFiles = affectedFiles.filter(f => {
-            const ext = ChapterSorter.extractChapterNumber(f.name);
-            if (!ext || ext.number === -1) return false;
-            if (ext.isDecimal && !isMainSequenceDecimal) return false;
-            return true;
-        });
-
-        if (mainSlots.length === mainFiles.length && mainSlots.length > 0) {
-            for (let i = 0; i < mainFiles.length; i++) {
-                const file = mainFiles[i];
-                const targetSlot = mainSlots[i];
-                
-                if (file.path === targetSlot.file.path) continue;
-                
-                const ext = ChapterSorter.extractChapterNumber(file.name);
-                if (!ext || !ext.numStr || !ext.rulePattern) continue;
-
-                const targetExt = targetSlot.ext;
-                if (!targetExt) continue;
-
-                let newNumStr = targetExt.number.toString();
-                if (ext.isChinese) {
-                    newNumStr = ChapterSorter.toChineseNumber(targetExt.number);
-                } else {
-                    if (ext.numStr.startsWith('0') && !newNumStr.startsWith('0')) {
-                        newNumStr = newNumStr.padStart(ext.numStr.length, '0');
-                    }
-                }
-
-                const numStr = ext.numStr;
-                const regex = new RegExp(ext.rulePattern, 'i');
-                const newBasename = file.basename.replace(regex, (match: string, p1: string, p2: string) => {
-                    if (p1 === numStr) return match.replace(p1, newNumStr);
-                    if (p2 === numStr) return match.replace(p2, newNumStr);
-                    return match.replace(numStr, newNumStr);
-                });
-                
-                const newName = `${newBasename}.md`;
-                const newPath = file.parent && file.parent.path !== '/' ? `${file.parent.path}/${newName}` : newName;
-                
-                if (newPath !== file.path) {
-                    renameOperations.push({ file, oldName: file.name, newName, newPath });
-                }
-            }
-        }
-
-        let hasCollision = false;
-        let collisionMsg = '';
-        for (const op of renameOperations) {
-            const existing = this.app.vault.getAbstractFileByPath(op.newPath);
-            if (existing && !renameOperations.some(o => o.file.path === op.newPath)) {
-                hasCollision = true;
-                collisionMsg = op.newPath;
-                break;
-            }
-        }
-
-        const executeRenames = async () => {
-            this.isReorderingChapters = true;
-            this.isSavingMetadata = true;
-            try {
-                // Step 1: Rename to temporary paths (preserving .md extension) to avoid collisions
-                const timestamp = Date.now();
-                const tempOps = renameOperations.map((op, idx) => {
-                    const originalPath = op.file.path;
-                    const baseWithoutExt = op.newPath.replace(/\.md$/i, '');
-                    const tempPath = `${baseWithoutExt}_temp_${timestamp}_${idx}.md`;
-                    return { ...op, originalPath, tempPath };
-                });
-                
-                const completedStep1: Array<{ file: TFile; originalPath: string }> = [];
-                try {
-                    for (let i = 0; i < tempOps.length; i++) {
-                        const op = tempOps[i];
-                        this.plugin.writingJourneyService?.markHandledRename(op.originalPath, op.tempPath);
-                        await this.app.fileManager.renameFile(op.file, op.tempPath);
-                        completedStep1.push({ file: op.file, originalPath: op.originalPath });
-                        if ((i + 1) % 5 === 0) {
-                            await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-                        }
-                    }
-                } catch (step1Err) {
-                    for (const { file, originalPath } of completedStep1.reverse()) {
-                        try {
-                            this.plugin.writingJourneyService?.markHandledRename(file.path, originalPath);
-                            await this.app.fileManager.renameFile(file, originalPath);
-                        } catch { /* rollback best effort */ }
-                    }
-                    throw step1Err;
-                }
-
-                // Step 2: Rename from temporary paths to final paths
-                const completedStep2: Array<{ file: TFile; tempPath: string }> = [];
-                try {
-                    for (let i = 0; i < tempOps.length; i++) {
-                        const op = tempOps[i];
-                        this.plugin.writingJourneyService?.markHandledRename(op.tempPath, op.newPath);
-                        await this.app.fileManager.renameFile(op.file, op.newPath);
-                        completedStep2.push({ file: op.file, tempPath: op.tempPath });
-                        if ((i + 1) % 5 === 0) {
-                            await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-                        }
-                    }
-                } catch (step2Err) {
-                    for (const { file, tempPath } of completedStep2.reverse()) {
-                        try {
-                            this.plugin.writingJourneyService?.markHandledRename(file.path, tempPath);
-                            await this.app.fileManager.renameFile(file, tempPath);
-                        } catch { /* rollback best effort */ }
-                    }
-                    for (const { file, originalPath } of completedStep1.reverse()) {
-                        try {
-                            this.plugin.writingJourneyService?.markHandledRename(file.path, originalPath);
-                            await this.app.fileManager.renameFile(file, originalPath);
-                        } catch { /* rollback best effort */ }
-                    }
-                    throw step2Err;
-                }
-
-                if (this.currentBookPath && this.plugin.writingJourneyService) {
-                    for (const op of tempOps) {
-                        const oldTitle = op.oldName.replace(/\.md$/, '');
-                        const newTitle = op.newName.replace(/\.md$/, '');
-                        try {
-                            await this.plugin.writingJourneyService.recordChapterRenamed(
-                                this.currentBookPath,
-                                op.originalPath,
-                                op.newPath,
-                                oldTitle,
-                                newTitle
-                            );
-                        } catch (journeyErr) {
-                            Logger.error('[WorkbenchView] Failed to record chapter rename journey event:', journeyErr);
-                        }
-                    }
-                }
-                
-                newFiles.forEach((f, idx) => {
-                    const finalPath = renameOperations.find(op => op.file === f)?.newPath || f.path;
-                    customOrderUpdates[finalPath] = idx;
-                });
-                
-                this.plugin.settings.customSortOrder = customOrderUpdates;
-                await this.plugin.saveSettings();
-                this.plugin.fileExplorerPatcher.refreshAllExplorers();
-                this.isSavingMetadata = false;
-                await this.reloadBoard();
-            } catch (e) {
-                showPluginNotice(t('workbench.rename-failed', { error: String(e) }) || ('重命名失败: ' + String(e)));
-            } finally {
-                this.isReorderingChapters = false;
-                const win = this.containerEl.ownerDocument?.defaultView ?? window;
-                this.setTrackedTimeout(win, () => { this.isSavingMetadata = false; }, 500);
-            }
-        };
-
-        if (hasCollision) {
-            new ConfirmModal(this.app, t('workbench.confirm-overwrite-rename', { name: collisionMsg }) || `目标文件 ${collisionMsg} 已存在，是否强制覆盖重命名？`, () => {
-                void executeRenames();
-            }).open();
-        } else {
-            void executeRenames();
-        }
+        // eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps WorkbenchView fields synced
+        const self = this;
+        await handleChapterDropOp({
+            app: this.app,
+            containerEl: this.containerEl,
+            get currentBookPath() { return self.currentBookPath; },
+            get isReorderingChapters() { return self.isReorderingChapters; },
+            set isReorderingChapters(v) { self.isReorderingChapters = v; },
+            get isSavingMetadata() { return self.isSavingMetadata; },
+            set isSavingMetadata(v) { self.isSavingMetadata = v; },
+            settings: this.plugin.settings,
+            writingJourneyService: this.plugin.writingJourneyService,
+            saveSettings: () => this.plugin.saveSettings(),
+            refreshAllExplorers: () => this.plugin.fileExplorerPatcher.refreshAllExplorers(),
+            getBookMarkdownFiles: () => this.getBookMarkdownFiles(),
+            isEligibleChapterFile: (file) => this.isEligibleChapterFile(file),
+            reloadBoard: () => this.reloadBoard(),
+            setTrackedTimeout: (win, cb, delay) => this.setTrackedTimeout(win, cb, delay)
+        }, fromPath, toPath, insertAfter);
     }
+
     getState(): Record<string, unknown> {
         return {
             ...super.getState(),
@@ -1590,160 +1235,41 @@ export class WorkbenchView extends ItemView {
 
     private renderFilterBar(
         container: HTMLElement,
-        mode: 'default' | 'lore' | 'foreshadowing' | 'journey',
+        mode: WorkbenchFilterMode,
         matchedCount: number,
         totalCount: number
     ): void {
-        const placeholder = mode === 'default'
-            ? t('corkboard.filter-workbench-chapters-placeholder')
-            : (mode === 'lore'
-                ? t('corkboard.filter-workbench-lore-placeholder')
-                : (mode === 'foreshadowing'
-                    ? t('corkboard.filter-foreshadowing-placeholder')
-                    : t('corkboard.filter-journey-placeholder')));
-
-        const hasImportantToggle = mode === 'default' || mode === 'foreshadowing' || mode === 'lore';
-        const isImportantOnly = mode === 'default'
-            ? this.isChapterImportantOnly
-            : mode === 'foreshadowing'
-                ? this.isForeshadowingImportantOnly
-                : this.isLoreImportantOnly;
-
-        renderWorkbenchSearchBar({
-            container,
-            barCls: mode === 'lore' ? 'wn-workbench-filter-bar-lore' : undefined,
-            matchedCount,
-            totalCount,
-            query: this.getFilterDraft(mode),
-            tags: this.getFilterTags(mode),
-            placeholder,
-            filterModeAttr: mode,
-            importantOnly: isImportantOnly,
-            onToggleImportant: hasImportantToggle ? () => {
-                if (mode === 'default') {
-                    this.isChapterImportantOnly = !this.isChapterImportantOnly;
-                } else if (mode === 'foreshadowing') {
-                    this.isForeshadowingImportantOnly = !this.isForeshadowingImportantOnly;
-                } else {
-                    this.isLoreImportantOnly = !this.isLoreImportantOnly;
-                    this.plugin.settings.loreBoardState = {
-                        ...this.plugin.settings.loreBoardState,
-                        importantOnly: this.isLoreImportantOnly
-                    };
-                    void this.plugin.saveSettings();
-                }
-                this.currentRenderId++;
-                void this.reloadBoard();
-            } : undefined,
-            onRenderActions: (mode === 'default' || mode === 'journey') ? (filterActions) => {
-                const sortToggle = filterActions.createDiv('clickable-icon wn-workbench-sort-toggle');
-                sortToggle.setAttr('role', 'button');
-                sortToggle.setAttr('tabindex', '0');
-                const isDesc = mode === 'journey' ? this.isJourneyDescending : this.isDescending;
-                const label = isDesc ? t('corkboard.sort-descending') : t('corkboard.sort-ascending');
-                sortToggle.setAttr('aria-label', label);
-                sortToggle.setAttr('aria-pressed', isDesc ? 'true' : 'false');
-                setIcon(sortToggle, isDesc ? 'arrow-down-narrow-wide' : 'arrow-up-wide-narrow');
-
-                const toggleSort = () => {
-                    if (mode === 'journey') {
-                        this.isJourneyDescending = !this.isJourneyDescending;
-                    } else {
-                        this.isDescending = !this.isDescending;
-                    }
-                    this.currentRenderId++;
-                    void this.reloadBoard();
-                };
-                sortToggle.onclick = toggleSort;
-                sortToggle.addEventListener('keydown', (event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        toggleSort();
-                    }
-                });
-            } : undefined,
-            onRenderTrailing: mode === 'lore' ? (bar) => {
-                const layoutSwitcher = bar.createDiv('wn-lore-board-layout-switcher');
-                const layoutMode = this.plugin.settings.loreBoardLayout || 'cards';
-                const modes = [
-                    { id: 'cards', icon: 'layout-grid', label: t('lore.tab-card') },
-                    { id: 'table', icon: 'bar-chart-2', label: t('lore.tab-table') },
-                    { id: 'graph', icon: 'network', label: t('lore.tab-graph') }
-                ] as const;
-
-                for (const m of modes) {
-                    const isSelected = layoutMode === m.id;
-                    const btn = layoutSwitcher.createDiv({
-                        cls: `wn-lore-board-switcher-btn ${isSelected ? 'is-active' : ''}`,
-                        attr: {
-                            role: 'button',
-                            tabindex: '0',
-                            'aria-pressed': String(isSelected),
-                            'aria-label': m.label
-                        }
-                    });
-                    setIcon(btn, m.icon);
-                    setTooltip(btn, m.label);
-                    const activateMode = async () => {
-                        if ((this.plugin.settings.loreBoardLayout || 'cards') === m.id) return;
-                        this.plugin.settings.loreBoardLayout = m.id;
-                        await this.plugin.saveSettings();
-                        void this.reloadBoard();
-                    };
-                    btn.onclick = () => { void activateMode(); };
-                    btn.addEventListener('keydown', (e: KeyboardEvent) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            void activateMode();
-                        }
-                    });
-                }
-            } : undefined,
-            onAddTag: (trimmed) => {
-                this.addFilterTag(mode, trimmed);
-                this.setFilterDraft(mode, '');
-            },
-            onRemoveTag: (index) => {
-                this.removeFilterTag(mode, index);
-            },
-            onClearAll: () => {
-                this.clearFilterForMode(mode);
-            },
-            onEscapeClearTags: () => {
-                if (this.getFilterTags(mode).length > 0) {
-                    this.setFilterTags(mode, []);
-                    const input = container.querySelector<HTMLInputElement>('.wn-workbench-filter-input');
-                    if (input) this.scheduleFilterRefresh(mode, input, true);
-                    return true;
-                }
-                return false;
-            },
-            onCompositionStart: () => {
-                // Do not allow a previous query render to replace the input during IME composition.
-                this.currentRenderId++;
-                this.clearFilterTimer();
-            },
-            onRefresh: (input, immediate) => {
-                this.scheduleFilterRefresh(mode, input, immediate);
-            },
-            historyList: this.plugin.settings.workbenchSearchHistory ?? [],
-            onSelectHistory: (item) => {
-                this.addFilterTag(mode, item);
-                this.pendingFilterFocus = {
-                    mode,
-                    start: this.getFilterDraft(mode).length,
-                    end: this.getFilterDraft(mode).length
-                };
-                this.currentRenderId++;
-                void this.reloadBoard();
-            },
-            onClearHistory: async () => {
-                this.plugin.settings.workbenchSearchHistory = [];
-                await this.saveSearchHistory();
-                this.currentRenderId++;
-                void this.reloadBoard();
-            }
-        });
+        // eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps WorkbenchView fields synced
+        const self = this;
+        renderWorkbenchFilterBarOp({
+            get isChapterImportantOnly() { return self.isChapterImportantOnly; },
+            set isChapterImportantOnly(v) { self.isChapterImportantOnly = v; },
+            get isForeshadowingImportantOnly() { return self.isForeshadowingImportantOnly; },
+            set isForeshadowingImportantOnly(v) { self.isForeshadowingImportantOnly = v; },
+            get isLoreImportantOnly() { return self.isLoreImportantOnly; },
+            set isLoreImportantOnly(v) { self.isLoreImportantOnly = v; },
+            get isDescending() { return self.isDescending; },
+            set isDescending(v) { self.isDescending = v; },
+            get isJourneyDescending() { return self.isJourneyDescending; },
+            set isJourneyDescending(v) { self.isJourneyDescending = v; },
+            get currentRenderId() { return self.currentRenderId; },
+            set currentRenderId(v) { self.currentRenderId = v; },
+            get pendingFilterFocus() { return self.pendingFilterFocus; },
+            set pendingFilterFocus(v) { self.pendingFilterFocus = v; },
+            settings: this.plugin.settings,
+            saveSettings: () => this.plugin.saveSettings(),
+            saveSearchHistory: () => this.saveSearchHistory(),
+            reloadBoard: () => this.reloadBoard(),
+            clearFilterTimer: () => this.clearFilterTimer(),
+            getFilterDraft: (m) => this.getFilterDraft(m),
+            setFilterDraft: (m, v) => this.setFilterDraft(m, v),
+            getFilterTags: (m) => this.getFilterTags(m),
+            setFilterTags: (m, tags) => this.setFilterTags(m, tags),
+            addFilterTag: (m, tag) => this.addFilterTag(m, tag),
+            removeFilterTag: (m, idx) => this.removeFilterTag(m, idx),
+            clearFilterForMode: (m) => this.clearFilterForMode(m),
+            scheduleFilterRefresh: (m, input, imm) => this.scheduleFilterRefresh(m, input, imm)
+        }, container, mode, matchedCount, totalCount);
     }
 
     private scheduleFilterRefresh(mode: 'default' | 'lore' | 'foreshadowing' | 'journey', input: HTMLInputElement, immediate: boolean = false): void {
@@ -2242,7 +1768,7 @@ export class WorkbenchView extends ItemView {
                                     expectedRecovery: data.expectedRecovery
                                 });
                                 if (!res.created) {
-                                    showPluginNotice(t('notice.foreshadowing-duplicate'));
+                                    showWarningNotice(t('notice.foreshadowing-duplicate'));
                                     return false;
                                 }
                                 showPluginNotice(t('notice.foreshadowing-added'));
@@ -2255,7 +1781,7 @@ export class WorkbenchView extends ItemView {
                 };
             }
         } else if (this.sortMode === 'task') {
-            const newTaskBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-task-btn mod-cta' });
+            const newTaskBtn = buttonsContainer.createDiv({ cls: 'wn-corkboard-new-task-btn' });
             newTaskBtn.textContent = t('modal.new-task') || '添加任务';
             newTaskBtn.onclick = async () => {
                 const bookFolder = this.currentBookPath === '/' ? '' : (this.currentBookPath || '');
@@ -2339,7 +1865,7 @@ export class WorkbenchView extends ItemView {
                     }).catch(e => {
                         this.isSavingMetadata = false;
                         console.error(e);
-                        showPluginNotice(t('corkboard.new-chapter-failed'));
+                        showWarningNotice(t('corkboard.new-chapter-failed'));
                     });
                 }).open();
             };
@@ -2787,7 +2313,7 @@ export class WorkbenchView extends ItemView {
                     if (filteredChapterFiles.length === 0 && (this.hasActiveFilter('default') || this.isChapterImportantOnly)) {
                         bodyScroll.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.filter-no-results') });
                     } else {
-                        this.renderOrderedBoard(bodyScroll, filteredChapterFiles, foreshadowingMap);
+                        this.renderOrderedBoard(bodyScroll, filteredChapterFiles, foreshadowingMap, renderComponent);
                     }
                 } else {
                     bodyScroll.createDiv({ cls: 'wn-corkboard-empty-msg', text: t('corkboard.no-boards-enabled') });
@@ -2868,12 +2394,12 @@ export class WorkbenchView extends ItemView {
     }
 
 
-    private renderOrderedBoard(container: HTMLElement, files: TFile[], foreshadowingMap: Map<string, ParsedForeshadowingEntry[]>): void {
+    private renderOrderedBoard(container: HTMLElement, files: TFile[], foreshadowingMap: Map<string, ParsedForeshadowingEntry[]>, ownerComponent?: Component): void {
         const grid = container.createDiv('wn-corkboard-grid');
-        this.renderCards(grid, files, foreshadowingMap, !this.isDescending);
+        this.renderCards(grid, files, foreshadowingMap, !this.isDescending, ownerComponent);
     }
 
-    private renderCards(container: HTMLElement, files: TFile[], foreshadowingMap: Map<string, ParsedForeshadowingEntry[]>, draggable: boolean): void {
+    private renderCards(container: HTMLElement, files: TFile[], foreshadowingMap: Map<string, ParsedForeshadowingEntry[]>, draggable: boolean, ownerComponent?: Component): void {
         CorkboardGridRenderer.render({
             app: this.app,
             plugin: this.plugin,
@@ -2882,7 +2408,8 @@ export class WorkbenchView extends ItemView {
             foreshadowingMap,
             draggable,
             currentBookPath: this.currentBookPath || '',
-            onSaveStateChange: (isSaving) => { this.handleSaveStateChange(isSaving); }
+            onSaveStateChange: (isSaving) => { this.handleSaveStateChange(isSaving); },
+            ownerComponent
         });
     }
 

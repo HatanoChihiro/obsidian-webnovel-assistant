@@ -49,6 +49,20 @@ body .webnovel-immersive-note-textarea,
 	flex-direction: column;
 }
 
+/* Desktop pane-scoped fullscreen for relation graph (covers current workbench leaf only) */
+body .workspace-leaf-content[data-type="webnovel-workbench"] .view-content.wn-workbench-container.is-graph-pane-fullscreen,
+.wn-workbench-container.is-graph-pane-fullscreen {
+	padding: 0;
+}
+
+.wn-workbench-container.is-graph-pane-fullscreen > .wn-corkboard-header {
+	display: none;
+}
+
+.wn-workbench-container.is-graph-pane-fullscreen > .wn-workbench-body-scroll.is-graph-mode {
+	padding-bottom: 0;
+}
+
 body.is-phone .wn-workbench-body-scroll:not(.is-graph-mode) {
 	overflow: visible;
 	padding-bottom: 0;
@@ -184,7 +198,7 @@ input[type="search"].wn-workbench-filter-input::-webkit-search-results-decoratio
 	line-height: 1;
 	transform: none;
 	flex: 0 0 28px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 
@@ -218,7 +232,7 @@ input[type="search"].wn-workbench-filter-input::-webkit-search-results-decoratio
 	color: var(--text-muted);
 	line-height: 1;
 	flex: 0 0 28px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -325,7 +339,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	border-radius: 2px;
 	background: transparent;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	flex-shrink: 0;
 }
 
@@ -377,7 +391,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-body);
 	line-height: 1.3;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	max-width: 180px;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -403,7 +417,7 @@ body.is-phone .wn-workbench-filter-bar-lore .wn-workbench-filter-tag {
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-body);
 	line-height: 1.3;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	white-space: nowrap;
 	transition: color 0.15s ease;
 }

@@ -744,9 +744,11 @@ describe('character highlight cache', () => {
 			vi.advanceTimersByTime(300);
 			expect(viewState.dispatch).not.toHaveBeenCalled();
 
-			// Ending composition dispatches the deferred rebuild
+			// Ending composition schedules the deferred rebuild past CM6's microtask flush
 			viewState.composing = false;
 			instance.handleCompositionEnd(view);
+			expect(viewState.dispatch).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(180);
 			expect(viewState.dispatch).toHaveBeenCalledTimes(1);
 			// After rebuild, per-line occurrence indices remain unchanged despite shifted offsets
 			const dispatchArg = viewState.dispatch.mock.calls[0][0] as { effects: import('@codemirror/state').StateEffect<null> };
@@ -790,6 +792,8 @@ describe('character highlight cache', () => {
 			expect(proofViewState.dispatch).not.toHaveBeenCalled();
 			proofViewState.composing = false;
 			proofInstance.handleCompositionEnd(proofViewState as unknown as EditorView);
+			expect(proofViewState.dispatch).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(200);
 			expect(proofViewState.dispatch).toHaveBeenCalledTimes(1);
 			proofInstance.destroy();
 
@@ -818,6 +822,8 @@ describe('character highlight cache', () => {
 			expect(refViewState.dispatch).not.toHaveBeenCalled();
 			refViewState.composing = false;
 			refInstance.handleCompositionEnd(refViewState as unknown as EditorView);
+			expect(refViewState.dispatch).not.toHaveBeenCalled();
+			vi.advanceTimersByTime(180);
 			expect(refViewState.dispatch).toHaveBeenCalledTimes(1);
 			refInstance.destroy();
 		} finally {

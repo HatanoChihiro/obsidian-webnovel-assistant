@@ -1,0 +1,164 @@
+/* Waterfall Left Span Gutter & Spanning Event Badges */
+.wn-timeline-waterfall-layout.is-node-sorting .wn-timeline-span-gutter,
+.wn-timeline-waterfall-layout.is-node-sorting .wn-timeline-add-span-row {
+	display: none;
+}
+
+.wn-timeline-add-span-row {
+	display: flex;
+	justify-content: flex-start;
+	align-items: center;
+	margin-top: 0;
+	margin-bottom: 12px;
+	margin-left: calc(8px - 20px - var(--wn-timeline-span-gutter-width, 0px));
+	padding-left: 0;
+	position: relative;
+	z-index: 3;
+}
+
+.wn-timeline-span-gutter {
+	position: absolute;
+	top: 0;
+	left: 0;
+	bottom: 0;
+	width: var(--wn-timeline-span-gutter-width, 0px);
+	pointer-events: none;
+	z-index: 2;
+}
+
+.wn-timeline-span-rail {
+	--wn-timeline-rail-accent: var(--wn-timeline-span-color, var(--text-muted));
+	position: absolute;
+	width: 20px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0;
+	pointer-events: auto;
+	cursor: var(--wn-cursor-pointer, pointer);
+	box-sizing: border-box;
+}
+
+.wn-timeline-span-rail-cap {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--wn-timeline-rail-accent);
+	border: none;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+.wn-timeline-span-rail-cap.is-start {
+	margin-bottom: 3px;
+}
+
+.wn-timeline-span-rail-cap.is-end {
+	margin-top: 3px;
+}
+
+.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-cap {
+	width: 6px;
+	height: 6px;
+	background: var(--background-primary);
+	border: 2px solid var(--wn-timeline-rail-accent);
+}
+
+.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-cap.is-start {
+	margin-top: 1px;
+	margin-bottom: 4px;
+}
+
+.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-cap.is-end {
+	margin-top: 4px;
+	margin-bottom: 1px;
+}
+
+.wn-timeline-span-rail-line {
+	flex: 1 1 0;
+	min-height: 0;
+	width: 4px;
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--wn-timeline-rail-accent) 70%, transparent);
+	transition: background 0.15s ease, width 0.15s ease;
+}
+
+.wn-timeline-span-rail-line.is-before-label {
+	flex: 0 1 7px;
+	border-radius: 2px 2px 0 0;
+}
+
+.wn-timeline-span-rail-line.is-after-label {
+	flex: 1 1 0;
+	border-radius: 0 0 2px 2px;
+}
+
+.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-line {
+	width: 0;
+	background: transparent;
+	border-left: 2px dashed color-mix(in srgb, var(--wn-timeline-rail-accent) 75%, transparent);
+	border-radius: 0;
+}
+
+.wn-timeline-span-rail.is-hovered .wn-timeline-span-rail-line {
+	background: var(--wn-timeline-rail-accent);
+}
+
+.wn-timeline-span-rail.is-item-span.is-hovered .wn-timeline-span-rail-line {
+	background: transparent;
+	border-left-color: var(--wn-timeline-rail-accent);
+}
+
+.wn-timeline-span-rail-label {
+	flex: 0 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	max-height: min(180px, calc(100% - 36px));
+	padding: 4px 0;
+	box-sizing: border-box;
+	border-radius: var(--radius-s);
+	background: color-mix(in srgb, var(--wn-timeline-rail-accent) 16%, var(--background-primary));
+	border: 1px solid color-mix(in srgb, var(--wn-timeline-rail-accent) 45%, var(--background-modifier-border));
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-body);
+	overflow: hidden;
+	pointer-events: auto;
+	cursor: var(--wn-cursor-pointer, pointer);
+}
+
+.wn-timeline-span-rail-label-text {
+	display: block;
+	flex: 0 1 auto;
+	min-height: 0;
+	line-height: 1;
+	writing-mode: vertical-rl;
+	text-orientation: mixed;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-label {
+	opacity: 0.85;
+	border-style: dashed;
+}
+
+.wn-timeline-span-rail.is-hovered .wn-timeline-span-rail-label {
+	background: color-mix(in srgb, var(--wn-timeline-rail-accent) 28%, var(--background-primary));
+	border-color: var(--wn-timeline-rail-accent);
+	opacity: 1;
+}
+
+.wn-timeline-node.is-span-highlighted > .wn-timeline-node-title {
+	color: var(--interactive-accent);
+}
+
+.wn-timeline-node.is-span-highlighted {
+	border-radius: var(--radius-s);
+	background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
+}

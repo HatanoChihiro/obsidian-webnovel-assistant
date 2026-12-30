@@ -30,7 +30,7 @@
 
 .webnovel-foreshadowing-checkbox {
 	margin-left: 8px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	vertical-align: middle;
 	width: 15px;
 	height: 15px;

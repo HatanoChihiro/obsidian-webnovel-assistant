@@ -9,6 +9,19 @@
  * - 链接目标路径（保留链接可见文字进行检测）
  */
 
+const FRONTMATTER_REGEX = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+const FENCED_CODE_BLOCK_REGEX = /^ {0,3}(`{3,}|~{3,})[^\r\n]*\r?\n[\s\S]*?\r?\n {0,3}\1[ \t]*(?=\r?\n|$)/gm;
+const INLINE_CODE_REGEX = /`[^`\r\n]+`/g;
+const HTML_COMMENT_REGEX = /<!--[\s\S]*?-->/g;
+const HTML_SCRIPT_STYLE_REGEX = /<(script|style)[^>]*>[\s\S]*?<\/\1>/gi;
+const HTML_TAG_REGEX = /<[a-zA-Z/][^>]*>/g;
+const OBSIDIAN_EMBED_REGEX = /!\[\[[\s\S]*?\]\]/g;
+const MD_IMAGE_REGEX = /!\[[^\]]*\]\([^)]*\)/g;
+const OBSIDIAN_LINK_REGEX = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+const MD_LINK_REGEX = /\[([^\]]*)\]\(([^)]*)\)/g;
+const REF_DEF_REGEX = /^[ \t]*\[[^\]]+\]:\s*.*$/gm;
+const FOOTNOTE_REGEX = /\[\^[^\]]+\]:?/g;
+
 /**
  * 提取文本中所有需要排除扫描的 UTF-16 区间
  */
@@ -16,101 +29,119 @@ export function extractMarkdownExclusions(text: string): Array<[number, number]>
 	if (!text) return [];
 
 	const rawIntervals: Array<[number, number]> = [];
+	let match: RegExpExecArray | null;
 
 	// 1. YAML Frontmatter（仅在文档开头）
-	const fmMatch = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text);
-	if (fmMatch) {
-		rawIntervals.push([0, fmMatch[0].length]);
-	}
-
-	// 2. 围栏代码块 (``` 或 ~~~)
-	const codeBlockRegex = /(```|~~~)[^\n]*\r?\n[\s\S]*?\r?\n\1/g;
-	let match: RegExpExecArray | null;
-	while ((match = codeBlockRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-
-	// 3. 行内代码 (`...`)
-	const inlineCodeRegex = /`[^`\r\n]+`/g;
-	while ((match = inlineCodeRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-
-	// 4. HTML 注释与特殊块
-	const htmlCommentRegex = /<!--[\s\S]*?-->/g;
-	while ((match = htmlCommentRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-	const htmlScriptStyleRegex = /<(script|style)[^>]*>[\s\S]*?<\/\1>/gi;
-	while ((match = htmlScriptStyleRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-	const htmlTagRegex = /<[a-zA-Z/][^>]*>/g;
-	while ((match = htmlTagRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-
-	// 5. 嵌入资源与链接
-	// 5.1 Obsidian 嵌入 resource: ![[...]] -> 全部排除
-	const obsidianEmbedRegex = /!\[\[[\s\S]*?\]\]/g;
-	while ((match = obsidianEmbedRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-
-	// 5.2 Markdown 嵌入图片: ![alt](url) -> 全部排除
-	const mdImageRegex = /!\[[^\]]*\]\([^)]*\)/g;
-	while ((match = mdImageRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
-	}
-
-	// 5.3 Obsidian 内部链接: [[target|visible]] 或 [[target]]
-	const obsidianLinkRegex = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
-	while ((match = obsidianLinkRegex.exec(text)) !== null) {
-		const fullMatch = match[0];
-		const target = match[1];
-		const alias = match[2];
-		const matchStart = match.index;
-
-		if (alias !== undefined) {
-			// [[target|visible]]
-			// 排除 [[target|
-			const prefixLen = 2 + target.length + 1; // "[[" + target + "|"
-			rawIntervals.push([matchStart, matchStart + prefixLen]);
-			// visible 区域为 [matchStart + prefixLen, matchStart + prefixLen + alias.length]，保留检测
-			// 排除 ]]
-			const suffixStart = matchStart + prefixLen + alias.length;
-			rawIntervals.push([suffixStart, matchStart + fullMatch.length]);
-		} else {
-			// [[target]] 无别名，target 本身是文件/链接目标，全部排除
-			rawIntervals.push([matchStart, matchStart + fullMatch.length]);
+	if (text.startsWith('---')) {
+		const fmMatch = FRONTMATTER_REGEX.exec(text);
+		if (fmMatch) {
+			rawIntervals.push([0, fmMatch[0].length]);
 		}
 	}
 
-	// 5.4 Markdown 链接: [visible](url)
-	const mdLinkRegex = /\[([^\]]*)\]\(([^)]*)\)/g;
-	while ((match = mdLinkRegex.exec(text)) !== null) {
-		const visibleText = match[1];
-		const matchStart = match.index;
-		const fullLen = match[0].length;
+	const hasBacktick = text.includes('`');
+	const hasTilde = text.includes('~~~');
+	const hasAngle = text.includes('<');
+	const hasBracket = text.includes('[');
 
-		// 排除前导 "["
-		rawIntervals.push([matchStart, matchStart + 1]);
-		// visibleText 区域保留 [matchStart + 1, matchStart + 1 + visibleText.length]
-		// 排除 "](url)"
-		const urlPartStart = matchStart + 1 + visibleText.length;
-		rawIntervals.push([urlPartStart, matchStart + fullLen]);
+	// 2. 围栏代码块 (``` 或 ~~~，锚定行首避免把正文波浪号误判为代码块)
+	if ((hasBacktick && text.includes('```')) || hasTilde) {
+		FENCED_CODE_BLOCK_REGEX.lastIndex = 0;
+		while ((match = FENCED_CODE_BLOCK_REGEX.exec(text)) !== null) {
+			rawIntervals.push([match.index, match.index + match[0].length]);
+		}
 	}
 
-	// 5.5 Markdown 引用链接定义: [ref]: url
-	const refDefRegex = /^[ \t]*\[[^\]]+\]:\s*.*$/gm;
-	while ((match = refDefRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
+	// 3. 行内代码 (`...`)
+	if (hasBacktick) {
+		INLINE_CODE_REGEX.lastIndex = 0;
+		while ((match = INLINE_CODE_REGEX.exec(text)) !== null) {
+			rawIntervals.push([match.index, match.index + match[0].length]);
+		}
 	}
 
-	// 5.6 脚注标记: [^1] 或 [^1]:
-	const footnoteRegex = /\[\^[^\]]+\]:?/g;
-	while ((match = footnoteRegex.exec(text)) !== null) {
-		rawIntervals.push([match.index, match.index + match[0].length]);
+	// 4. HTML 注释与特殊块
+	if (hasAngle) {
+		HTML_COMMENT_REGEX.lastIndex = 0;
+		while ((match = HTML_COMMENT_REGEX.exec(text)) !== null) {
+			rawIntervals.push([match.index, match.index + match[0].length]);
+		}
+		HTML_SCRIPT_STYLE_REGEX.lastIndex = 0;
+		while ((match = HTML_SCRIPT_STYLE_REGEX.exec(text)) !== null) {
+			rawIntervals.push([match.index, match.index + match[0].length]);
+		}
+		HTML_TAG_REGEX.lastIndex = 0;
+		while ((match = HTML_TAG_REGEX.exec(text)) !== null) {
+			rawIntervals.push([match.index, match.index + match[0].length]);
+		}
+	}
+
+	// 5. 嵌入资源与链接
+	if (hasBracket) {
+		// 5.1 Obsidian 嵌入 resource: ![[...]] -> 全部排除
+		if (text.includes('![[')) {
+			OBSIDIAN_EMBED_REGEX.lastIndex = 0;
+			while ((match = OBSIDIAN_EMBED_REGEX.exec(text)) !== null) {
+				rawIntervals.push([match.index, match.index + match[0].length]);
+			}
+		}
+
+		// 5.2 Markdown 嵌入图片: ![alt](url) -> 全部排除
+		if (text.includes('![')) {
+			MD_IMAGE_REGEX.lastIndex = 0;
+			while ((match = MD_IMAGE_REGEX.exec(text)) !== null) {
+				rawIntervals.push([match.index, match.index + match[0].length]);
+			}
+		}
+
+		// 5.3 Obsidian 内部链接: [[target|visible]] 或 [[target]]
+		if (text.includes('[[')) {
+			OBSIDIAN_LINK_REGEX.lastIndex = 0;
+			while ((match = OBSIDIAN_LINK_REGEX.exec(text)) !== null) {
+				const fullMatch = match[0];
+				const target = match[1];
+				const alias = match[2];
+				const matchStart = match.index;
+
+				if (alias !== undefined) {
+					const prefixLen = 2 + target.length + 1;
+					rawIntervals.push([matchStart, matchStart + prefixLen]);
+					const suffixStart = matchStart + prefixLen + alias.length;
+					rawIntervals.push([suffixStart, matchStart + fullMatch.length]);
+				} else {
+					rawIntervals.push([matchStart, matchStart + fullMatch.length]);
+				}
+			}
+		}
+
+		// 5.4 Markdown 链接: [visible](url)
+		if (text.includes('](')) {
+			MD_LINK_REGEX.lastIndex = 0;
+			while ((match = MD_LINK_REGEX.exec(text)) !== null) {
+				const visibleText = match[1];
+				const matchStart = match.index;
+				const fullLen = match[0].length;
+				rawIntervals.push([matchStart, matchStart + 1]);
+				const urlPartStart = matchStart + 1 + visibleText.length;
+				rawIntervals.push([urlPartStart, matchStart + fullLen]);
+			}
+		}
+
+		// 5.5 Markdown 引用链接定义: [ref]: url
+		if (text.includes(']:')) {
+			REF_DEF_REGEX.lastIndex = 0;
+			while ((match = REF_DEF_REGEX.exec(text)) !== null) {
+				rawIntervals.push([match.index, match.index + match[0].length]);
+			}
+		}
+
+		// 5.6 脚注标记: [^1] 或 [^1]:
+		if (text.includes('[^')) {
+			FOOTNOTE_REGEX.lastIndex = 0;
+			while ((match = FOOTNOTE_REGEX.exec(text)) !== null) {
+				rawIntervals.push([match.index, match.index + match[0].length]);
+			}
+		}
 	}
 
 	return mergeIntervals(rawIntervals);

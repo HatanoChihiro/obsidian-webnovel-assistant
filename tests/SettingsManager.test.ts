@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { SETTINGS_SEARCH_CATALOGUE, searchSettingsCatalogue, isEntryAvailableOnPlatform } from '../src/services/SettingsSearchService';
 import zhCN from '../src/i18n/zh-CN.json';
 import zhTW from '../src/i18n/zh-TW.json';
@@ -532,7 +532,11 @@ describe('SettingsManager', () => {
 		expect(recovered.historyData).toEqual(initial.historyData);
 
 		// Simulate data.json existing as null with no backup -> locks writes instead of resetting
-		files.delete(backupPath);
+		for (const key of Array.from(files.keys())) {
+			if (key.includes('.bak')) {
+				files.delete(key);
+			}
+		}
 		files.set(dataPath, 'null');
 		const lockedSave = vi.fn().mockResolvedValue(undefined);
 		const lockedPlugin = {
@@ -1044,7 +1048,18 @@ describe('settings search', () => {
 	const translateWith = (dictionary: Record<string, string>) => (key: string) => dictionary[key] ?? key;
 
 	it('covers every fixed setting label and keeps catalogue keys valid in all locales', () => {
-		const source = readFileSync('src/ui/SettingsTab.ts', 'utf8').split('export class AccurateCountSettingTab')[1];
+		const sectionFiles = readdirSync('src/ui/settings')
+			.filter(file => file.endsWith('.ts'))
+			.map(file => {
+				const content = readFileSync(`src/ui/settings/${file}`, 'utf8');
+				return file === 'DataSettingsSection.ts'
+					? (content.split('export function renderDataSettings')[1] ?? '')
+					: content;
+			});
+		const source = [
+			readFileSync('src/ui/SettingsTab.ts', 'utf8').split('export class AccurateCountSettingTab')[1],
+			...sectionFiles
+		].join('\n');
 		const names = [...source.matchAll(/\.setName\(t\('([^']+)'/g)].map(match => match[1]);
 		const titles = new Set(SETTINGS_SEARCH_CATALOGUE.map(entry => entry.titleKey));
 		expect(names.filter(key => !titles.has(key))).toEqual([]);
@@ -1071,7 +1086,7 @@ describe('settings search', () => {
 			expect(entries.some(entry => entry.titleKey === 'setting.show-floating-stats')).toBe(tier !== 'desktop');
 			if (tier !== 'desktop') {
 				const floatingEntry = entries.find(entry => entry.titleKey === 'setting.show-floating-stats');
-				expect(floatingEntry?.category).toBe('obs');
+				expect(floatingEntry?.category).toBe('wordcount');
 				expect(floatingEntry?.sectionKey).toBe('setting.mobile-floating-stats-title');
 			}
 			expect(entries.some(entry => entry.titleKey === 'setting.immersive-typewriter-enable')).toBe(true);
@@ -1081,6 +1096,10 @@ describe('settings search', () => {
 			expect(entries.some(entry => entry.titleKey === 'setting.snapshot-provider')).toBe(true);
 			expect(entries.some(entry => entry.titleKey === 'setting.enable-mobile-focus-timer')).toBe(false);
 			expect(entries.some(entry => entry.titleKey === 'setting.idle-threshold')).toBe(true);
+			expect(entries.some(entry => entry.titleKey === 'setting.debug-mode')).toBe(true);
+			expect(entries.some(entry => entry.titleKey === 'setting.word-count-gutter')).toBe(true);
+			expect(entries.some(entry => entry.titleKey === 'setting.show-status-bar-progress')).toBe(tier !== 'mobile');
+			expect(entries.some(entry => entry.titleKey === 'setting.lore-card-hover-preview')).toBe(tier !== 'mobile');
 			for (const entry of entries) {
 				for (const key of entry.fallbackKeys ?? []) {
 					expect(entries.some(parent => parent.category === entry.category && parent.titleKey === key), entry.id).toBe(true);
@@ -1114,7 +1133,12 @@ describe('settings search', () => {
 			const result = searchSettingsCatalogue(zhCN['setting.idle-threshold'], { tier, translate: translateWith(zhCN) })
 				.filter(match => match.entry.titleKey === 'setting.idle-threshold');
 			expect(result).toHaveLength(1);
-			expect(result[0].entry.category).toBe('obs');
+			expect(result[0].entry.category).toBe('wordcount');
+
+			const debugResult = searchSettingsCatalogue(zhCN['setting.debug-mode'], { tier, translate: translateWith(zhCN) })
+				.filter(match => match.entry.titleKey === 'setting.debug-mode');
+			expect(debugResult).toHaveLength(1);
+			expect(debugResult[0].entry.category).toBe('general');
 		}
 	});
 	it('includes both light and dark eye-care background color settings in the search catalogue under eyecare-mode', () => {

@@ -178,7 +178,7 @@ body.is-phone .wn-workbench-container .wn-lore-board-cards-grid .wn-lore-card-bo
 	box-shadow: none;
 	height: 24px;
 	padding: 2px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-lore-card-edit-btn svg,
@@ -356,7 +356,7 @@ body.is-phone .wn-workbench-container .wn-lore-board-cards-grid .wn-lore-card-bo
 
 /* Lore Subheading Collapsing */
 .wn-lore-markdown .is-collapsible {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	position: relative;
 	padding-left: 1.2em;
@@ -429,7 +429,7 @@ body.is-phone .wn-workbench-container .wn-lore-board-cards-grid .wn-lore-card-bo
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-body);
 	line-height: 1.4;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	white-space: nowrap;
 	transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -509,7 +509,7 @@ body:is(.is-phone, .is-tablet) .wn-lore-file-tabs > button.wn-lore-file-tab {
 	background: var(--background-primary);
 	color: var(--text-accent);
 	font-size: var(--wn-font-badge);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-lore-card .wn-lore-evo-status-toggle:hover {
@@ -544,7 +544,7 @@ body:is(.is-phone, .is-tablet) .wn-lore-file-tabs > button.wn-lore-file-tab {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: transform 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 

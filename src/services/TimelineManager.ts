@@ -1,4 +1,4 @@
-import { showPluginNotice } from './PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from './PluginNoticeService';
 import type { App } from 'obsidian';
 import { TFile, normalizePath } from 'obsidian';
 import { t } from '../i18n';
@@ -17,7 +17,6 @@ import {
 	deepCloneEntry,
 	deepCloneItem,
 	deepClonePendingEvent,
-	deepCloneSpan,
 	deepFreezeEntry,
 	entryIdentityIgnoringImportance as computeEntryIdentityIgnoringImportance,
 	getTimelineEntryLores,
@@ -28,7 +27,6 @@ import {
 	parseTimelineChapterList,
 	resolvePendingTimelineIndex,
 	resolveTimelineNodeRefIndex,
-	resolveTimelineSpanIndex,
 	serializeTimelineChapterList,
 	splitTimelineSections,
 	timelineNodeKey,
@@ -58,6 +56,12 @@ import {
 	resolveTargetTimelineIndex,
 	serializeTimelineDocument
 } from './timeline/TimelineSerializer';
+import {
+	addSpanOp,
+	deleteSpanOp,
+	updateSpanOp,
+	type TimelineSpanOpsContext
+} from './timeline/TimelineSpanOperations';
 import {
 	buildChapterToTimelineNodesMap,
 	getTimelineNodesForChapterFile
@@ -757,7 +761,7 @@ export class TimelineManager {
 		const expectedFile = expectedSource?.file;
 		const expectedPath = expectedSource?.path;
 		if (expectedFile && (this.getTimelineFile(folder) !== expectedFile || expectedFile.path !== expectedPath)) {
-			showPluginNotice(t('timeline.conflict-notice'));
+			showWarningNotice(t('timeline.conflict-notice'));
 			throw new Error(t('timeline.conflict-notice'));
 		}
 	}
@@ -795,7 +799,7 @@ export class TimelineManager {
 
 				if (targetIndex === -1) {
 					if (frozenExpected) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					finalContent = existing;
@@ -873,7 +877,7 @@ export class TimelineManager {
 
 				if (targetIndex === -1) {
 					if (frozenExpected) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					finalContent = existing;
@@ -920,7 +924,7 @@ export class TimelineManager {
 				const actualFromIndex = this.resolveTargetIndex(latestEntries, fromIndex, frozenExpectedFrom);
 				if (actualFromIndex === -1) {
 					if (frozenExpectedFrom) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					finalContent = existing;
@@ -931,7 +935,7 @@ export class TimelineManager {
 				if (frozenExpectedTo) {
 					actualToIndex = this.resolveTargetIndex(latestEntries, toIndex, frozenExpectedTo);
 					if (actualToIndex === -1) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				} else {
@@ -1012,7 +1016,7 @@ export class TimelineManager {
 
 				if (sourceIndex === -1) {
 					if (frozenSourceEntry || frozenExpectedItem) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					finalContent = existing;
@@ -1042,7 +1046,7 @@ export class TimelineManager {
 
 				if (targetIndex === -1) {
 					if (frozenTargetEntry || frozenExpectedItem) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					finalContent = existing;
@@ -1074,7 +1078,7 @@ export class TimelineManager {
 					} else if (itemMatches.length === 1) {
 						actualSourceItemIndex = itemMatches[0];
 					} else {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				} else {
@@ -1210,14 +1214,14 @@ export class TimelineManager {
 							target.expectedEntry
 						);
 						if (resolvedIdx === -1) {
-							showPluginNotice(t('timeline.conflict-notice'));
+							showWarningNotice(t('timeline.conflict-notice'));
 							throw new Error(t('timeline.conflict-notice'));
 						}
 						matchedEntry = latestEntries[resolvedIdx];
 					} else {
 						if (target.entryIndex !== undefined) {
 							if (!Number.isInteger(target.entryIndex) || target.entryIndex < 0 || target.entryIndex >= latestEntries.length) {
-								showPluginNotice(t('timeline.conflict-notice'));
+								showWarningNotice(t('timeline.conflict-notice'));
 								throw new Error(t('timeline.conflict-notice'));
 							}
 							matchedEntry = latestEntries[target.entryIndex];
@@ -1226,14 +1230,14 @@ export class TimelineManager {
 							if (matches.length === 1) {
 								matchedEntry = matches[0];
 							} else {
-								showPluginNotice(t('timeline.conflict-notice'));
+								showWarningNotice(t('timeline.conflict-notice'));
 								throw new Error(t('timeline.conflict-notice'));
 							}
 						}
 					}
 
 					if (!matchedEntry) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 
@@ -1244,7 +1248,7 @@ export class TimelineManager {
 					let itemIdx = 0;
 					if (target.itemIndex !== undefined) {
 						if (!Number.isInteger(target.itemIndex) || target.itemIndex < 0 || target.itemIndex >= matchedEntry.items.length) {
-							showPluginNotice(t('timeline.conflict-notice'));
+							showWarningNotice(t('timeline.conflict-notice'));
 							throw new Error(t('timeline.conflict-notice'));
 						}
 						itemIdx = target.itemIndex;
@@ -1365,7 +1369,7 @@ export class TimelineManager {
 		return this.writer.enqueue(async () => {
 			const file = this.getTimelineFile(folder);
 			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
+				showWarningNotice(t('timeline.conflict-notice'));
 				throw new Error(t('timeline.conflict-notice'));
 			}
 
@@ -1374,7 +1378,7 @@ export class TimelineManager {
 				const pendingEvents = this.parsePendingEvents(existing, folder);
 				const targetIdx = this.resolvePendingIndex(pendingEvents, pendingId, frozenExpected);
 				if (targetIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 				const current = pendingEvents[targetIdx];
@@ -1433,7 +1437,7 @@ export class TimelineManager {
 		return this.writer.enqueue(async () => {
 			const file = this.getTimelineFile(folder);
 			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
+				showWarningNotice(t('timeline.conflict-notice'));
 				throw new Error(t('timeline.conflict-notice'));
 			}
 
@@ -1442,7 +1446,7 @@ export class TimelineManager {
 				const pendingEvents = this.parsePendingEvents(existing, folder);
 				const targetIdx = this.resolvePendingIndex(pendingEvents, pendingId, frozenExpected);
 				if (targetIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 				pendingEvents.splice(targetIdx, 1);
@@ -1468,7 +1472,7 @@ export class TimelineManager {
 		return this.writer.enqueue(async () => {
 			const file = this.getTimelineFile(folder);
 			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
+				showWarningNotice(t('timeline.conflict-notice'));
 				throw new Error(t('timeline.conflict-notice'));
 			}
 
@@ -1481,13 +1485,13 @@ export class TimelineManager {
 
 				const pendingIdx = this.resolvePendingIndex(pendingEvents, pendingId, frozenPending);
 				if (pendingIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 
 				const targetIdx = this.resolveTargetIndex(latestEntries, targetEntryIndex, frozenTarget);
 				if (targetIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 
@@ -1545,7 +1549,7 @@ export class TimelineManager {
 		const isTimePending = Boolean(nodeSpec.timePending);
 		const trimmedTime = isTimePending ? '' : (nodeSpec.time || '').trim();
 		if (!isTimePending && !trimmedTime) {
-			showPluginNotice(t('modal.please-fill-time-point'));
+			showWarningNotice(t('modal.please-fill-time-point'));
 			throw new Error(t('modal.please-fill-time-point'));
 		}
 
@@ -1557,7 +1561,7 @@ export class TimelineManager {
 		return this.writer.enqueue(async () => {
 			const file = this.getTimelineFile(folder);
 			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
+				showWarningNotice(t('timeline.conflict-notice'));
 				throw new Error(t('timeline.conflict-notice'));
 			}
 
@@ -1570,7 +1574,7 @@ export class TimelineManager {
 
 				const pendingIdx = this.resolvePendingIndex(pendingEvents, pendingId, frozenPending);
 				if (pendingIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 
@@ -1578,7 +1582,7 @@ export class TimelineManager {
 				if (anchor.afterEntryIndex !== undefined || frozenAfter) {
 					resolvedAfter = this.resolveTargetIndex(latestEntries, anchor.afterEntryIndex ?? -1, frozenAfter);
 					if (resolvedAfter === -1) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				}
@@ -1587,7 +1591,7 @@ export class TimelineManager {
 				if (anchor.beforeEntryIndex !== undefined || frozenBefore) {
 					resolvedBefore = this.resolveTargetIndex(latestEntries, anchor.beforeEntryIndex ?? -1, frozenBefore);
 					if (resolvedBefore === -1) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				}
@@ -1595,7 +1599,7 @@ export class TimelineManager {
 				let insertIdx: number;
 				if (resolvedAfter >= 0 && resolvedBefore >= 0) {
 					if (resolvedAfter >= resolvedBefore) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					insertIdx = resolvedAfter + 1;
@@ -1671,7 +1675,7 @@ export class TimelineManager {
 		return this.writer.enqueue(async () => {
 			const file = this.getTimelineFile(folder);
 			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
+				showWarningNotice(t('timeline.conflict-notice'));
 				throw new Error(t('timeline.conflict-notice'));
 			}
 
@@ -1684,12 +1688,12 @@ export class TimelineManager {
 
 				const sourceIndex = this.resolveTargetIndex(latestEntries, sourceEntryIndex, frozenSourceEntry);
 				if (sourceIndex === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 				const sourceEntry = latestEntries[sourceIndex];
 				if (!sourceEntry.items || sourceEntry.items.length === 0) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 
@@ -1712,12 +1716,12 @@ export class TimelineManager {
 					} else if (itemMatches.length === 1) {
 						actualItemIdx = itemMatches[0];
 					} else {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				} else {
 					if (!Number.isInteger(sourceItemIndex) || sourceItemIndex < 0 || sourceItemIndex >= sourceEntry.items.length) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					actualItemIdx = sourceItemIndex;
@@ -1766,7 +1770,7 @@ export class TimelineManager {
 		const isTimePending = Boolean(nodeSpec.timePending);
 		const trimmedTime = isTimePending ? '' : (nodeSpec.time || '').trim();
 		if (!isTimePending && !trimmedTime) {
-			showPluginNotice(t('modal.please-fill-time-point'));
+			showWarningNotice(t('modal.please-fill-time-point'));
 			throw new Error(t('modal.please-fill-time-point'));
 		}
 
@@ -1779,7 +1783,7 @@ export class TimelineManager {
 		return this.writer.enqueue(async () => {
 			const file = this.getTimelineFile(folder);
 			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
+				showWarningNotice(t('timeline.conflict-notice'));
 				throw new Error(t('timeline.conflict-notice'));
 			}
 
@@ -1792,12 +1796,12 @@ export class TimelineManager {
 
 				const sourceIndex = this.resolveTargetIndex(latestEntries, sourceEntryIndex, frozenSourceEntry);
 				if (sourceIndex === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 				const sourceEntry = latestEntries[sourceIndex];
 				if (!sourceEntry.items || sourceEntry.items.length === 0) {
-					showPluginNotice(t('timeline.conflict-notice'));
+					showWarningNotice(t('timeline.conflict-notice'));
 					throw new Error(t('timeline.conflict-notice'));
 				}
 
@@ -1820,12 +1824,12 @@ export class TimelineManager {
 					} else if (itemMatches.length === 1) {
 						actualItemIdx = itemMatches[0];
 					} else {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				} else {
 					if (!Number.isInteger(sourceItemIndex) || sourceItemIndex < 0 || sourceItemIndex >= sourceEntry.items.length) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					actualItemIdx = sourceItemIndex;
@@ -1835,7 +1839,7 @@ export class TimelineManager {
 				if (anchor.afterEntryIndex !== undefined || frozenAfter) {
 					resolvedAfter = this.resolveTargetIndex(latestEntries, anchor.afterEntryIndex ?? -1, frozenAfter);
 					if (resolvedAfter === -1) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				}
@@ -1844,7 +1848,7 @@ export class TimelineManager {
 				if (anchor.beforeEntryIndex !== undefined || frozenBefore) {
 					resolvedBefore = this.resolveTargetIndex(latestEntries, anchor.beforeEntryIndex ?? -1, frozenBefore);
 					if (resolvedBefore === -1) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 				}
@@ -1852,7 +1856,7 @@ export class TimelineManager {
 				let insertIdx: number;
 				if (resolvedAfter >= 0 && resolvedBefore >= 0) {
 					if (resolvedAfter >= resolvedBefore) {
-						showPluginNotice(t('timeline.conflict-notice'));
+						showWarningNotice(t('timeline.conflict-notice'));
 						throw new Error(t('timeline.conflict-notice'));
 					}
 					insertIdx = resolvedAfter + 1;
@@ -1911,58 +1915,27 @@ export class TimelineManager {
 		});
 	}
 
+	private getSpanOpsContext(): TimelineSpanOpsContext {
+		return {
+			enqueue: (task) => this.writer.enqueue(task),
+			normalizeFolderPath: (folderPath) => this.normalizeFolderPath(folderPath),
+			getTimelineFile: (folderPath) => this.getTimelineFile(folderPath),
+			createTimelineFile: (folderPath) => this.createTimelineFile(folderPath),
+			processTimelineFile: (file, transform) => this.processTimelineFile(file, transform),
+			parseEntries: (content, folderPath) => this.parseEntries(content, folderPath),
+			parsePendingEvents: (content, folderPath) => this.parsePendingEvents(content, folderPath),
+			parseSpans: (content) => this.parseSpans(content),
+			ensureStableNodeRef: (entries, ref) => this.ensureStableNodeRef(entries, ref),
+			serializeDocument: (entries, pendingEvents, spans) => this.serializeDocument(entries, pendingEvents, spans),
+			replaceSpansSection: (content, spans) => this.replaceSpansSection(content, spans)
+		};
+	}
+
 	async addSpan(
 		input: Omit<TimelineSpan, 'id'> & { id?: string },
 		folderPath?: string
 	): Promise<{ content: string; span: TimelineSpan }> {
-		const folder = this.normalizeFolderPath(folderPath);
-		const title = (input.title || '').trim();
-		const description = input.description?.trim() || undefined;
-		const startNode = (input.startNode || '').trim();
-		const endNode = (input.endNode || startNode).trim();
-		const type = input.type?.trim() || undefined;
-		const important = input.important ? true : undefined;
-
-		const createdSpan: TimelineSpan = {
-			id: input.id?.trim() || createTimelineEntityId('sp'),
-			title,
-			description,
-			startNode,
-			endNode,
-			type,
-			important
-		};
-		const frozenSpan = deepFreezeEntry(deepCloneSpan(createdSpan));
-
-		return this.writer.enqueue(async () => {
-			let file = this.getTimelineFile(folder);
-			if (!file) file = await this.createTimelineFile(folder);
-
-			let finalContent = '';
-			let savedSpan = deepCloneSpan(frozenSpan);
-			await this.processTimelineFile(file, (existing) => {
-				const latestEntries = this.parseEntries(existing, folder);
-				const pendingEvents = this.parsePendingEvents(existing, folder);
-				const spans = this.parseSpans(existing);
-
-				const startResolved = this.ensureStableNodeRef(latestEntries, savedSpan.startNode);
-				const endResolved = this.ensureStableNodeRef(latestEntries, savedSpan.endNode);
-				savedSpan = {
-					...savedSpan,
-					startNode: startResolved.resolvedRef,
-					endNode: endResolved.resolvedRef || startResolved.resolvedRef
-				};
-				spans.push(deepCloneSpan(savedSpan));
-
-				if (startResolved.mutated || endResolved.mutated) {
-					finalContent = this.serializeDocument(latestEntries, pendingEvents, spans);
-				} else {
-					finalContent = this.replaceSpansSection(existing, spans);
-				}
-				return finalContent;
-			});
-			return { content: finalContent, span: deepCloneSpan(savedSpan) };
-		});
+		return addSpanOp(this.getSpanOpsContext(), input, folderPath);
 	}
 
 	async updateSpan(
@@ -1971,56 +1944,7 @@ export class TimelineManager {
 		folderPath?: string,
 		expectedSpan?: TimelineSpan
 	): Promise<string> {
-		const folder = this.normalizeFolderPath(folderPath);
-		const frozenExpected = expectedSpan ? deepFreezeEntry(deepCloneSpan(expectedSpan)) : undefined;
-
-		return this.writer.enqueue(async () => {
-			const file = this.getTimelineFile(folder);
-			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
-				throw new Error(t('timeline.conflict-notice'));
-			}
-
-			let finalContent = '';
-			await this.processTimelineFile(file, (existing) => {
-				const latestEntries = this.parseEntries(existing, folder);
-				const pendingEvents = this.parsePendingEvents(existing, folder);
-				const spans = this.parseSpans(existing);
-				const targetIdx = resolveTimelineSpanIndex(spans, spanId, frozenExpected);
-				if (targetIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
-					throw new Error(t('timeline.conflict-notice'));
-				}
-				const current = spans[targetIdx];
-				const nextTitle = patch.title !== undefined ? patch.title.trim() : current.title;
-				const nextDesc = patch.description !== undefined ? (patch.description.trim() || undefined) : current.description;
-				const rawStart = patch.startNode !== undefined ? patch.startNode.trim() : current.startNode;
-				const rawEnd = patch.endNode !== undefined ? patch.endNode.trim() : current.endNode;
-				const nextType = patch.type !== undefined ? (patch.type.trim() || undefined) : current.type;
-				const nextImportant = patch.important !== undefined ? (patch.important ? true : undefined) : current.important;
-
-				const startResolved = this.ensureStableNodeRef(latestEntries, rawStart);
-				const endResolved = this.ensureStableNodeRef(latestEntries, rawEnd || rawStart);
-
-				spans[targetIdx] = {
-					id: current.id,
-					title: nextTitle,
-					description: nextDesc,
-					startNode: startResolved.resolvedRef,
-					endNode: endResolved.resolvedRef || startResolved.resolvedRef,
-					type: nextType,
-					important: nextImportant
-				};
-
-				if (startResolved.mutated || endResolved.mutated) {
-					finalContent = this.serializeDocument(latestEntries, pendingEvents, spans);
-				} else {
-					finalContent = this.replaceSpansSection(existing, spans);
-				}
-				return finalContent;
-			});
-			return finalContent;
-		});
+		return updateSpanOp(this.getSpanOpsContext(), spanId, patch, folderPath, expectedSpan);
 	}
 
 	async deleteSpan(
@@ -2028,30 +1952,6 @@ export class TimelineManager {
 		folderPath?: string,
 		expectedSpan?: TimelineSpan
 	): Promise<string> {
-		const folder = this.normalizeFolderPath(folderPath);
-		const frozenExpected = expectedSpan ? deepFreezeEntry(deepCloneSpan(expectedSpan)) : undefined;
-
-		return this.writer.enqueue(async () => {
-			const file = this.getTimelineFile(folder);
-			if (!file) {
-				showPluginNotice(t('timeline.conflict-notice'));
-				throw new Error(t('timeline.conflict-notice'));
-			}
-
-			let finalContent = '';
-			await this.processTimelineFile(file, (existing) => {
-				const spans = this.parseSpans(existing);
-				const targetIdx = resolveTimelineSpanIndex(spans, spanId, frozenExpected);
-				if (targetIdx === -1) {
-					showPluginNotice(t('timeline.conflict-notice'));
-					throw new Error(t('timeline.conflict-notice'));
-				}
-				spans.splice(targetIdx, 1);
-				finalContent = this.replaceSpansSection(existing, spans);
-				return finalContent;
-			});
-			return finalContent;
-		});
+		return deleteSpanOp(this.getSpanOpsContext(), spanId, folderPath, expectedSpan);
 	}
-
 }

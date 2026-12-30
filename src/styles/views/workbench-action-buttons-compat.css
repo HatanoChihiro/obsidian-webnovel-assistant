@@ -1,4 +1,4 @@
-/* 工作台通用操作按钮（与创作主页「+ 新增作品」风格统一） */
+/* 工作台通用操作按钮（低饱和混底 + --text-normal，深浅主题下保持清晰对比度） */
 .wn-corkboard-new-chapter-btn,
 .wn-corkboard-new-timeline-node-btn,
 .wn-corkboard-new-lore-btn,
@@ -13,24 +13,57 @@
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-title);
 	line-height: 1.2;
-	padding: 5px 12px;
+	padding: 4px 11px;
 	border-radius: 4px;
-	background-color: var(--interactive-accent);
-	color: var(--text-on-accent);
-	border: none;
-	cursor: pointer;
-	font-weight: 500;
-	transition: filter 0.2s;
+	box-sizing: border-box;
+	color: var(--text-normal);
+	cursor: var(--wn-cursor-pointer, pointer);
+	transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
+.wn-corkboard-new-chapter-btn,
+.wn-corkboard-new-timeline-node-btn,
+.wn-corkboard-new-lore-btn,
+.wn-corkboard-new-foreshadowing-btn,
+.wn-corkboard-new-task-btn,
+.wn-timeline-add-node-btn {
+	background-color: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	border: 1px solid var(--interactive-accent);
+	font-weight: 600;
+}
 
 .wn-corkboard-new-chapter-btn:hover,
 .wn-corkboard-new-timeline-node-btn:hover,
 .wn-corkboard-new-lore-btn:hover,
 .wn-corkboard-new-foreshadowing-btn:hover,
 .wn-corkboard-new-task-btn:hover,
-.wn-corkboard-merge-chapters-btn:hover,
-.wn-corkboard-novel-status-btn:hover,
 .wn-timeline-add-node-btn:hover {
-	filter: brightness(1.1);
+	background-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-primary));
+	color: var(--text-normal);
+}
+
+.wn-corkboard-merge-chapters-btn,
+.wn-corkboard-novel-status-btn {
+	background-color: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	font-weight: 500;
+}
+
+.wn-corkboard-merge-chapters-btn:hover,
+.wn-corkboard-novel-status-btn:hover {
+	background-color: var(--background-modifier-hover);
+	border-color: var(--text-muted);
+	color: var(--text-normal);
+}
+
+.wn-corkboard-new-chapter-btn:focus-visible,
+.wn-corkboard-new-timeline-node-btn:focus-visible,
+.wn-corkboard-new-lore-btn:focus-visible,
+.wn-corkboard-new-foreshadowing-btn:focus-visible,
+.wn-corkboard-new-task-btn:focus-visible,
+.wn-corkboard-merge-chapters-btn:focus-visible,
+.wn-corkboard-novel-status-btn:focus-visible,
+.wn-timeline-add-node-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }

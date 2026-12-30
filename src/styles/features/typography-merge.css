@@ -6,7 +6,7 @@
 	margin-bottom: 8px;
 	user-select: text;
 	-webkit-user-select: text;
-	cursor: text;
+	cursor: var(--wn-cursor-text, text);
 }
 
 
@@ -27,7 +27,7 @@
 	word-break: break-word;
 	user-select: text;
 	-webkit-user-select: text;
-	cursor: text;
+	cursor: var(--wn-cursor-text, text);
 }
 
 /* .wn-merge-para 首行缩进 ::before 伪元素 */

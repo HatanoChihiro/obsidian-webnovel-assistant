@@ -47,13 +47,13 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 	box-shadow: inset 3px 0 0 var(--interactive-accent);
 	/* 标题栏同时是拖拽把手：抓取光标、禁止选中文字，触摸设备上阻止滚动接管 */
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 	user-select: none;
 	touch-action: none;
 }
 
 .wn-lore-preview-panel.is-dragging .wn-lore-preview-header {
-	cursor: grabbing;
+	cursor: var(--wn-cursor-grabbing, grabbing);
 }
 
 .wn-lore-preview-panel.is-dragging {

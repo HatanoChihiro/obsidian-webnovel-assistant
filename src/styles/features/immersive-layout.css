@@ -113,7 +113,7 @@ body.wn-immersive-mode-active .wn-immersive-restore-btn {
 	background: transparent;
 	box-shadow: none;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	opacity: 0.65;
 	transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }

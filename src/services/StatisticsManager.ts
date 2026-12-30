@@ -153,8 +153,13 @@ export class StatisticsManager {
 
 			// 3. 节流防抖，保存数据到磁盘（settings.historyData 与 historyManager.historyData 共享同一引用，无需双写）
 			this.plugin.adaptiveDebounceManager.debounceFixed('save-settings', () => {
+				const expectedVersion = this.plugin.historyManager.getMutationVersion?.();
 				this.plugin.saveSettings().then(() => {
-					this.plugin.historyManager.markClean?.();
+					if (expectedVersion !== undefined && typeof this.plugin.historyManager.markCleanIfVersionUnchanged === 'function') {
+						this.plugin.historyManager.markCleanIfVersionUnchanged(expectedVersion);
+					} else {
+						this.plugin.historyManager.markClean?.();
+					}
 				}).catch(err => {
 					Logger.error('[StatisticsManager] 保存设置失败:', err);
 				});

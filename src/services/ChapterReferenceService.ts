@@ -1,7 +1,12 @@
 import { TFile, TFolder, type App, type EventRef, type TAbstractFile } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ChapterReferenceItem, ForeshadowingReferenceTarget, ReferenceCluster } from '../types/reference';
-import { getTimelineNodeDisplayTime, type TimelineEntry } from './TimelineManager';
+import {
+	getTimelineItemLores,
+	getTimelineItemType,
+	getTimelineNodeDisplayTime,
+	type TimelineEntry
+} from './TimelineManager';
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { findBookRoot, getCandidateNames } from '../utils/path';
 import { getDefaultFileName } from '../i18n/data-keys';
@@ -712,15 +717,33 @@ export class ChapterReferenceService {
 								sourceItemIndex = itemIndex;
 							}
 							if (!item.origin?.trim()) continue;
-							items.push({ id: 'timeline:' + source.path + ':' + nodeIndex + ':' + itemIndex, type: 'timeline', quote: item.origin.trim(),
-								description: item.description, time: getTimelineNodeDisplayTime(node), eventType: node.type, important: Boolean(item.important),
-								lores: node.lores, sourceFile: source, recordText: node.entry.rawBlock,
+							const resolvedEventType = (
+								getTimelineItemType(item, node.entry)
+								|| (item.type === undefined && !node.entry?.items?.some(it => it.type !== undefined)
+									? (node.type?.trim() || '')
+									: '')
+							) || undefined;
+							const resolvedLores = node.entry
+								? getTimelineItemLores(item, node.entry)
+								: (item.lores ?? node.lores ?? []);
+							items.push({
+								id: 'timeline:' + source.path + ':' + nodeIndex + ':' + itemIndex,
+								type: 'timeline',
+								quote: item.origin.trim(),
+								description: item.description,
+								time: getTimelineNodeDisplayTime(node),
+								eventType: resolvedEventType,
+								important: Boolean(item.important),
+								lores: resolvedLores.length > 0 ? resolvedLores : undefined,
+								sourceFile: source,
+								recordText: node.entry.rawBlock,
 								timelineTarget: sourceItemIndex >= 0 ? {
 									folderPath: bookRoot,
 									sourcePath: source.path,
 									itemIndex: sourceItemIndex,
 									expectedEntry: node.entry
-								} : undefined });
+								} : undefined
+							});
 						}
 					}
 				}

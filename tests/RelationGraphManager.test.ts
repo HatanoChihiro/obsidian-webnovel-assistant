@@ -991,6 +991,12 @@ describe('RelationGraphManager', () => {
 				removeEventListener: vi.fn((type: string, fn: (e: unknown) => void) => {
 					listeners.get(type)?.delete(fn);
 				}),
+				classList: {
+					toggle: vi.fn(),
+					remove: vi.fn(),
+					add: vi.fn(),
+					contains: vi.fn(() => false)
+				},
 				setCssStyles: vi.fn(),
 				dispatch: (type: string, event: unknown) => {
 					listeners.get(type)?.forEach(fn => fn(event));
@@ -1161,13 +1167,13 @@ describe('RelationGraphManager', () => {
 			// Hover over node
 			canvas.dispatch('mousemove', { clientX: 200, clientY: 200, preventDefault: vi.fn() });
 			expect(state.hoveredNode).toBe(testNode);
-			expect(canvas.setCssStyles).toHaveBeenCalledWith({ cursor: 'pointer' });
+			expect(canvas.classList.toggle).toHaveBeenCalledWith('is-pointer', true);
 			expect(callbacks.onNodeHover).toHaveBeenCalledWith(testNode, expect.anything());
 
 			// Move away from node
 			canvas.dispatch('mousemove', { clientX: 50, clientY: 50, preventDefault: vi.fn() });
 			expect(state.hoveredNode).toBeNull();
-			expect(canvas.setCssStyles).toHaveBeenCalledWith({ cursor: 'default' });
+			expect(canvas.classList.toggle).toHaveBeenCalledWith('is-pointer', false);
 			expect(callbacks.onNodeHover).toHaveBeenCalledWith(null, expect.anything());
 
 			controller.unbindEvents();
@@ -1208,7 +1214,7 @@ describe('RelationGraphManager', () => {
 			canvas.dispatch('mouseleave', { relatedTarget: null });
 			expect(state.hoveredNode).toBeNull();
 			expect(callbacks.requestRender).toHaveBeenCalledOnce();
-			expect(canvas.setCssStyles).toHaveBeenLastCalledWith({ cursor: 'default' });
+			expect(canvas.classList.toggle).toHaveBeenLastCalledWith('is-pointer', false);
 			expect(onCanvasMouseLeave).toHaveBeenCalledOnce();
 
 			// Hover node then zoom via wheel

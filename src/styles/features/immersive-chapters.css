@@ -16,7 +16,7 @@
 	justify-content: space-between;
 	padding: 6px 10px;
 	border-radius: 4px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background 0.2s;
 	font-size: 0.85em;
 }
@@ -54,7 +54,7 @@
 .wn-immersive-chapter-item.is-manuscript-filtered {
 	color: var(--text-faint);
 	opacity: 0.55;
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 }
 
 .wn-immersive-chapter-item.is-manuscript-filtered:hover {

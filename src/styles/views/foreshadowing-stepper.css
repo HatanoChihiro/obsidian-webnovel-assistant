@@ -36,7 +36,7 @@
 	align-items: center;
 	justify-content: center;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	padding: 2px;
 	border-radius: 50%;
 	transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;

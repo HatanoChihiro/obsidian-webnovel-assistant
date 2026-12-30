@@ -43,11 +43,13 @@ body {
 	--wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 24%, transparent);
 	--wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 34%, transparent);
 
-	/* ---------- 3. 浮层表面 / Popover Surfaces (Lore Preview, Proofreading, Refs, Palette, Dropdowns & Graph Popovers) ---------- */
+	/* ---------- 3. 浮层表面与徽章 / Popover Surfaces & Badges ---------- */
 	--wn-popover-bg: var(--background-primary);
 	--wn-popover-border: var(--background-modifier-border);
 	--wn-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 	--wn-popover-radius: var(--radius-m, 8px);
+	/* 设为 999px 可将设定/伏笔等徽章切换为圆润胶囊 / Set to 999px for pill-shaped badges */
+	--wn-badge-radius: 4px;
 
 	/* ---------- 4. 多分类 OKLCH 色盘整体质感旋钮 / OKLCH Multi-Category Palette Knobs ---------- */
 	/* 无需逐个手填颜色；调低 chroma 上限即可将时间线、设定图谱与设定轨迹整体变为低饱和风格。 */
@@ -104,6 +106,8 @@ body {
 	--wn-proofreading-punctuation-color: var(--interactive-accent);
 	--wn-proofreading-punctuation-hover-bg: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
 
+	--wn-ref-match-color: inherit;
+	--wn-ref-match-radius: 0;
 	--wn-ref-timeline-bg: color-mix(in srgb, var(--text-accent) 15%, transparent);
 	--wn-ref-timeline-hover-bg: color-mix(in srgb, var(--text-accent) 22%, transparent);
 	--wn-ref-foreshadowing-bg: color-mix(in srgb, var(--text-warning) 15%, transparent);
@@ -139,6 +143,21 @@ body {
 	--wn-floating-stats-item-bg: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-modifier-hover));
 	--wn-floating-stats-focus-bg: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 24%, var(--background-primary-alt));
 	--wn-floating-stats-slack-bg: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-primary-alt));
+
+	/* ---------- 9. 全局鼠标指针协议 / Global Cursor Tokens ---------- */
+	/* 覆写即可一次性接管全插件 230+ 处交互元素光标（默认回退浏览器原生光标）。 */
+	/* Override to skin all 230+ plugin interactive cursors at once (defaults to native). */
+	--wn-cursor-default: default;
+	--wn-cursor-pointer: pointer;
+	--wn-cursor-text: text;
+	--wn-cursor-grab: grab;
+	--wn-cursor-grabbing: grabbing;
+	--wn-cursor-move: move;
+	--wn-cursor-not-allowed: not-allowed;
+	--wn-cursor-help: help;
+	--wn-cursor-crosshair: crosshair;
+	--wn-cursor-ew-resize: ew-resize;
+	--wn-cursor-nwse-resize: nwse-resize;
 }
 
 /* ========================================================================== */
@@ -219,7 +238,54 @@ body.theme-dark {
 /* 提示：单独指定某个角色 / 设定名时，将 [data-character="名称"] 规则放在分类/类型规则之后即可覆盖通用样式。 */
 /* Tip: Place [data-character="Name"] after category/type rules so it takes precedence. */
 
-/* ---------- 示例 4 / Example 4: 莫兰迪低饱和纸质卡片风格 / Muted Paper Card Style ---------- */
+/* ---------- 示例 4 / Example 4: 正文时间线与伏笔荧光笔高亮 / Reference Match Highlighter ---------- */
+/*
+.wn-reference-match {
+	--wn-ref-match-radius: 3px;
+	background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-timeline-bg) 8%, var(--wn-ref-timeline-bg) 56%, transparent 56%);
+}
+
+.wn-reference-match.wn-reference-timeline,
+.wn-reference-match.wn-reference-foreshadowing,
+.wn-reference-match.wn-reference-merged {
+	background-color: transparent;
+}
+
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="主线"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="Main"] {
+	background-image: linear-gradient(to top, transparent 8%, color-mix(in srgb, var(--interactive-accent) 24%, transparent) 8%, color-mix(in srgb, var(--interactive-accent) 24%, transparent) 56%, transparent 56%);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status~="pending"] {
+	background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-foreshadowing-bg) 8%, var(--wn-ref-foreshadowing-bg) 56%, transparent 56%);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status="recovered"] {
+	background-image: linear-gradient(to top, transparent 8%, color-mix(in srgb, var(--text-faint) 16%, transparent) 8%, color-mix(in srgb, var(--text-faint) 16%, transparent) 56%, transparent 56%);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-kind~="recovery"][data-foreshadowing-stage~="stage"] {
+	background-image: linear-gradient(to top, transparent 8%, color-mix(in srgb, var(--color-green) 20%, transparent) 8%, color-mix(in srgb, var(--color-green) 20%, transparent) 56%, transparent 56%);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-tags~="关键"] {
+	--wn-ref-match-color: var(--color-orange);
+}
+
+.wn-reference-match[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+	background-image: linear-gradient(to top, transparent 8%, color-mix(in srgb, var(--interactive-accent) 28%, transparent) 8%, color-mix(in srgb, var(--interactive-accent) 28%, transparent) 66%, transparent 66%);
+}
+
+.wn-reference-match:hover,
+.wn-reference-match.wn-reference-timeline:hover,
+.wn-reference-match.wn-reference-foreshadowing:hover,
+.wn-reference-match.wn-reference-merged:hover {
+	background-color: transparent;
+	background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-merged-hover-bg) 8%, var(--wn-ref-merged-hover-bg) 56%, transparent 56%);
+}
+*/
+
+/* ---------- 示例 5 / Example 5: 莫兰迪低饱和纸质卡片风格 / Muted Paper Card Style ---------- */
 /*
 body {
 	--wn-glass-card-bg: var(--background-secondary);

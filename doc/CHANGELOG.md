@@ -1,3 +1,114 @@
+## 🛠 v4.3.6
+
+**小狗有话说：**
+
+Hi，大家好！我是 WNA 的开发者千寻。<br>
+转眼已经是年末，从开始做 WNA 到现在，竟然已经过去了小半年。<br>
+回想起来还是有点不可思议，最开始我其实只是想做一个能够准确统计中文字数的 Obsidian 插件，结果在写作的过程中需求逐步膨胀，竟然变得如此庞大。<br>
+更没想到的是，过程中收获了这么多人的喜爱，甚至还有很多非中文用户。能够与来自全球各地的创作者沟通交流，是一段让人惊喜的奇妙体验。<br>
+感谢大家的支持，WNA 也到了一个全新的阶段，在功能上应该没什么可增加的了，以后会把更多的重心放在优化和修复上。<br>
+不过上次我说完这句话后就给沉浸模式和工作台做了大升级，所以也不好说 XD<br>
+值此辞旧迎新之际，给大家带来了一项新功能：章节快照云存储。<br>
+之前我们的章节快照对比只能基于 Obsidian 的本地文件恢复，无法实现多端查看同一份快照和回放，而支持的第三方同步服务又不是每个人都有能力部署的。<br>
+由此，本次新增了基于对象存储的云端快照源。如果你有自己的云存储服务（如阿里云 OSS、Cloudflare R2 等），可以直接复用；如果没有的话，也可以选择我们提供的云存储服务。<br>
+需要注意的是，它并非作用于整个笔记库，仅针对插件工作区内的 MD 文档、写作数据、便签内容、插件设置等进行备份和可选的客户端同步，因此与你本身在使用的同步服务并不冲突。<br>
+当然，对于只用 Obsidian 写作的人来说，也和同步没什么差别就是了。<br>
+现在去官网（https://studio.chihirokk.online）注册账号体验，会给每个新用户赠送 15 天 / 50 MB 的试用；之前有赞助过的朋友，可以把赞助截图发送到官网的联系邮箱，领取一个月的会员哦。
+
+祝福大家新的一年写作顺利，用这个插件创作更多有趣的故事吧！XD
+
+### 新功能
+
+- **小狗云存储（免配置）**：新增由插件作者提供的可选云托管存储，支持邮箱验证码或一次性连接码登录，新账号附赠 15 天 / 50 MB 免费试用，到期后保留 30 天只读宽限期；强制开启本地端到端加密，密钥仅留存在当前设备。
+- **自建对象存储章节快照**：支持直连个人 Cloudflare R2、阿里云 OSS 及 S3 兼容存储，新建章节、写作过程与状态变更可自动加密存档，并直接接入章节快照对比与回放；快照保留与清理策略由云端共享，任一设备修改后自动同步至所有设备。
+- **云端插件数据备份与自动同步**：支持定时、切出应用或手动加密备份写作统计、悬浮便签、插件设置、核心文档、自定义校对词典以及工作区内其他 Markdown 文档，恢复前自动留存本地保护副本并支持按需恢复；开启自动备份后可按设备独立开启自动同步，自动合并写作统计与写作历程并保留本机便签布局，冲突时支持字词级对照对比处理。
+- **一键全量初始化备份**：支持一键扫描并备份尚未存档的作品章节，自动跳过未变动章节并可随时取消，无需逐章编辑即可建立云端基线。
+- **单端最新章节同步**：可在手机等单台设备上开启最新章节自动同步，启动或切回应用时自动拉取无冲突的新章与更新；存在冲突时提供与章节快照一致的字词级左右对照与手机单栏视图，支持 YAML 折叠、全文切换与逐处跳转，由你选择覆盖、另存副本或保留本地。
+- **单文件设定与卡片拖拽调序**：新增独立单文件设定创建与目录归类，正文中的二级标题不会被错误拆分；设定看板与设定一览支持同目录卡片拖拽排序，并与左侧文件树顺序保持同步。
+
+### 功能优化
+
+- **设定目录豁免章节规则**：设定文件夹下的文档默认不再被计为章节，也免受章节编号规则限制。
+- **警告提醒独立显示**：将常规提示与错误提醒分离，关闭普通通知后仍能及时收到操作失败或拦截提示。
+- **设置页与界面体验优化**：重新梳理设置分组并支持按主开关折叠子项，在本地快照页新增文件恢复状态与设置直达入口，隐藏手机端不适用的桌面选项，精简多语言说明文案，并提升工作台与创作主页主要按钮在深浅主题下的对比度。
+- **状态栏字数动态统一开关**：将状态栏设置扩展为「显示状态栏字数动态」并保持默认关闭；开启后统一显示字数、章节进度、本场净增与专注计时状态，关闭后一并隐藏。
+- **双向关系自动同步与联动展示**：新增或编辑设定关系时支持开启双向，保存后自动同步更新对方设定；开启时间轴显示时合并为单张卡片，支持按任一设定筛选及在双人轨迹泳道中同步呈现，点击设定图谱中的双向关系标签即可查看双方完整的关系演变历程。
+- **主题与图谱深度换肤及定制指南**：扩展设定关系图谱的画布、节点、关系标签与端点微标等视觉定制能力，支持统一自定义全插件鼠标指针、徽章圆角及正文设定、时间线与伏笔高亮样式；新增中英双语主题定制教程，并附带青瓷纸墨、豆沙茶绿护眼与草莓奶油手账三套均支持浅色与深色双模式的开箱即用主题。
+- **章节快照回放倍速与流畅度优化**：回放倍速改为点击下拉选择并支持 1x / 3x / 5x / 10x，播放时自动预加载后续版本并提前计算差异，显著减少移动端与云端高倍速回放时的卡顿与跳帧。
+- **启动与操作流畅度提升**：缩短打开库与重载插件时的等待时间，明显提升长文实时校对、大型设定看板、章节白板、时间线轨迹、关系图谱及设置页切换的响应流畅度。
+- **便签列表保存、换色与同步体验优化**：侧面板与沉浸模式便签列表新增保存至文档与更换便签颜色操作；空白便签另存为文档后立即显示从关联文档同步按钮，并优化移动端沉浸辅助面板顶部按钮避让布局。
+- **设定图谱全屏查看**：在设定图谱重置视角按钮右侧新增全屏查看入口，全屏状态下可直接切换视角、使用筛选与查看关系演变；桌面端仅展开覆盖当前页签并支持分屏联动，手机与平板端铺满全屏并自动避让系统状态栏、屏幕挖孔与底部导航条，同时更换重置视角图标以便区分。
+
+### Bug 修复
+
+- 修复异常断电或意外退出时插件配置可能损坏丢失的问题，并在启动时自动检测与恢复损坏配置。
+- 修复文档顶部笔记属性区域误触发首行缩进或正文高亮装饰，以及在工作台编辑章节概要后立即打开章节偶发输入错乱的问题。
+- 修复同一时间节点包含多条事件时，正文引用高亮与悬浮卡片误显示为首条事件类型的问题，并使时间线与伏笔悬浮卡片配色与各自类型和状态保持一致。
+- 修复手机端设定关系图谱底部提示换行时与左下角图例重叠的问题。
+- 修复开启设定悬浮、实时校对或章节引用高亮时，输入法选词上屏偶发干扰正文编辑与光标位置的问题。
+- 修复部分弹窗底部操作按钮在获得焦点时，边框轮廓底部或边缘可能被裁切的问题。
+- 修复深色自定义主题下，沉浸模式顶栏右上角退出按钮对比度过低、不易看清的问题。
+- 修复在独立弹出窗口中写作时专注计时误计为摸鱼，以及退出沉浸模式后未还原左侧文件夹展开状态的问题。
+- 修复 Windows 换行文档中时间线与伏笔条目偶发解析错位，以及多词条设定包含三级子标题时丢失属性或拖拽调序错位的问题。
+- 修复正文含波浪线对话时后续段落漏校、切换文档后已忽略校对标记偶发残留，以及关系图谱缩放后节点偏离中心的问题。
+- 修复新版 Obsidian 手机端中，章节快照界面被顶部操作栏与底部悬浮导航栏遮挡、横向时间轴轨迹全屏被挖孔或导航条覆盖、在设置页开启专注时间悬浮窗后返回编辑器消失，以及移动端沉浸模式下键盘上方编辑器工具栏变成空白的问题。
+
+### English Changelog
+
+**A Note from Koinu:**
+
+Hi everyone! I'm Chihiro, the developer of WNA.<br>
+The end of the year is already here—it's hard to believe nearly half a year has passed since I first started building WNA.<br>
+Looking back, it still feels a bit surreal. At first, I only wanted to make an Obsidian plugin that could accurately count Chinese words, yet as I kept writing, more and more needs piled up until it somehow grew into something this massive.<br>
+What surprised me even more was receiving so much love along the way, including from so many non-Chinese users. Connecting and chatting with writers from all over the world has been such a wonderful and unexpected experience.<br>
+Thanks to everyone's support, WNA has reached a brand-new stage. Feature-wise, there probably isn't much left to add, so going forward I'll put more focus on optimization and bug fixes.<br>
+Then again, last time I said that, I ended up giving Immersive Mode and the Workbench a huge overhaul—so who knows XD<br>
+As we ring in the new year, here's a new feature for everyone: cloud storage for chapter snapshots.<br>
+Previously, chapter snapshot comparison could only rely on Obsidian's local File Recovery, making it impossible to view and replay the same snapshots across devices, while the supported third-party sync service isn't something everyone has the setup to self-host.<br>
+That's why we've added an object-storage-based cloud snapshot source. If you already have your own cloud storage service (such as Aliyun OSS, Cloudflare R2, etc.), you can reuse it directly; if not, you can also opt for the hosted cloud storage service we provide.<br>
+Please note that it doesn't apply to your entire vault—it only backs up and optionally syncs Markdown documents inside the plugin workspace, writing stats, sticky notes, and plugin settings across clients, so it won't conflict with whatever sync service you already use.<br>
+Of course, if you only use Obsidian for writing, it's basically no different from syncing your whole vault anyway.<br>
+Sign up on the official website (https://studio.chihirokk.online) to give it a try—every new user gets a 15-day / 50 MB trial. If you've previously sponsored the project, feel free to email a screenshot of your sponsorship to the contact address on the official website to claim a free 1-month membership.
+
+Wishing everyone smooth writing in the new year—hope this plugin helps you create many more fun and wonderful stories! XD
+
+
+#### New Features
+
+- **Koinu Cloud (Zero-Config Hosting)**: Added an optional hosted cloud storage service by the plugin author with email OTP or one-time connection code sign-in, a 15-day / 50 MB free trial for new accounts, and a 30-day read-only grace period after expiry, with mandatory local end-to-end encryption where keys never leave your device.
+- **Self-Hosted Object Storage Snapshots**: Connect your own Cloudflare R2, Aliyun OSS, or S3-compatible bucket for automatic encrypted chapter archiving on creation, writing, and status changes with full snapshot comparison and replay; retention and cleanup policies are shared via the cloud and sync automatically across all devices.
+- **Encrypted Plugin Data Backup & Auto-Sync**: Back up writing statistics, sticky notes, plugin settings, core story documents, custom proofreading dictionaries, and other workspace Markdown documents on a schedule, on app background, or manually, with local rescue backups and selective restore; once auto-backup is enabled, optionally enable per-device auto-sync to merge writing stats and journey history while keeping local sticky-note layouts, with word-level side-by-side and mobile unified diff review when conflicts arise.
+- **One-Click Bulk Chapter Backup**: Seed your cloud baseline in one click across all unbacked-up story chapters, automatically skipping unchanged files with support for cancellation at any time.
+- **Single-Device Latest Chapter Sync**: Optionally auto-pull new and unmodified cloud chapters on a single device such as mobile; when conflicts occur, review changes with snapshot-style word-level side-by-side and mobile unified diffs, collapsible YAML, a full-text toggle, and diff navigation to overwrite, save a copy, or keep local.
+- **Single-File Lore & Card Reordering**: Create standalone single-file lore notes in subfolders without splitting body headings, and drag to reorder same-folder lore cards in sync with the file explorer.
+
+#### Improvements
+
+- **Lore Folder Chapter Exemption**: Notes inside lore folders are excluded from chapter detection and numbering rules by default.
+- **Separated Warning Alerts**: Routine notices and error alerts are now independent, so failure and validation warnings still appear when regular notices are turned off.
+- **Streamlined Settings & UI Polish**: Reorganized settings tabs with collapsible child options, added a local File Recovery status card with one-click settings jump, hid desktop-only items on phones, trimmed descriptions across all four languages, and improved button contrast on the Workbench and Homepage across light and dark themes.
+- **Unified Status Bar Toggle**: Expanded the status bar setting into "Show Status Bar Word Count & Timer" (off by default) to show or hide word count, chapter goal progress, net word increase, and focus timer status together.
+- **Bidirectional Relations Sync & Views**: Toggle relations as bidirectional when creating or editing lore to automatically mirror changes on the target entry; bidirectional timeline entries merge into a single card across filters and trajectory swimlanes, and clicking a bidirectional edge in the relation graph displays the combined evolution history.
+- **Deep Theme & Graph Customization with Guide**: Expanded visual customization for the lore relation graph (canvas, nodes, edge labels, and endpoint markers), unified custom cursors, badge rounding, and inline lore, timeline, and foreshadowing highlight styles; added a bilingual theme customization guide and three ready-to-use light/dark themes (Celadon Paper, Warm Sage Eye-Care, and Strawberry Cream Journal).
+- **Chapter Snapshot Replay Speed & Smoothness**: Changed replay speed into a click-to-select dropdown supporting 1x / 3x / 5x / 10x, with automatic lookahead loading and diff precomputation to markedly reduce stalls and frame skips during high-speed mobile and cloud playback.
+- **Faster Startup & Smoother Interaction**: Reduced vault open and plugin reload latency, and noticeably improved responsiveness across long-chapter live proofreading, large lore boards, corkboards, timeline trajectories, relation graphs, and settings tab switching.
+- **Sticky Note List Save, Colors & Sync**: Added Save-to-Document and color picker controls to both side-panel and immersive sticky note lists, immediately revealing the sync-from-document action once a blank note is saved to a file and preventing toolbar overlap in the mobile immersive auxiliary panel.
+- **Relation Graph Fullscreen View**: Added a fullscreen toggle next to the reset-view button across all platforms, keeping perspective switching, filtering, and relation evolution inspection available while expanded; desktop expands within the current tab pane to preserve split-pane workflows, while phones and tablets fill the viewport with safe-area clearance for system bars and display cutouts, alongside an updated reset-view icon for clearer distinction.
+
+#### Bug Fixes
+
+- Fixed an issue where sudden power loss or unexpected exit could corrupt plugin settings, with automatic corruption detection and recovery on startup.
+- Fixed an issue where top-of-note properties could receive first-line indentation or inline body highlights, and prevented occasional typing glitches when opening a chapter immediately after editing its summary in the Workbench.
+- Fixed an issue where inline references and hover cards on multi-event timeline nodes showed the first event's type instead of each event's own type, and aligned timeline and foreshadowing hover card colors with their respective event types and statuses.
+- Fixed an issue on phones where the lore relation graph legend could overlap with the bottom hint when the hint wrapped onto multiple lines.
+- Fixed an issue where committing text with CJK or other IME keyboards while lore hover, live proofreading, or chapter reference highlights are enabled could occasionally interfere with editing and cursor placement.
+- Fixed an issue where the focus outline of bottom action buttons in some modals could be clipped along the bottom or side edges.
+- Fixed an issue where the top-right exit button in immersive mode had low contrast and was hard to see under dark custom themes.
+- Fixed an issue where writing in a popout window could be counted as idle time instead of focus time, and reliably restored sidebar folder states after exiting immersive mode.
+- Fixed an issue where Windows CRLF line endings could misalign parsed timeline or foreshadowing entries, and prevented multi-entry lore items with level-3 subheadings from losing fields or misaligning during drag reordering.
+- Fixed issues where inline tilde dialogue could skip proofreading for following paragraphs, dismissed proofreading highlights could linger after switching notes, and zooming the relation graph could leave nodes off-center.
+- Fixed issues on newer Obsidian Mobile versions where top header actions and floating navigation bars overlapped the chapter snapshot view, fullscreen timeline trajectories could be clipped by display cutouts or system bars, enabling the focus timer floating widget in settings caused it to disappear upon returning to the editor, and the editor toolbar above the keyboard appeared blank in mobile immersive mode.
+
 ## 🛠 v4.3.5
 
 ### 功能优化

@@ -1,6 +1,7 @@
-import { setIcon, type App, type TFile } from 'obsidian';
+import { setIcon, type App, type Component, type TFile } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../../types/foreshadowing';
 import { getFileVolumePath } from '../../utils/chapterDisplayOrder';
+import { runChunkedRender } from '../../utils/chunkedRender';
 import { ChapterCard, type ChapterCardPlugin } from './ChapterCard';
 
 export type CorkboardGridPlugin = ChapterCardPlugin;
@@ -17,32 +18,121 @@ export interface CorkboardGridOptions {
 	hideVolumeHeaders?: boolean;
 	groupVolumeCards?: boolean;
 	maxLoreLines?: number;
+	ownerComponent?: Component;
+	shouldContinue?: () => boolean;
+	syncThreshold?: number;
+	initialChunkSize?: number;
+}
+
+const DEFAULT_CORKBOARD_SYNC_THRESHOLD = 60;
+const DEFAULT_CORKBOARD_INITIAL_CHUNK = 36;
+const DEFAULT_CORKBOARD_MAX_PER_FRAME = 24;
+
+interface VolumeGroupState {
+	volume: string;
+	totalCount: number;
+	collapsed: boolean;
+	cards: HTMLElement[];
+	cardsContainer: HTMLElement | null;
+	initialized: boolean;
+	inBatchFragment: boolean;
 }
 
 export class CorkboardGridRenderer {
 	static render(options: CorkboardGridOptions): void {
-		const { app, plugin, container, files, foreshadowingMap, draggable, currentBookPath, onSaveStateChange, maxLoreLines } = options;
+		const {
+			app,
+			plugin,
+			container,
+			files,
+			foreshadowingMap,
+			draggable,
+			currentBookPath,
+			onSaveStateChange,
+			maxLoreLines,
+			ownerComponent,
+			shouldContinue,
+			syncThreshold = DEFAULT_CORKBOARD_SYNC_THRESHOLD,
+			initialChunkSize = DEFAULT_CORKBOARD_INITIAL_CHUNK
+		} = options;
 		const volumeCollapsedCardClass = 'is-volume-collapsed';
-		
-		// 按分卷分组
-		const volumeGroups: Array<{ volume: string; files: TFile[] }> = [];
+		const groupVolumeCards = Boolean(options.groupVolumeCards);
+
+		// 按分卷分组（Map 保障 O(N) 插入顺序分组）
+		const volumeGroupMap = new Map<string, { volume: string; files: TFile[] }>();
+		const orderedGroups: Array<{ volume: string; files: TFile[] }> = [];
 
 		for (const file of files) {
 			const currentVolume = getFileVolumePath(file, currentBookPath);
 
-			let group = volumeGroups.find(g => g.volume === currentVolume);
+			let group = volumeGroupMap.get(currentVolume);
 			if (!group) {
 				group = { volume: currentVolume, files: [] };
-				volumeGroups.push(group);
+				volumeGroupMap.set(currentVolume, group);
+				orderedGroups.push(group);
 			}
 			group.files.push(file);
 		}
 
-		for (const group of volumeGroups) {
-			const hasVolumeHeader = group.volume !== '' && !options.hideVolumeHeaders;
-			const volumeGroup = options.groupVolumeCards
-				? container.createDiv('wn-corkboard-volume-group')
-				: container;
+		const tasks: Array<{ groupState: VolumeGroupState; file: TFile }> = [];
+		for (const group of orderedGroups) {
+			const groupState: VolumeGroupState = {
+				volume: group.volume,
+				totalCount: group.files.length,
+				collapsed: false,
+				cards: [],
+				cardsContainer: null,
+				initialized: false,
+				inBatchFragment: false
+			};
+			for (const file of group.files) {
+				tasks.push({ groupState, file });
+			}
+		}
+
+		const win = container.ownerDocument?.defaultView;
+		const canCreateFragment = typeof win?.createFragment === 'function';
+		let batchFragment: DocumentFragment | null = null;
+		const perGroupFragments = new Map<HTMLElement, DocumentFragment>();
+
+		const getBatchRoot = (): HTMLElement => {
+			if (!canCreateFragment || !win) return container;
+			if (!batchFragment) {
+				batchFragment = win.createFragment();
+			}
+			return batchFragment as unknown as HTMLElement;
+		};
+
+		const getGroupCardTarget = (groupState: VolumeGroupState): HTMLElement => {
+			if (!groupVolumeCards) {
+				return getBatchRoot();
+			}
+			const cardsContainer = groupState.cardsContainer ?? container;
+			if (!canCreateFragment || !win || groupState.inBatchFragment) {
+				return cardsContainer;
+			}
+			let frag = perGroupFragments.get(cardsContainer);
+			if (!frag) {
+				frag = win.createFragment();
+				perGroupFragments.set(cardsContainer, frag);
+			}
+			return frag as unknown as HTMLElement;
+		};
+
+		const initializedInCurrentBatch: VolumeGroupState[] = [];
+		const ensureGroupInitialized = (groupState: VolumeGroupState): void => {
+			if (groupState.initialized) return;
+			groupState.initialized = true;
+			if (canCreateFragment) {
+				groupState.inBatchFragment = true;
+				initializedInCurrentBatch.push(groupState);
+			}
+
+			const rootTarget = getBatchRoot();
+			const hasVolumeHeader = groupState.volume !== '' && !options.hideVolumeHeaders;
+			const volumeGroup = groupVolumeCards
+				? rootTarget.createDiv('wn-corkboard-volume-group')
+				: rootTarget;
 			let header: HTMLElement | null = null;
 			let iconSpan: HTMLElement | null = null;
 
@@ -50,47 +140,84 @@ export class CorkboardGridRenderer {
 				header = volumeGroup.createDiv('wn-corkboard-volume-header wn-clickable');
 				iconSpan = header.createSpan({ cls: 'wn-volume-header-icon' });
 				setIcon(iconSpan, 'chevron-down');
-				header.createSpan({ text: `${group.volume} (${group.files.length})`, cls: 'wn-volume-header-title' });
+				header.createSpan({ text: `${groupState.volume} (${groupState.totalCount})`, cls: 'wn-volume-header-title' });
 			}
 
-			const cardsContainer = options.groupVolumeCards
+			const cardsContainer = groupVolumeCards
 				? volumeGroup.createDiv('wn-corkboard-volume-cards')
-				: container;
-			const cards: HTMLElement[] = [];
+				: rootTarget;
+			groupState.cardsContainer = groupVolumeCards ? cardsContainer : null;
 
-			for (const file of group.files) {
-				const card = ChapterCard.render(cardsContainer, file, app, plugin, foreshadowingMap.get(file.path) || [], {
+			if (header && iconSpan) {
+				const groupHeader = header;
+				const groupIcon = iconSpan;
+				const groupCardsContainer = cardsContainer;
+				groupHeader.onclick = () => {
+					const isCollapsed = groupHeader.hasClass('is-collapsed');
+					if (isCollapsed) {
+						groupState.collapsed = false;
+						groupHeader.removeClass('is-collapsed');
+						setIcon(groupIcon, 'chevron-down');
+						if (groupVolumeCards) {
+							groupCardsContainer.removeClass('is-collapsed');
+						} else {
+							groupState.cards.forEach(card => card.removeClass(volumeCollapsedCardClass));
+						}
+					} else {
+						groupState.collapsed = true;
+						groupHeader.addClass('is-collapsed');
+						setIcon(groupIcon, 'chevron-right');
+						if (groupVolumeCards) {
+							groupCardsContainer.addClass('is-collapsed');
+						} else {
+							groupState.cards.forEach(card => card.addClass(volumeCollapsedCardClass));
+						}
+					}
+				};
+			}
+		};
+
+		const flushBatch = (): void => {
+			if (batchFragment) {
+				container.appendChild(batchFragment);
+				batchFragment = null;
+			}
+			for (const state of initializedInCurrentBatch) {
+				state.inBatchFragment = false;
+			}
+			initializedInCurrentBatch.length = 0;
+			if (perGroupFragments.size > 0) {
+				for (const [cardsContainer, frag] of perGroupFragments.entries()) {
+					cardsContainer.appendChild(frag);
+				}
+				perGroupFragments.clear();
+			}
+		};
+
+		runChunkedRender({
+			container,
+			items: tasks,
+			syncThreshold,
+			initialChunkSize,
+			maxItemsPerFrame: DEFAULT_CORKBOARD_MAX_PER_FRAME,
+			ownerComponent,
+			shouldContinue,
+			renderItem: ({ groupState, file }) => {
+				ensureGroupInitialized(groupState);
+				const target = getGroupCardTarget(groupState);
+				const card = ChapterCard.render(target, file, app, plugin, foreshadowingMap.get(file.path) || [], {
 					draggable,
 					onSaveStateChange,
 					currentBookPath,
 					maxLoreLines
 				});
-				cards.push(card);
-			}
-
-			if (header && iconSpan) {
-				header.onclick = () => {
-					const isCollapsed = header.hasClass('is-collapsed');
-					if (isCollapsed) {
-						header.removeClass('is-collapsed');
-						setIcon(iconSpan, 'chevron-down');
-						if (options.groupVolumeCards) {
-							cardsContainer.removeClass('is-collapsed');
-						} else {
-							cards.forEach(card => card.removeClass(volumeCollapsedCardClass));
-						}
-					} else {
-						header.addClass('is-collapsed');
-						setIcon(iconSpan, 'chevron-right');
-						if (options.groupVolumeCards) {
-							cardsContainer.addClass('is-collapsed');
-						} else {
-							cards.forEach(card => card.addClass(volumeCollapsedCardClass));
-						}
-					}
-				};
-			}
-		}
+				if (!groupVolumeCards && groupState.collapsed) {
+					card.addClass(volumeCollapsedCardClass);
+				}
+				groupState.cards.push(card);
+			},
+			onBatchComplete: flushBatch
+		});
 	}
 }
 

@@ -893,8 +893,26 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 		}
 
 		private isModalOpen(): boolean {
+			const body = this.ownerDocument.body;
+			if (!body) return false;
+			const children = body.children;
+			if (children && typeof children.length === 'number') {
+				for (let i = 0; i < children.length; i++) {
+					const cl = children[i].classList;
+					if (!cl) continue;
+					if (
+						cl.contains('modal-container') ||
+						cl.contains('modal-bg') ||
+						cl.contains('vertical-tabs-container') ||
+						(cl.contains('modal') && cl.contains('mod-settings'))
+					) {
+						return true;
+					}
+				}
+				return false;
+			}
 			return Boolean(
-				this.ownerDocument.body?.querySelector?.(
+				body.querySelector?.(
 					'.modal-container, .modal.mod-settings, .vertical-tabs-container, .modal-bg'
 				)
 			);
@@ -1061,6 +1079,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 				if (!hasAllowedUserEvent(update)) return;
 				this.preserveViewportUntilInput = false;
 			}
+			const editorActiveAndFocused = this.isEditorActiveAndFocused(update.view);
 			const isSearchNavigation = this.isSearchNavigationActive();
 			if (positioningChanged || isSearchNavigation) {
 				this.pendingPositioningRefresh = positioningChanged;
@@ -1076,7 +1095,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 					this.frozenScrollTop === null &&
 					!this.suppressUnfocusedFreeze &&
 					scroller &&
-					!this.isEditorActiveAndFocused(update.view)
+					!editorActiveAndFocused
 				) {
 					this.frozenScrollTop = scroller.scrollTop;
 				}
@@ -1092,7 +1111,7 @@ export function createTypewriterExtension(plugin: TypewriterExtensionPlugin): Ex
 
 			// 如果编辑器不在活动面板（如切换到侧栏）、失去焦点或有模态弹窗打开，
 			// 只取消尚未执行的定位，不在失焦过程中主动写入 scrollTop。
-			if (!this.isEditorActiveAndFocused(update.view)) {
+			if (!editorActiveAndFocused) {
 				this.cancelPendingCenter();
 				return;
 			}

@@ -71,22 +71,26 @@ const EMAIL_REGEX = /[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+/g;
  */
 function getLineProtectedRanges(line: string): Array<[number, number]> {
 	const ranges: Array<[number, number]> = [];
-
 	let match: RegExpExecArray | null;
-	const urlRegex = new RegExp(URL_REGEX.source, URL_REGEX.flags);
-	while ((match = urlRegex.exec(line)) !== null) {
-		const matchStr = match[0];
-		// 剥离末尾常见的句子标点，使其作为正文标点接受检查
-		const trailingPunctMatch = /[.,!?:;]+$/.exec(matchStr);
-		const matchLength = trailingPunctMatch ? matchStr.length - trailingPunctMatch[0].length : matchStr.length;
-		if (matchLength > 0) {
-			ranges.push([match.index, match.index + matchLength]);
+
+	if (line.includes('://') || /www\./i.test(line)) {
+		URL_REGEX.lastIndex = 0;
+		while ((match = URL_REGEX.exec(line)) !== null) {
+			const matchStr = match[0];
+			// 剥离末尾常见的句子标点，使其作为正文标点接受检查
+			const trailingPunctMatch = /[.,!?:;]+$/.exec(matchStr);
+			const matchLength = trailingPunctMatch ? matchStr.length - trailingPunctMatch[0].length : matchStr.length;
+			if (matchLength > 0) {
+				ranges.push([match.index, match.index + matchLength]);
+			}
 		}
 	}
 
-	const emailRegex = new RegExp(EMAIL_REGEX.source, EMAIL_REGEX.flags);
-	while ((match = emailRegex.exec(line)) !== null) {
-		ranges.push([match.index, match.index + match[0].length]);
+	if (line.includes('@')) {
+		EMAIL_REGEX.lastIndex = 0;
+		while ((match = EMAIL_REGEX.exec(line)) !== null) {
+			ranges.push([match.index, match.index + match[0].length]);
+		}
 	}
 
 	return ranges;

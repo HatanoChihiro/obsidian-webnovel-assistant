@@ -5,6 +5,7 @@ import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate
 import type { AccurateCountSettings } from '../types/settings';
 import type { CharacterManager } from '../services/CharacterManager';
 import { isLorePopoverEnabled } from '../utils/platform';
+import { getDocumentBodyStartOffset } from '../utils/leaf';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../ui/LoreHoverPopover';
 
 export interface CharacterHoverPlugin extends LoreHoverPopoverPlugin {
@@ -53,14 +54,28 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 			this.clearDebounce();
 		}
 
-		public handleCompositionEnd(view: EditorView): void {
-			if (this.destroyed || view.composing || !this.pendingRebuildAfterComposition) return;
-			this.pendingRebuildAfterComposition = false;
-			if (typeof view.dispatch === 'function') {
-				view.dispatch({ effects: forceCharacterHoverUpdate.of(null) });
+		private scheduleDebouncedRebuild(view: EditorView, activeFile?: TFile | null): void {
+			this.clearDebounce();
+			if (this.ownerWindow && typeof view.dispatch === 'function') {
+				this.debounceTimer = this.ownerWindow.setTimeout(() => {
+					this.debounceTimer = null;
+					if (this.destroyed) return;
+					if (this.view.composing) {
+						this.pendingRebuildAfterComposition = true;
+						return;
+					}
+					this.view.dispatch({ effects: forceCharacterHoverUpdate.of(null) });
+				}, CHARACTER_HOVER_DOC_CHANGE_DEBOUNCE_MS);
 			} else {
-				this.decorations = this.buildDecorations(view);
+				this.decorations = this.buildDecorations(view, activeFile ?? this.getFile(view));
 			}
+		}
+
+		public handleCompositionEnd(view: EditorView): void {
+			if (this.destroyed || !this.pendingRebuildAfterComposition) return;
+			this.pendingRebuildAfterComposition = false;
+			// Defer past CM6's compositionend microtask flush so update() doesn't clear pending DOMObserver records.
+			this.scheduleDebouncedRebuild(view);
 		}
 
 		update(update: ViewUpdate) {
@@ -108,20 +123,7 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 					this.clearDebounce();
 					return;
 				}
-				this.clearDebounce();
-				if (this.ownerWindow && typeof update.view.dispatch === 'function') {
-					this.debounceTimer = this.ownerWindow.setTimeout(() => {
-						this.debounceTimer = null;
-						if (this.destroyed) return;
-						if (this.view.composing) {
-							this.pendingRebuildAfterComposition = true;
-							return;
-						}
-						this.view.dispatch({ effects: forceCharacterHoverUpdate.of(null) });
-					}, CHARACTER_HOVER_DOC_CHANGE_DEBOUNCE_MS);
-				} else {
-					this.decorations = this.buildDecorations(update.view, file);
-				}
+				this.scheduleDebouncedRebuild(update.view, file);
 				return;
 			}
 
@@ -165,16 +167,19 @@ export function buildCharacterHoverExtension(_app: App, plugin: CharacterHoverPl
 			const pattern = this.cachedPattern;
 			if (!pattern) return Decoration.none;
 
-			// 只扫描当前视口内的文本；按行统计同名词出现序号，避免输入导致光标后全部 span 属性漂移。
+			// 只扫描当前视口内的正文文本（跳过 YAML Frontmatter）；按行统计同名词出现序号，避免输入导致光标后全部 span 属性漂移。
+			const bodyStart = getDocumentBodyStartOffset(view.state.doc);
 			const lineCounts = new Map<number, Map<string, number>>();
 			for (const { from, to } of view.visibleRanges) {
+				const scanFrom = Math.max(from, bodyStart);
+				if (scanFrom >= to) continue;
 				pattern.lastIndex = 0; // 必须重置，因为我们在循环里重用同一个带 /g 的正则
-				const text = view.state.doc.sliceString(from, to);
+				const text = view.state.doc.sliceString(scanFrom, to);
 				let match;
 				while ((match = pattern.exec(text)) !== null) {
 					// 安全网：防止零长度匹配导致死循环
 					if (match[0].length === 0) { pattern.lastIndex++; continue; }
-					const start = from + match.index;
+					const start = scanFrom + match.index;
 					const end = start + match[0].length;
 					
 					const matchedName = match[0];

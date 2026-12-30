@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../services/PluginNoticeService';
 import { setIcon, setTooltip } from 'obsidian';
 import type { App, Component, TFile } from 'obsidian';
 import { ForeshadowingStatus, type ParsedForeshadowingEntry } from '../../types/foreshadowing';
@@ -407,7 +407,7 @@ export class ForeshadowingBoardRenderer {
 		titleSpan.onclick = async (e) => {
 			e.stopPropagation();
 			if (!foreshadowingFile) {
-				showPluginNotice(t('common.file-not-found', { name: t('common.default-foreshadowing-filename') }));
+				showWarningNotice(t('common.file-not-found', { name: t('common.default-foreshadowing-filename') }));
 				return;
 			}
 			const fileCache = app.metadataCache.getFileCache(foreshadowingFile);
@@ -505,7 +505,7 @@ export class ForeshadowingBoardRenderer {
 								recoveryLogs: data.recoveryLogs
 							});
 							if (res.conflict) {
-								showPluginNotice(t('notice.foreshadowing-duplicate'));
+								showWarningNotice(t('notice.foreshadowing-duplicate'));
 								return false;
 							}
 							if (res.success) {
@@ -778,7 +778,7 @@ export class ForeshadowingBoardRenderer {
 		const file = ChapterSorter.resolveChapterFile(app, plugin, currentBookPath, chapterName);
 
 		if (!file) {
-			showPluginNotice(t('corkboard.lore-not-found') || `未找到章节「${ChapterSorter.extractWikilinkDisplay(chapterName)}」`);
+			showWarningNotice(t('corkboard.lore-not-found') || `未找到章节「${ChapterSorter.extractWikilinkDisplay(chapterName)}」`);
 			return;
 		}
 

@@ -3,16 +3,23 @@ import { MarkdownView, setIcon, TFile } from 'obsidian';
 import type { NativeSnapshotService, NativeSnapshotMeta } from '../services/NativeSnapshotService';
 import { buildChapterHistoryIndex, getChapterSnapshotScopes, matchesSnapshotRefScope } from '../services/NativeSnapshotService';
 import { getSnapshotRefKey, type ChapterSnapshotRef, type WritingJourneyEvent } from '../types/writingJourney';
-import { ChapterDiffEngine, isFormattingOnlyRow, type ChapterDiffResult, type AlignedDiffRow } from '../services/ChapterDiffEngine';
+import { ChapterDiffEngine, type ChapterDiffResult, type AlignedDiffRow } from '../services/ChapterDiffEngine';
 import {
 	ChapterSnapshotReplayController,
+	REPLAY_SPEEDS,
+	isReplaySpeed,
 	getReplayTextChanges,
 	type ReplayFrameData,
-	type ReplaySpeed,
 	type ReplayState
 } from '../services/ChapterSnapshotReplayController';
 import { getCorkboardStatusText } from '../i18n/data-keys';
 import { t } from '../i18n';
+import {
+	renderDiffDomOp,
+	renderDiffRowOp,
+	type DiffPresentationState
+} from './snapshot/ChapterSnapshotDiffHelper';
+import { ChapterSnapshotPhoneModal } from './snapshot/ChapterSnapshotPhoneModal';
 import { Logger } from '../utils/Logger';
 import { SingleSelectDropdown, type SingleSelectDropdownOption } from './components/SingleSelectDropdown';
 
@@ -83,6 +90,7 @@ export class ChapterSnapshotPanel {
 	private snapshotUnavailableNotice: string | null = null;
 
 	public panelEl: HTMLElement;
+	private phoneModalHost: ChapterSnapshotPhoneModal | null = null;
 	private bodyEl: HTMLElement;
 	public diffContainerEl: HTMLElement;
 	public readyPromise: Promise<void>;
@@ -100,7 +108,7 @@ export class ChapterSnapshotPanel {
 	private replayNextBtnEl: HTMLButtonElement | null = null;
 	private replayScrubberEl: HTMLInputElement | null = null;
 	private replayInfoEl: HTMLElement | null = null;
-	private replaySpeedBtns: HTMLButtonElement[] = [];
+	private replaySpeedDropdown: SingleSelectDropdown | null = null;
 	private replayExportBtnEl: HTMLButtonElement | null = null;
 	private replayRestoreBtnEl: HTMLButtonElement | null = null;
 	private onExportReplaySnapshotCallback?: (request: ChapterSnapshotReplayActionRequest) => Promise<void>;
@@ -131,7 +139,7 @@ export class ChapterSnapshotPanel {
 	private boundYamlToggle = () => this.onYamlToggle();
 	private boundOrientationChange = () => this.updatePresentationMode();
 	private boundLayoutInvalidate = () => {
-		if (this.isDestroyed) return;
+		if (this.isDestroyed || this.isReplayActive) return;
 		this.invalidateNavigationLayout();
 		this.scheduleNavigationUpdate();
 	};
@@ -252,6 +260,7 @@ export class ChapterSnapshotPanel {
 			this.updateNavigationButtons();
 		};
 		this.boundFullscreenChange = () => {
+			if (this.phoneModalHost) return;
 			const newParent = this.getMountParent();
 			if (this.panelEl && this.panelEl.parentElement !== newParent) {
 				newParent.appendChild(this.panelEl);
@@ -262,6 +271,15 @@ export class ChapterSnapshotPanel {
 		this.panelEl = mountParent.createDiv('wn-snapshot-panel');
 		this.panelEl?.setAttribute?.('role', 'region');
 		this.panelEl?.setAttribute?.('aria-labelledby', 'wn-snapshot-panel-title');
+		if (this.doc.body.hasClass?.('is-phone') === true) {
+			this.phoneModalHost = new ChapterSnapshotPhoneModal(this.app, this.panelEl, () => {
+				this.phoneModalHost = null;
+				if (!this.isDestroyed) {
+					this.destroy();
+				}
+			});
+			this.phoneModalHost.open();
+		}
 
 		this.setupWindowEvents();
 		this.buildHeader();
@@ -459,9 +477,14 @@ export class ChapterSnapshotPanel {
 	}
 
 	private getDefaultBannerText(): string {
-		return this.nativeSnapshotService.getActiveProvider?.() === 'fast-note-sync'
-			? t('snapshot.banner-cloud-retention')
-			: t('snapshot.banner-local-retention');
+		const provider = this.nativeSnapshotService.getActiveProvider?.();
+		if (provider === 'cloud-s3') {
+			return t('snapshot.banner-cloud-s3-retention');
+		}
+		if (provider === 'fast-note-sync') {
+			return t('snapshot.banner-cloud-retention');
+		}
+		return t('snapshot.banner-local-retention');
 	}
 
 	private buildBanner(): void {
@@ -674,19 +697,21 @@ export class ChapterSnapshotPanel {
 
 		// 倍速控制组
 		const speedGroup = replayToolbar.createDiv('wn-snapshot-replay-speed-group');
-		const speeds: ReplaySpeed[] = [1, 3, 5];
-		this.replaySpeedBtns = speeds.map((spd) => {
-			const btn = speedGroup.createEl('button', {
-				cls: `wn-snapshot-replay-speed-btn${spd === 1 ? ' is-active' : ''}`,
-				text: `${spd}x`
-			});
-			btn?.setAttribute?.('aria-label', `${spd}x ${t('snapshot.replay-speed')}`);
-			btn?.setAttribute?.('aria-pressed', String(spd === 1));
-			btn.onclick = () => {
+		this.replaySpeedDropdown = new SingleSelectDropdown({
+			container: speedGroup,
+			ariaLabel: t('snapshot.replay-speed'),
+			options: REPLAY_SPEEDS.map((spd) => ({
+				value: String(spd),
+				label: `${spd}x`
+			})),
+			value: '1',
+			onChange: (rawVal) => {
 				if (this.isReplayActionPending) return;
-				this.replayController?.setSpeed(spd);
-			};
-			return btn;
+				const parsed = Number(rawVal);
+				if (isReplaySpeed(parsed)) {
+					this.replayController?.setSpeed(parsed);
+				}
+			}
 		});
 
 		// 导出与恢复操作组（文字按钮）
@@ -764,9 +789,7 @@ export class ChapterSnapshotPanel {
 			this.replayScrubberEl.disabled = locked || !state || state.total <= 1;
 		}
 
-		for (const btn of this.replaySpeedBtns ?? []) {
-			btn.disabled = locked;
-		}
+		this.replaySpeedDropdown?.setDisabled(locked);
 
 		const hasCommittedFrame = Boolean(
 			!locked &&
@@ -890,8 +913,13 @@ export class ChapterSnapshotPanel {
 		this.cachedRightSnapshot = null;
 		this.diffResult = null;
 
+		this.leftDropdown?.close();
+		this.rightDropdown?.close();
+		this.replaySpeedDropdown?.setValue('1');
+
 		this.panelEl.addClass('is-replay');
 		this.panelEl.removeClass('is-single-view');
+		this.updateObservedContentRoot(null);
 		this.diffContainerEl.empty();
 		if (this.bannerTextEl) this.bannerTextEl.setText(t('snapshot.replay-hint'));
 		this.clearNavigation();
@@ -903,7 +931,8 @@ export class ChapterSnapshotPanel {
 			getScopeList: () => this.snapshotsListScope,
 			timerWindow: {
 				setTimeout: (fn, ms) => this.win.setTimeout(() => { void fn(); }, ms),
-				clearTimeout: (id) => this.win.clearTimeout(id)
+				clearTimeout: (id) => this.win.clearTimeout(id),
+				now: () => this.win.performance?.now?.() ?? Date.now()
 			},
 			onStateChange: (state) => this.onReplayStateChange(state),
 			onFrame: (frame) => this.onReplayFrame(frame),
@@ -928,6 +957,7 @@ export class ChapterSnapshotPanel {
 			this.replayController = null;
 		}
 
+		this.replaySpeedDropdown?.close();
 		this.panelEl.removeClass('is-replay');
 		this.renderGeneration++;
 		this.updatePresentationMode();
@@ -971,12 +1001,7 @@ export class ChapterSnapshotPanel {
 			this.replayScrubberEl?.setAttribute?.('aria-valuetext', label);
 		}
 
-		const speeds: ReplaySpeed[] = [1, 3, 5];
-		this.replaySpeedBtns.forEach((btn, i) => {
-			const active = speeds[i] === state.speed;
-			btn.toggleClass('is-active', active);
-			btn?.setAttribute?.('aria-pressed', String(active));
-		});
+		this.replaySpeedDropdown?.setValue(String(state.speed));
 	}
 
 	private getReplayAnchorTop(anchor: ReplayViewportAnchor): number | null {
@@ -1049,7 +1074,6 @@ export class ChapterSnapshotPanel {
 		this.committedReplayFrameMeta = { ...frame.meta };
 		this.committedReplayFrameIndex = frame.index;
 		this.updateReplayControlStates();
-		this.updateObservedContentRoot(content);
 		this.diffContainerEl.scrollTop = frame.mode === 'first' ? 0 : previousScrollTop;
 		this.replayAnchor = nextAnchor;
 		const nextAnchorTop = nextAnchor ? this.getReplayAnchorTop(nextAnchor) : null;
@@ -1305,7 +1329,7 @@ export class ChapterSnapshotPanel {
 
 		let statusLabel = '';
 		const activeScope = this.snapshotsListScope;
-		const isCloudActive = activeScope?.deviceId === 'fast-note-sync';
+		const isCloudActive = activeScope?.deviceId === 'fast-note-sync' || activeScope?.deviceId === 'cloud-s3';
 		const CLOUD_STATUS_MATCH_WINDOW_MS = 5 * 60 * 1000;
 		for (const ev of this.allJourneyEvents) {
 			if (ev.type === 'chapter.status_changed' && ev.snapshot) {
@@ -1317,12 +1341,16 @@ export class ChapterSnapshotPanel {
 					&& ref.path === meta.path
 					&& ref.deviceId === this.nativeSnapshotService.getOrCreateDeviceId();
 				const isCloudScopeMatched = isCloudActive
-					&& ref.provider === 'fast-note-sync'
+					&& (ref.provider === 'fast-note-sync' || ref.provider === 'cloud-s3')
 					&& Boolean(activeScope && matchesSnapshotRefScope(ref, activeScope));
-				let isCloudMatch = isCloudScopeMatched && ref.historyId === meta.key;
+				let isCloudMatch = isCloudScopeMatched && (
+					ref.provider === 'cloud-s3'
+						? getSnapshotRefKey(ref) === meta.key
+						: ref.historyId === meta.key
+				);
 				// 云端模式下：未回填 historyId 的云端打点，以及历史遗留的本地 file-recovery 打点，均在前后 5 分钟窗口内按时间最近自动关联状态标签
 				const allowTimeFallback = isCloudActive && (
-					(isCloudScopeMatched && ref.historyId === undefined) ||
+					(isCloudScopeMatched && ref.provider === 'fast-note-sync' && ref.historyId === undefined) ||
 					ref.provider === 'file-recovery'
 				);
 				if (!isCloudMatch && allowTimeFallback && ref.path === meta.path && meta.ts > 0) {
@@ -1354,7 +1382,8 @@ export class ChapterSnapshotPanel {
 	}
 
 	private async fetchSnapshotsMetaList(status: { deviceId: string; dbName: string }): Promise<NativeSnapshotMeta[]> {
-		const isCloudProvider = this.nativeSnapshotService.getActiveProvider?.() === 'fast-note-sync';
+		const activeProvider = this.nativeSnapshotService.getActiveProvider?.();
+		const isCloudProvider = activeProvider === 'fast-note-sync' || activeProvider === 'cloud-s3';
 		const scopes = getChapterSnapshotScopes(this.allJourneyEvents, this.chapterPath, this.journeyEventId);
 		if (isCloudProvider && this.chapterFile && !scopes.some(scope => scope.path === this.chapterFile?.path)) {
 			scopes.push({ path: this.chapterFile.path, from: 0, to: Infinity });
@@ -1419,7 +1448,9 @@ export class ChapterSnapshotPanel {
 							: status.status === 'not-ready'
 								? t('snapshot.recovery-not-ready')
 								: status.status === 'not-configured'
-									? t('snapshot.cloud-not-configured')
+									? status.provider === 'cloud-s3'
+										? t('snapshot.cloud-s3-not-configured')
+										: t('snapshot.cloud-not-configured')
 									: t('snapshot.recovery-unsupported')
 					);
 				}
@@ -1466,7 +1497,7 @@ export class ChapterSnapshotPanel {
 					this.snapshotUnavailableNotice = t('snapshot.missing-ref');
 				}
 			} else if (
-				postStatus.deviceId === 'fast-note-sync' &&
+				(postStatus.deviceId === 'fast-note-sync' || postStatus.deviceId === 'cloud-s3') &&
 				this.currentSnapshotRef?.provider === 'file-recovery' &&
 				typeof this.nativeSnapshotService.resolveCloudSnapshotByTimeAndDigest === 'function'
 			) {
@@ -1699,7 +1730,7 @@ export class ChapterSnapshotPanel {
 			if (cached.deviceId !== status.deviceId || cached.dbName !== status.dbName) return false;
 			const refKey = getSnapshotRefKey(ref);
 			if (ref && refKey === key && matchesSnapshotRefScope(ref, status)) {
-				return cached.path === ref.path && (ref.provider === 'fast-note-sync' || cached.ts === ref.ts);
+				return cached.path === ref.path && (ref.provider === 'fast-note-sync' || ref.provider === 'cloud-s3' || cached.ts === ref.ts);
 			}
 			if (
 				this.snapshotsListScope &&
@@ -1839,167 +1870,43 @@ export class ChapterSnapshotPanel {
 	}
 
 	private async renderDiffDom(generation: number, result = this.diffResult): Promise<void> {
-		const renderGen = (this.renderGeneration = (this.renderGeneration ?? 0) + 1);
-		const prevScrollTop = this.diffContainerEl.scrollTop ?? 0;
-		const prevScrollLeft = this.diffContainerEl.scrollLeft ?? 0;
-
-		const targets: HTMLElement[][] = [];
-		const content = (this.win as Window & { createDiv: typeof createDiv }).createDiv();
-		const yamlOpen = this.diffContainerEl.querySelector<HTMLDetailsElement>('details')?.open ?? false;
-
-		if (!result) {
-			return;
-		}
-
-		const isPhonePortrait = Boolean(this.isPhonePortrait);
-		const showOnlyDifferences = Boolean(this.showOnlyDifferences);
-		const isSingleView = Boolean(this.isSingleView);
-		const presentation = { isPhonePortrait, showOnlyDifferences, isSingleView };
-
-		const onlyFormattingChanges = showOnlyDifferences
-			&& !result.yamlDiff?.hasDifferences
-			&& !result.rows.some(row => row.type !== 'unchanged' && !isFormattingOnlyRow(row));
-		if (!result.hasDifferences || onlyFormattingChanges) {
-			const emptyMsg = content.createDiv('wn-snapshot-empty-msg');
-			const icon = emptyMsg.createSpan('wn-snapshot-empty-icon');
-			setIcon(icon, 'check-circle');
-			emptyMsg.createSpan({ text: t(result.hasDifferences ? 'snapshot.no-text-diff' : 'snapshot.no-diff') });
-		}
-
-		// YAML 属性差异（独立折叠展示）
-		if (result.yamlDiff && result.yamlDiff.hasDifferences) {
-			const yamlDetails = content.createEl('details', { cls: 'wn-snapshot-yaml-details' });
-			yamlDetails.open = yamlOpen;
-			const summary = yamlDetails.createEl('summary', { cls: 'wn-snapshot-yaml-summary' });
-			const yamlIcon = summary.createSpan('wn-snapshot-yaml-icon');
-			setIcon(yamlIcon, 'code');
-			summary.createSpan({ text: t('snapshot.yaml-attributes') });
-
-			yamlDetails.addEventListener('toggle', this.boundYamlToggle ?? (() => this.onYamlToggle()));
-			let yamlGroup: HTMLElement[] | null = null;
-			const yamlBody = yamlDetails.createDiv('wn-snapshot-yaml-body');
-			for (const change of result.yamlDiff.changes) {
-				if (!change.added && !change.removed) {
-					yamlGroup = null;
-					if (showOnlyDifferences) continue;
-				}
-				const lineEl = yamlBody.createDiv('wn-snapshot-yaml-line');
-				if (change.added) {
-					lineEl.addClass('is-added');
-					lineEl.createSpan({ cls: 'wn-snapshot-yaml-cue', text: '+' });
-				} else if (change.removed) {
-					lineEl.addClass('is-deleted');
-					lineEl.createSpan({ cls: 'wn-snapshot-yaml-cue', text: '-' });
-				} else {
-					lineEl.addClass('is-unchanged');
-					lineEl.createSpan({ cls: 'wn-snapshot-yaml-cue', text: ' ' });
-				}
-				lineEl.createSpan({ cls: 'wn-snapshot-yaml-text', text: change.value });
-				if (change.added || change.removed) {
-					if (!yamlGroup) { yamlGroup = []; targets.push(yamlGroup); }
-					yamlGroup.push(lineEl);
-				}
-			}
-		}
-
-		// 正文行结构化渲染
-		const rowsContainer = content.createDiv('wn-snapshot-rows-container');
-
-		for (let index = 0; index < result.rows.length; index++) {
-			if (index > 0 && index % 40 === 0) {
-				await new Promise<void>(resolve => this.win.setTimeout(resolve, 0));
-				if (generation !== this.diffGeneration || renderGen !== this.renderGeneration || this.isDestroyed) return;
-			}
-			this.renderDiffRow(rowsContainer, result.rows[index], targets, presentation);
-		}
-		if (generation !== this.diffGeneration || renderGen !== this.renderGeneration || this.isDestroyed) return;
-		this.cancelScrollRaf();
-		this.diffContainerEl.empty();
-		this.diffContainerEl.appendChild(content);
-		this.updateObservedContentRoot(content);
-		this.diffContainerEl.scrollTop = prevScrollTop;
-		this.diffContainerEl.scrollLeft = prevScrollLeft;
-		this.navigationTargets = targets;
-		this.invalidateNavigationLayout();
-		this.updateNavigationButtons();
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live facade keeps ChapterSnapshotPanel fields synced with tests
+		const self = this;
+		return renderDiffDomOp({
+			win: this.win,
+			doc: this.doc,
+			diffContainerEl: this.diffContainerEl,
+			get isPhonePortrait() { return self.isPhonePortrait; },
+			get showOnlyDifferences() { return self.showOnlyDifferences; },
+			get isSingleView() { return self.isSingleView; },
+			get isDestroyed() { return self.isDestroyed; },
+			get diffGeneration() { return self.diffGeneration; },
+			get renderGeneration() { return self.renderGeneration; },
+			set renderGeneration(v) { self.renderGeneration = v; },
+			get boundYamlToggle() { return self.boundYamlToggle; },
+			get navigationTargets() { return self.navigationTargets; },
+			set navigationTargets(v) { self.navigationTargets = v; },
+			onYamlToggle: () => this.onYamlToggle(),
+			cancelScrollRaf: () => this.cancelScrollRaf(),
+			updateObservedContentRoot: (root) => this.updateObservedContentRoot(root),
+			invalidateNavigationLayout: () => this.invalidateNavigationLayout(),
+			updateNavigationButtons: () => this.updateNavigationButtons(),
+			renderDiffRow: (container, row, targets, presentation) => this.renderDiffRow(container, row, targets, presentation)
+		}, generation, result);
 	}
 
 	private renderDiffRow(
 		container: HTMLElement,
 		row: AlignedDiffRow,
 		targets: HTMLElement[][] = [],
-		presentation?: { isPhonePortrait: boolean; showOnlyDifferences: boolean; isSingleView: boolean }
+		presentation?: DiffPresentationState
 	): void {
-		const isPhonePortrait = presentation ? presentation.isPhonePortrait : Boolean(this.isPhonePortrait);
-		const showOnlyDifferences = presentation ? presentation.showOnlyDifferences : Boolean(this.showOnlyDifferences);
-		const isSingleView = presentation ? presentation.isSingleView : Boolean(this.isSingleView);
-		const formattingOnly = isFormattingOnlyRow(row);
-		if (showOnlyDifferences && (row.type === 'unchanged' || formattingOnly)) return;
-		const single = isSingleView && !isPhonePortrait;
-		if (single && row.leftLines.length === 0) return;
-		const rowEl = container.createDiv(`wn-snapshot-row is-${row.type}`);
-		const cueEl = rowEl.createSpan('wn-snapshot-row-cue');
-		if (row.type === 'split') cueEl.setText(t('snapshot.split-cue'));
-		else if (row.type === 'merge') cueEl.setText(t('snapshot.merge-cue'));
-		else if (row.type === 'added') cueEl.setText('+');
-		else if (row.type === 'deleted') cueEl.setText('-');
-		else if (row.type === 'modified') cueEl.setText('~');
-		const leftSide = rowEl.createDiv(isPhonePortrait ? 'wn-snapshot-side wn-snapshot-side-unified' : 'wn-snapshot-side wn-snapshot-side-left');
-		const rightSide = isPhonePortrait ? leftSide : rowEl.createDiv('wn-snapshot-side wn-snapshot-side-right');
-		if (single) {
-			leftSide.setText(row.leftLines.join(''));
-			return;
-		}
-		if (row.type === 'unchanged') {
-			leftSide.appendChild(this.doc.createTextNode(row.leftLines.join('')));
-			if (rightSide !== leftSide) rightSide.appendChild(this.doc.createTextNode(row.rightLines.join('')));
-			return;
-		}
-		if (formattingOnly) {
-			rowEl.addClass('is-format-only');
-			cueEl.setText(t('snapshot.whitespace-cue'));
-			cueEl.setAttribute('aria-label', t('snapshot.whitespace-description'));
-			const leftLines = isPhonePortrait && row.rightLines.length > 0 ? row.rightLines : row.leftLines;
-			leftSide.setText(leftLines.join(''));
-			if (rightSide !== leftSide) rightSide.setText(row.rightLines.join(''));
-			targets.push([cueEl]);
-			return;
-		}
-		const register = (group: HTMLElement[]) => {
-			if (group.some(el => /\S/u.test(el.textContent ?? ''))) targets.push(group);
+		const effective = presentation ?? {
+			isPhonePortrait: Boolean(this.isPhonePortrait),
+			showOnlyDifferences: Boolean(this.showOnlyDifferences),
+			isSingleView: Boolean(this.isSingleView)
 		};
-		if (row.type === 'deleted' || row.type === 'added') {
-			const added = row.type === 'added';
-			const el = (added ? rightSide : leftSide).createEl(added ? 'ins' : 'del', { cls: added ? 'wn-diff-ins' : 'wn-diff-del' });
-			el.setText((added ? row.rightLines : row.leftLines).join(''));
-			targets.push([el]);
-			return;
-		}
-		const changes = row.charDiff;
-		if (!changes) {
-			rowEl.addClass('is-whole-rewrite');
-			const del = leftSide.createEl('del', { cls: 'wn-diff-del', text: row.leftLines.join('') });
-			const ins = rightSide.createEl('ins', { cls: 'wn-diff-ins', text: row.rightLines.join('') });
-			targets.push([ins, del]);
-		} else {
-			const onlyWhitespace = changes.filter(change => change.added || change.removed).every(change => !/\S/u.test(change.value));
-			let group: HTMLElement[] = [];
-			for (const chunk of changes) {
-				if (chunk.added || chunk.removed) {
-					const el = (chunk.added ? rightSide : leftSide).createEl(chunk.added ? 'ins' : 'del', { cls: chunk.added ? 'wn-diff-ins' : 'wn-diff-del', text: chunk.value });
-					group.push(el);
-				} else {
-					if (!onlyWhitespace) register(group);
-					group = [];
-					leftSide.appendChild(this.doc.createTextNode(chunk.value));
-					if (rightSide !== leftSide) rightSide.appendChild(this.doc.createTextNode(chunk.value));
-				}
-			}
-			if (onlyWhitespace) {
-				targets.push([cueEl]);
-			} else register(group);
-		}
-		if (row.exceedsLimit) rowEl.createSpan({ cls: 'wn-snapshot-limit-notice', text: t('snapshot.character-diff-limit') });
+		renderDiffRowOp(this.doc, container, row, targets, effective);
 	}
 
 	// ── 拖拽定位逻辑 ──
@@ -2133,6 +2040,14 @@ export class ChapterSnapshotPanel {
 		this.leftDropdown = null;
 		this.rightDropdown?.close();
 		this.rightDropdown = null;
+		this.replaySpeedDropdown?.close();
+		this.replaySpeedDropdown = null;
+
+		if (this.phoneModalHost) {
+			const modal = this.phoneModalHost;
+			this.phoneModalHost = null;
+			modal.closeSilently();
+		}
 
 		if (this.panelEl.parentNode) {
 			this.panelEl.parentNode.removeChild(this.panelEl);

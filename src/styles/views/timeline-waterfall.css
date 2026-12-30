@@ -75,7 +75,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-node-handle {
 }
 
 .wn-timeline-node-handle.is-sortable {
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 	touch-action: none;
 }
 
@@ -86,7 +86,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-node-handle {
 }
 
 .wn-timeline-node-handle.is-sortable:active {
-	cursor: grabbing;
+	cursor: var(--wn-cursor-grabbing, grabbing);
 }
 
 .wn-timeline-waterfall-layout.is-node-sorting .wn-timeline-waterfall-main {
@@ -165,7 +165,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 }
 
 .wn-timeline-node-time-text {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: color 0.15s ease;
 }
 
@@ -285,7 +285,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	align-items: center;
 	justify-content: center;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	border-radius: var(--radius-s, 4px);
 	flex-shrink: 0;
 	transition: color 0.15s ease, background-color 0.15s ease;
@@ -384,7 +384,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-waterfall-layout.is-node-sorting .wn
 	color: var(--text-normal);
 	text-align: justify;
 	white-space: pre-wrap;
-	cursor: text;
+	cursor: var(--wn-cursor-text, text);
 }
 
 
@@ -464,7 +464,7 @@ body:not(.native-scrollbars) .wn-timeline-item-desc-shell > .wn-timeline-item-de
 	box-shadow: none;
 	color: var(--text-muted);
 	opacity: 0.45;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	padding: 2px;
 	margin: 0;
 	width: 22px;
@@ -636,9 +636,9 @@ body .wn-timeline-cards-container .wn-corkboard-card-content .wn-corkboard-texta
 
 
 /* 侧边栏拖拽高亮 */
-body .wn-timeline-waterfall-layout .wn-timeline-waterfall-sidebar.drag-over,
-body .wn-timeline-waterfall-layout .wn-timeline-waterfall-sidebar.drag-over-chapter,
-body .wn-timeline-waterfall-layout .wn-timeline-waterfall-sidebar.drag-over-event {
+.wn-timeline-waterfall-layout .wn-timeline-waterfall-sidebar.drag-over,
+.wn-timeline-waterfall-layout .wn-timeline-waterfall-sidebar.drag-over-chapter,
+.wn-timeline-waterfall-layout .wn-timeline-waterfall-sidebar.drag-over-event {
 	background: color-mix(in srgb, var(--interactive-accent) 15%, var(--background-primary));
 	border-color: var(--interactive-accent);
 	border-style: dashed;
@@ -767,7 +767,7 @@ body:not(.is-phone, .is-tablet) .wn-timeline-waterfall-sidebar.is-pending-empty:
 	flex: 0 0 auto;
 	min-width: 0;
 	position: relative;
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 	box-sizing: border-box;
 	background: var(--background-secondary-alt);
 	border: 1px solid var(--background-modifier-border);
@@ -897,7 +897,7 @@ body:not(.is-phone) .wn-timeline-waterfall-sidebar.is-collapsed .wn-timeline-sid
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m, 4px) 0 0 var(--radius-m, 4px);
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	z-index: 101;
 	transition: opacity 0.2s, background 0.2s, color 0.2s;
 }
@@ -1003,7 +1003,7 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 	align-items: center;
 	justify-content: center;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	border-radius: var(--radius-s, 3px);
 	padding: 2px;
 	transition: color 0.15s ease, background 0.15s ease;
@@ -1113,7 +1113,6 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 /* wn-timeline-add-node-btn 样式已统一到上方 .wn-corkboard-new-chapter-btn 组 */
 
 /* Sidebar Unscheduled Header */
-/* Removed duplicate .wn-timeline-sidebar-header */
 
 .wn-timeline-sidebar-header>span {
 	display: flex;
@@ -1153,795 +1152,4 @@ body.is-tablet .wn-timeline-pending-quick-add > button.wn-timeline-pending-quick
 
 .wn-timeline-svg-layer-fg {
 	z-index: 10;
-}
-
-
-/* ========== Timeline form and utility styles (extracted from common.css) ========== */
-
-/* -- TimelineView / TimelineAddModal -- */
-
-.webnovel-tl-chapter-row-sm {
-	display: flex;
-	gap: 8px;
-	margin-bottom: 4px;
-	align-items: center;
-}
-
-.webnovel-tl-remove-btn-sm,
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-remove-btn-sm {
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--wn-status-failed) 14%, var(--background-primary));
-	color: var(--text-normal);
-	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 60%, var(--background-modifier-border));
-	cursor: pointer;
-	font-family: var(--font-interface);
-	font-size: 16px;
-	font-weight: 500;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-	box-sizing: border-box;
-}
-
-.webnovel-tl-add-btn-sm,
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-btn-sm {
-	width: 100%;
-	padding: 4px 10px;
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
-	color: var(--text-normal);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
-	cursor: pointer;
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-body);
-	font-weight: 500;
-	margin-top: 4px;
-}
-
-.webnovel-tl-desc-input-edit {
-	margin-bottom: 8px;
-	height: 60px;
-}
-
-.webnovel-tl-delete-event-btn,
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-delete-event-btn {
-	width: 100%;
-	padding: 6px 10px;
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--wn-status-failed) 14%, var(--background-primary));
-	color: var(--text-normal);
-	border: 1px solid color-mix(in srgb, var(--wn-status-failed) 60%, var(--background-modifier-border));
-	cursor: pointer;
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-body);
-	font-weight: 500;
-	margin-top: 8px;
-}
-
-.webnovel-tl-add-event-btn,
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-event-btn {
-	width: 100%;
-	padding: 6px 10px;
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
-	color: var(--text-normal);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 60%, var(--background-modifier-border));
-	cursor: pointer;
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-body);
-	font-weight: 500;
-	margin-top: 8px;
-}
-
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-btn-sm:hover,
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-add-event-btn:hover {
-	background: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
-	border-color: var(--interactive-accent);
-}
-
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-remove-btn-sm:hover,
-body :is(.wn-timeline-edit-form, .wn-timeline-modal-body) button.webnovel-tl-delete-event-btn:hover {
-	background: color-mix(in srgb, var(--wn-status-failed) 24%, var(--background-primary));
-	border-color: var(--wn-status-failed);
-}
-
-body .wn-timeline-edit-form :is(button.webnovel-tl-remove-btn-sm, button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn):focus-visible,
-body .wn-timeline-modal-body :is(button.webnovel-tl-remove-btn-sm, button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn):focus-visible {
-	outline: 2px solid var(--wn-control-focus);
-	outline-offset: 1px;
-}
-
-body:is(.is-phone, .is-tablet) .wn-timeline-edit-form button.webnovel-tl-remove-btn-sm,
-body:is(.is-phone, .is-tablet) .wn-timeline-modal-body button.webnovel-tl-remove-btn-sm {
-	width: 32px;
-	min-width: 32px;
-	height: 32px;
-	min-height: 32px;
-	padding: 0;
-	flex: 0 0 32px;
-}
-
-body:is(.is-phone, .is-tablet) .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn),
-body:is(.is-phone, .is-tablet) .wn-timeline-modal-body :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
-	width: auto;
-	max-width: 100%;
-	height: auto;
-	min-height: 30px;
-	padding: 4px 12px;
-	line-height: 1.3;
-	white-space: normal;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	box-sizing: border-box;
-}
-
-body.is-phone .wn-timeline-edit-form :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn),
-body.is-phone .wn-timeline-modal-body :is(button.webnovel-tl-add-btn-sm, button.webnovel-tl-delete-event-btn, button.webnovel-tl-add-event-btn) {
-	font-size: var(--wn-phone-font-control);
-}
-
-.wn-timeline-item-desc-shell.has-type-color {
-	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
-	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 32%, var(--background-modifier-border));
-	border-left: 3px solid var(--wn-timeline-type-color);
-}
-
-.wn-timeline-item-desc-shell.has-type-color:hover,
-.wn-timeline-item-desc-shell.has-type-color:focus-within {
-	border-color: var(--wn-timeline-type-color);
-	box-shadow: 0 0 0 1px var(--wn-timeline-type-color);
-}
-
-.wn-timeline-item-desc-shell .wn-timeline-item-type-row {
-	flex: 0 0 auto;
-	display: flex;
-	align-items: center;
-	justify-content: flex-start;
-	flex-wrap: wrap;
-	gap: 4px;
-	min-height: 26px;
-	box-sizing: border-box;
-	padding: 3px 8px 6px 10px;
-}
-
-.wn-timeline-item-desc-shell.has-continues-btn .wn-timeline-item-type-row {
-	padding-right: calc(var(--wn-timeline-item-action-space, 20px) + 4px);
-}
-
-.wn-timeline-pending-card.has-type-color {
-	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
-	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 32%, var(--background-modifier-border));
-	border-left: 3px solid var(--wn-timeline-type-color);
-}
-
-.wn-timeline-pending-card.has-type-color:hover,
-.wn-timeline-pending-card.has-type-color:focus-within {
-	border-color: var(--wn-timeline-type-color);
-	box-shadow: 0 0 0 1px var(--wn-timeline-type-color);
-}
-
-.wn-timeline-pending-card .wn-timeline-item-type-row {
-	display: flex;
-	align-items: center;
-	justify-content: flex-start;
-	flex-wrap: wrap;
-	gap: 4px;
-	padding: 2px 8px 6px 10px;
-}
-
-body .wn-timeline-item-type-row button.wn-timeline-item-type-badge,
-body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge {
-	flex: 0 0 auto;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	max-width: 100%;
-	height: auto;
-	min-height: 0;
-	padding: 1px 6px;
-	margin: 0;
-	box-sizing: border-box;
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-badge);
-	font-weight: 500;
-	line-height: 1.4;
-	border-radius: var(--radius-s);
-	color: var(--wn-timeline-type-color, var(--interactive-accent));
-	background: transparent;
-	background-color: transparent;
-	border: 1px solid var(--wn-timeline-type-color, var(--interactive-accent));
-	box-shadow: none;
-	cursor: pointer;
-	white-space: nowrap;
-}
-
-body .wn-timeline-item-type-row button.wn-timeline-item-type-badge:hover,
-body .wn-timeline-item-type-row button.wn-timeline-pending-type-badge:hover {
-	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 12%, transparent);
-	background-color: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 12%, transparent);
-	box-shadow: none;
-}
-
-.wn-timeline-item-continues-btn {
-	color: var(--text-muted);
-	cursor: pointer;
-	padding: 2px;
-	width: 18px;
-	height: 18px;
-	border-radius: var(--radius-s);
-	transition: opacity 0.2s, background-color 0.2s, color 0.2s;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-	margin-top: auto;
-	opacity: 0.85;
-}
-
-.wn-timeline-item-continues-btn svg {
-	width: 13px;
-	height: 13px;
-}
-
-.wn-timeline-item-continues-btn:hover,
-.wn-timeline-item-continues-btn:focus-visible {
-	opacity: 1;
-	color: var(--interactive-accent);
-	background: var(--background-modifier-hover);
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-grid {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin: 12px 0 16px;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	padding: 6px 12px;
-	height: auto;
-	border-radius: var(--radius-m);
-	border: 1px solid color-mix(in srgb, var(--wn-timeline-type-color, var(--background-modifier-border)) 40%, var(--background-modifier-border));
-	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--background-secondary)) 10%, var(--background-secondary));
-	color: var(--text-normal);
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-title);
-	cursor: pointer;
-	transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-chip:hover {
-	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 18%, var(--background-secondary));
-	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-chip.is-selected {
-	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
-	box-shadow: 0 0 0 1px var(--wn-timeline-type-color, var(--interactive-accent));
-	font-weight: 600;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-chip.is-untyped {
-	background: var(--background-secondary);
-	border-color: var(--background-modifier-border);
-	color: var(--text-muted);
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-dot {
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--wn-timeline-type-color, var(--interactive-accent));
-	flex-shrink: 0;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-custom {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding-top: 12px;
-	border-top: 1px solid var(--background-modifier-border);
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-custom-row {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-type-picker-input {
-	flex: 1;
-	min-width: 0;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-section {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	margin-top: 12px;
-	padding-top: 12px;
-	border-top: 1px solid var(--background-modifier-border);
-}
-
-.wn-timeline-lore-picker-modal .wn-timeline-lore-picker-section {
-	margin-top: 4px;
-	padding-top: 0;
-	border-top: none;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-selected {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-selected.is-empty {
-	display: none;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-selected-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 2px 8px;
-	height: auto;
-	border-radius: var(--radius-s);
-	border: 1px solid color-mix(in srgb, var(--interactive-accent) 40%, var(--background-modifier-border));
-	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-secondary));
-	color: var(--text-normal);
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-badge);
-	cursor: pointer;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-chip-remove {
-	color: var(--text-muted);
-	font-weight: 600;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-search {
-	width: 100%;
-	box-sizing: border-box;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-list {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	max-height: 200px;
-	overflow-y: auto;
-	padding: 4px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
-	background: var(--background-primary);
-}
-
-.wn-modal-scroll-body .wn-timeline-lore-picker-list {
-	max-height: none;
-	overflow-y: visible;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-option {
-	display: flex;
-	align-items: center;
-	justify-content: flex-start;
-	gap: 8px;
-	width: 100%;
-	height: auto;
-	padding: 5px 8px;
-	border: none;
-	border-radius: var(--radius-s);
-	background: transparent;
-	color: var(--text-normal);
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-title);
-	text-align: left;
-	box-shadow: none;
-	cursor: pointer;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-option:hover {
-	background: var(--background-modifier-hover);
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-option.is-selected {
-	background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
-	color: var(--interactive-accent);
-	font-weight: 500;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-check {
-	width: 14px;
-	text-align: center;
-	flex-shrink: 0;
-}
-
-.wn-timeline-type-picker-modal .wn-timeline-lore-picker-empty {
-	padding: 12px;
-	text-align: center;
-	color: var(--text-muted);
-	font-size: var(--wn-font-body);
-}
-
-
-/* Waterfall Left Span Gutter & Spanning Event Badges */
-.wn-timeline-waterfall-layout.is-node-sorting .wn-timeline-span-gutter,
-.wn-timeline-waterfall-layout.is-node-sorting .wn-timeline-add-span-row {
-	display: none;
-}
-
-.wn-timeline-add-span-row {
-	display: flex;
-	justify-content: flex-start;
-	align-items: center;
-	margin-top: 0;
-	margin-bottom: 12px;
-	margin-left: calc(8px - 20px - var(--wn-timeline-span-gutter-width, 0px));
-	padding-left: 0;
-	position: relative;
-	z-index: 3;
-}
-
-.wn-timeline-span-gutter {
-	position: absolute;
-	top: 0;
-	left: 0;
-	bottom: 0;
-	width: var(--wn-timeline-span-gutter-width, 0px);
-	pointer-events: none;
-	z-index: 2;
-}
-
-.wn-timeline-span-rail {
-	--wn-timeline-rail-accent: var(--wn-timeline-span-color, var(--text-muted));
-	position: absolute;
-	width: 20px;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 0;
-	pointer-events: auto;
-	cursor: pointer;
-	box-sizing: border-box;
-}
-
-.wn-timeline-span-rail-cap {
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--wn-timeline-rail-accent);
-	border: none;
-	flex-shrink: 0;
-	box-sizing: border-box;
-}
-
-.wn-timeline-span-rail-cap.is-start {
-	margin-bottom: 3px;
-}
-
-.wn-timeline-span-rail-cap.is-end {
-	margin-top: 3px;
-}
-
-.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-cap {
-	width: 6px;
-	height: 6px;
-	background: var(--background-primary);
-	border: 2px solid var(--wn-timeline-rail-accent);
-}
-
-.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-cap.is-start {
-	margin-top: 1px;
-	margin-bottom: 4px;
-}
-
-.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-cap.is-end {
-	margin-top: 4px;
-	margin-bottom: 1px;
-}
-
-.wn-timeline-span-rail-line {
-	flex: 1 1 0;
-	min-height: 0;
-	width: 4px;
-	border-radius: 2px;
-	background: color-mix(in srgb, var(--wn-timeline-rail-accent) 70%, transparent);
-	transition: background 0.15s ease, width 0.15s ease;
-}
-
-.wn-timeline-span-rail-line.is-before-label {
-	flex: 0 1 7px;
-	border-radius: 2px 2px 0 0;
-}
-
-.wn-timeline-span-rail-line.is-after-label {
-	flex: 1 1 0;
-	border-radius: 0 0 2px 2px;
-}
-
-.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-line {
-	width: 0;
-	background: transparent;
-	border-left: 2px dashed color-mix(in srgb, var(--wn-timeline-rail-accent) 75%, transparent);
-	border-radius: 0;
-}
-
-.wn-timeline-span-rail.is-hovered .wn-timeline-span-rail-line {
-	background: var(--wn-timeline-rail-accent);
-}
-
-.wn-timeline-span-rail.is-item-span.is-hovered .wn-timeline-span-rail-line {
-	background: transparent;
-	border-left-color: var(--wn-timeline-rail-accent);
-}
-
-.wn-timeline-span-rail-label {
-	flex: 0 1 auto;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	width: 20px;
-	max-height: min(180px, calc(100% - 36px));
-	padding: 4px 0;
-	box-sizing: border-box;
-	border-radius: var(--radius-s);
-	background: color-mix(in srgb, var(--wn-timeline-rail-accent) 16%, var(--background-primary));
-	border: 1px solid color-mix(in srgb, var(--wn-timeline-rail-accent) 45%, var(--background-modifier-border));
-	color: var(--text-normal);
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-body);
-	overflow: hidden;
-	pointer-events: auto;
-	cursor: pointer;
-}
-
-.wn-timeline-span-rail-label-text {
-	display: block;
-	flex: 0 1 auto;
-	min-height: 0;
-	line-height: 1;
-	writing-mode: vertical-rl;
-	text-orientation: mixed;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.wn-timeline-span-rail.is-item-span .wn-timeline-span-rail-label {
-	opacity: 0.85;
-	border-style: dashed;
-}
-
-.wn-timeline-span-rail.is-hovered .wn-timeline-span-rail-label {
-	background: color-mix(in srgb, var(--wn-timeline-rail-accent) 28%, var(--background-primary));
-	border-color: var(--wn-timeline-rail-accent);
-	opacity: 1;
-}
-
-.wn-timeline-node.is-span-highlighted > .wn-timeline-node-title {
-	color: var(--interactive-accent);
-}
-
-.wn-timeline-node.is-span-highlighted {
-	border-radius: var(--radius-s);
-	background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
-}
-
-/* ========== Timeline Projected Lore Evolution Cards ========== */
-.wn-timeline-item-desc-shell.is-lore-evolution {
-	cursor: pointer;
-	border-width: 1px;
-	border-style: dashed;
-}
-
-.wn-timeline-item-desc-shell.is-lore-evolution.is-state-evo {
-	--wn-timeline-type-color: var(--color-cyan);
-
-	background: color-mix(in srgb, var(--wn-timeline-type-color) 11%, var(--background-secondary-alt));
-	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
-	border-left-width: 1px;
-	border-left-style: dashed;
-}
-
-.wn-timeline-item-desc-shell.is-lore-evolution.is-relation-evo {
-	--wn-timeline-type-color: var(--color-pink);
-
-	background: color-mix(in srgb, var(--wn-timeline-type-color) 11%, var(--background-secondary-alt));
-	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
-	border-left-width: 1px;
-	border-left-style: dashed;
-}
-
-.wn-timeline-item-row.is-lore-evolution.is-exit-evo {
-	min-height: 0;
-	height: auto;
-}
-
-.wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo {
-	--wn-timeline-type-color: var(--wn-status-failed);
-
-	min-height: 0;
-	height: auto;
-	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
-	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
-	border-left-width: 1px;
-	border-left-style: dashed;
-}
-
-.wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo .wn-timeline-item-type-row.is-evo-top {
-	padding: 6px 10px;
-	min-height: 34px;
-}
-
-.wn-timeline-item-desc-shell.is-lore-evolution:hover,
-.wn-timeline-item-desc-shell.is-lore-evolution:focus-visible {
-	border-style: solid;
-	border-left-style: solid;
-	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
-	outline: none;
-}
-
-.wn-timeline-item-desc-shell .wn-timeline-item-type-row.is-evo-top {
-	padding: 6px 10px 2px;
-	min-height: 30px;
-	flex-wrap: nowrap;
-	overflow: hidden;
-}
-
-.wn-timeline-item-type-row.is-evo-top .wn-lore-badge {
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.wn-timeline-item-desc.is-lore-evolution {
-	cursor: pointer;
-	white-space: normal;
-	text-align: left;
-	padding-top: 4px;
-	padding-bottom: 8px;
-}
-
-.wn-timeline-evo-chips {
-	display: flex;
-	flex-direction: column;
-	gap: 5px;
-	width: 100%;
-}
-
-.wn-timeline-evo-chip {
-	--wn-evo-accent: var(--wn-timeline-type-color, var(--interactive-accent));
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	width: 100%;
-	box-sizing: border-box;
-	padding: 5px 8px;
-	border-radius: var(--radius-s);
-	border: none;
-	background: color-mix(in srgb, var(--background-primary) 54%, transparent);
-	color: var(--text-normal);
-	font-family: var(--font-interface);
-	font-size: var(--wn-font-badge);
-	line-height: 1.4;
-}
-
-.wn-timeline-evo-chip.is-rel {
-	flex-direction: row;
-	align-items: baseline;
-	flex-wrap: wrap;
-	gap: 4px 6px;
-}
-
-.wn-timeline-evo-chip.is-removed .wn-evo-key:only-child {
-	text-decoration: line-through;
-	color: var(--text-faint);
-}
-
-.wn-evo-key {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	font-size: var(--wn-font-badge);
-	line-height: 1.3;
-	color: var(--text-muted);
-}
-
-.wn-evo-key::before {
-	content: '';
-	width: 4px;
-	height: 4px;
-	border-radius: 999px;
-	background: var(--wn-evo-accent, var(--interactive-accent));
-	opacity: 0.78;
-	flex-shrink: 0;
-}
-
-.wn-evo-flow {
-	display: block;
-	font-size: var(--wn-font-badge);
-	line-height: 1.45;
-	color: var(--text-normal);
-	overflow-wrap: anywhere;
-}
-
-.wn-timeline-evo-chip.is-rel .wn-evo-flow,
-.wn-trajectory-evo-chip.is-rel .wn-evo-flow {
-	display: inline;
-	flex: 1 1 120px;
-	min-width: 0;
-}
-
-.wn-evo-old {
-	color: var(--text-muted);
-	opacity: 0.85;
-}
-
-.wn-evo-lead {
-	display: inline;
-	white-space: nowrap;
-}
-
-.wn-evo-chevron {
-	display: inline-flex;
-	align-items: center;
-	vertical-align: -1.5px;
-	margin: 0 3px 0 4px;
-	color: var(--wn-evo-accent, var(--interactive-accent));
-	line-height: 1;
-}
-
-.wn-evo-chevron svg {
-	width: 11px;
-	height: 11px;
-	stroke-width: 2.25px;
-}
-
-.wn-evo-new {
-	color: var(--text-normal);
-	font-weight: 600;
-}
-
-.wn-evo-anchor {
-	display: inline-flex;
-	align-items: center;
-	padding: 0 5px;
-	border-radius: 4px;
-	font-size: var(--wn-font-badge);
-	font-weight: 600;
-	line-height: 1.4;
-	color: color-mix(in srgb, var(--wn-evo-accent, var(--interactive-accent)) 76%, var(--text-normal));
-	background: color-mix(in srgb, var(--wn-evo-accent, var(--interactive-accent)) 12%, transparent);
-	white-space: nowrap;
-}
-
-.wn-evo-removed {
-	text-decoration: line-through;
-	color: var(--text-faint);
-	font-size: var(--wn-font-badge);
-}
-
-.wn-timeline-item-type-row .wn-timeline-evo-kind-badge {
-	margin: 0;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex-shrink: 0;
-	white-space: nowrap;
-	line-height: 1.35;
-	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 12%, transparent);
-	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
-	color: var(--wn-timeline-type-color, var(--interactive-accent));
 }

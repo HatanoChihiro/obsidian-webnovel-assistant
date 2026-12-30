@@ -85,7 +85,7 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 }
 
 .wn-corkboard-switch-novel {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	color: var(--text-muted);
 	transition: color 0.15s ease;
 }
@@ -163,7 +163,7 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	min-width: 0;
 	flex: 0 1 auto;
 }
@@ -177,7 +177,7 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 
 .wn-corkboard-card-title-edit {
 	opacity: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: opacity 0.2s ease;
 	display: flex;
 	align-items: center;
@@ -201,7 +201,7 @@ body.is-phone .wn-corkboard-container.wn-workbench-container:not(.is-timeline-mo
 	color: var(--text-muted);
 	white-space: nowrap;
 	flex-shrink: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 body .wn-corkboard-card input.wn-corkboard-title-input {
@@ -218,14 +218,14 @@ body .wn-corkboard-card input.wn-corkboard-title-input {
 
 body .wn-corkboard-card input.wn-corkboard-title-input:disabled {
 	opacity: 0.6;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 
 .wn-corkboard-card-content {
 	flex: 1;
 	padding: 12px;
-	cursor: text;
+	cursor: var(--wn-cursor-text, text);
 	position: relative;
 	min-height: 60px;
 	overflow-y: auto;
@@ -333,7 +333,7 @@ body .wn-corkboard-card-content .wn-corkboard-textarea:focus {
 	border: 1px solid transparent;
 	color: var(--text-muted);
 	padding: 5px 14px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: all 0.2s ease;
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-heading);
@@ -360,4 +360,14 @@ body .wn-corkboard-card-content .wn-corkboard-textarea:focus {
 	color: var(--text-normal);
 	font-weight: 600;
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Badges for Corkboard Cards */
+.wn-corkboard-card-badges {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+	align-items: center;
+	transform: translateY(-2px);
+	overflow: hidden;
 }

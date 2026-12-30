@@ -58,6 +58,7 @@
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
+	gap: 6px;
 	padding: 4px 8px;
 	border-bottom: 1px solid var(--wn-note-card-header-border, rgba(0, 0, 0, 0.1));
 	background-color: var(--wn-note-card-header-bg, rgba(0, 0, 0, 0.05));
@@ -66,6 +67,6 @@
 .webnovel-immersive-note-close {
 	font-size: 1.2em;
 	line-height: 1;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	padding: 0 4px;
 }

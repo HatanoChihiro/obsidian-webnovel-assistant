@@ -13,6 +13,7 @@ import type { TimelineManager } from '../../services/TimelineManager';
 import type { TimelineEntry } from '../../services/timeline/TimelineModel';
 import type { WebNovelAssistantPlugin } from '../../types/plugin';
 import { smartLocateAndHighlight } from '../../utils/leaf';
+import { isExplicitSingleFileLoreContent, isSingleFileLoreFrontmatter } from '../../utils/validation';
 import { injectSoftBreakIndentPlaceholders } from '../../utils/softBreakIndent';
 import { createCardImportanceButton } from './CardImportanceButton';
 import type { LoreEditTabId } from '../LoreEditModal';
@@ -47,6 +48,7 @@ interface LoreFileSnapshot {
 	lines: string[];
 	metadata: CachedMetadata | null;
 	sections: Map<string, { start: number; end: number }>;
+	isExplicitSingleFile: boolean;
 }
 
 /** Shared only during a card-render batch; the caller clears it when the batch ends. */
@@ -244,8 +246,11 @@ export class LoreCardRenderer {
 		const read = app.vault.cachedRead(file).then(content => {
 			const metadata = app.metadataCache.getFileCache(file);
 			const lines = content.split('\n');
-			const sections = LoreCardRenderer.parseLoreSectionsFromLines(lines);
-			return { content, lines, metadata, sections };
+			const isExplicitSingleFile = isExplicitSingleFileLoreContent(content, metadata?.frontmatter);
+			const sections = isExplicitSingleFile
+				? new Map<string, { start: number; end: number }>()
+				: LoreCardRenderer.parseLoreSectionsFromLines(lines);
+			return { content, lines, metadata, sections, isExplicitSingleFile };
 		});
 		if (mtime > 0) reads?.set(file, { mtime, generation, read });
 		try {
@@ -629,6 +634,10 @@ export class LoreCardRenderer {
 			card.setAttribute('draggable', 'true');
 			card.setAttribute('data-lore-heading', entry.heading);
 			card.addEventListener('dragstart', (e) => {
+				if (card.getAttribute('draggable') !== 'true') {
+					e.preventDefault();
+					return;
+				}
 				if (e.dataTransfer) {
 					e.dataTransfer.effectAllowed = 'all';
 					const mime = options.dragDataMimeType || 'application/wn-lore-heading';
@@ -657,6 +666,12 @@ export class LoreCardRenderer {
 
 			// 找到词条对应的行号，并分屏打开
 			const fileCache = plugin.app.metadataCache.getFileCache(entry.file);
+			if (isSingleFileLoreFrontmatter(fileCache?.frontmatter)) {
+				await smartLocateAndHighlight(plugin.app, entry.file, [`# ${entry.heading}`, entry.heading], {
+					splitIfNew: true
+				});
+				return;
+			}
 			let fallbackLine: number | undefined;
 			if (fileCache && fileCache.headings) {
 				for (const h of fileCache.headings) {

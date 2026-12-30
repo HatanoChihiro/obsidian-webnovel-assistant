@@ -133,3 +133,93 @@ export function isExcludedFromWordCount(frontmatter?: Record<string, unknown> | 
 	const val = frontmatter['exclude-word-count'];
 	return val === true || val === 'true';
 }
+
+export const SINGLE_LORE_FRONTMATTER_KEY = 'single-lore';
+export const SINGLE_LORE_FRONTMATTER_ALIASES = ['single-lore', '单文件设定', '單文件設定'] as const;
+
+/**
+ * 判断 Frontmatter 是否已显式声明 single-lore 属性（无论 true/false）
+ */
+export function hasExplicitSingleLoreProperty(frontmatter?: Record<string, unknown> | null): boolean {
+	if (!frontmatter || typeof frontmatter !== 'object') return false;
+	for (const key of SINGLE_LORE_FRONTMATTER_ALIASES) {
+		if (Object.prototype.hasOwnProperty.call(frontmatter, key) && frontmatter[key] !== undefined) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * 判断 Frontmatter 是否标记为单文件设定（允许正文内使用 ## 二级标题而不被拆分）
+ */
+export function isSingleFileLoreFrontmatter(frontmatter?: Record<string, unknown> | null): boolean {
+	if (!frontmatter || typeof frontmatter !== 'object') return false;
+	for (const key of SINGLE_LORE_FRONTMATTER_ALIASES) {
+		const val = frontmatter[key];
+		if (val === true || val === 'true') return true;
+	}
+	return false;
+}
+
+/**
+ * 从 Markdown 原文头部提取 frontmatter 原文块
+ */
+function extractFrontmatterBlock(content: string): string | null {
+	if (!content || (!content.startsWith('---\n') && !content.startsWith('---\r\n'))) {
+		return null;
+	}
+	const endMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+	return endMatch ? endMatch[1] : null;
+}
+
+/**
+ * 从 Markdown 原文头部解析 single-lore 属性值（无外部 YAML 解析器依赖，避免 metadataCache 延迟时的瞬态误判）
+ */
+export function parseFrontmatterRecordFromContent(content: string): Record<string, unknown> | null {
+	const block = extractFrontmatterBlock(content);
+	if (!block) return null;
+	const result: Record<string, unknown> = {};
+	for (const rawLine of block.split(/\r?\n/)) {
+		const line = rawLine.trim();
+		if (!line || line.startsWith('#')) continue;
+		const match = line.match(/^(?:'([^']+)'|"([^"]+)"|([^:\s]+))\s*:\s*(.*)$/);
+		if (!match) continue;
+		const key = match[1] || match[2] || match[3];
+		const rawVal = match[4].trim().replace(/^['"]|['"]$/g, '');
+		if (rawVal === 'true') result[key] = true;
+		else if (rawVal === 'false') result[key] = false;
+		else result[key] = rawVal;
+	}
+	return Object.keys(result).length > 0 ? result : null;
+}
+
+/**
+ * 结合 metadataCache 与原文 frontmatter 判断文件是否显式标记为单文件设定
+ */
+export function isExplicitSingleFileLoreContent(
+	content: string,
+	frontmatter?: Record<string, unknown> | null
+): boolean {
+	if (isSingleFileLoreFrontmatter(frontmatter)) return true;
+	if (hasExplicitSingleLoreProperty(frontmatter)) return false;
+	const parsed = parseFrontmatterRecordFromContent(content);
+	return isSingleFileLoreFrontmatter(parsed);
+}
+
+/**
+ * 判断单文件设定文档在移除 frontmatter 与可选顶层 # 标题后是否包含实质正文
+ * （用于自动补写 single-lore: true 时跳过刚新建的空白文档）
+ */
+export function hasMeaningfulSingleLoreBody(content: string): boolean {
+	if (!content) return false;
+	let body = content;
+	if (body.startsWith('---\n') || body.startsWith('---\r\n')) {
+		const endMatch = body.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
+		if (endMatch) {
+			body = body.slice(endMatch[0].length);
+		}
+	}
+	body = body.replace(/^\s*#\s+[^\n]*(?:\r?\n|$)/, '');
+	return body.trim().length > 0;
+}

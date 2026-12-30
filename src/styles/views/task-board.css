@@ -240,7 +240,7 @@
 	border: 1px solid transparent;
 	border-radius: 4px;
 	box-shadow: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	margin-right: 0;
 	color: var(--text-normal);
 	transition: background-color 0.15s ease, border-color 0.15s ease;

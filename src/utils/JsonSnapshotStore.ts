@@ -6,8 +6,10 @@ import { Logger } from './Logger';
 export interface JsonSnapshotStoreOptions<T> {
 	/**
 	 * Function to perform physical disk write using immutable serialized content.
+	 * Returning `false` signals a controlled abort/guard block without advancing
+	 * `lastPersistedContent` or `persistedVersion` (waiters still resolve cleanly).
 	 */
-	write: (serializedContent: string) => Promise<void>;
+	write: (serializedContent: string) => Promise<void | boolean>;
 
 	/**
 	 * Optional custom serializer. Defaults to JSON.stringify.
@@ -64,6 +66,7 @@ export class JsonSnapshotStore<T> {
 	private _isWriting = false;
 	private drainScheduled = false;
 	private lastPersistedContent: string | null = null;
+	private blockedWriteCount = 0;
 
 	private waiters: SnapshotWaiter[] = [];
 
@@ -77,18 +80,46 @@ export class JsonSnapshotStore<T> {
 	 * Coalesces multiple markDirty calls into the next logical target version.
 	 */
 	markDirty(): void {
-		this.latestRequestedVersion = Math.max(
-			this.persistedVersion,
+		this.latestRequestedVersion = this.getMutationVersion() + 1;
+	}
+
+	/**
+	 * Return the highest mutation/persistence version observed so far.
+	 * Callers can capture this before an async write and pass it to
+	 * `markCleanIfVersionUnchanged()` after the write finishes.
+	 */
+	getMutationVersion(): number {
+		return Math.max(
+			this.latestRequestedVersion,
+			this.pendingVersion,
 			this.inFlightVersion,
-			this.pendingVersion
-		) + 1;
+			this.persistedVersion
+		);
+	}
+
+	/**
+	 * Mark the store as clean only if no newer mutation/write occurred since `expectedVersion`.
+	 */
+	markCleanIfVersionUnchanged(expectedVersion: number, data?: T, preSerialized?: string): boolean {
+		if (
+			this._isWriting ||
+			this.pendingContent !== null ||
+			this.getMutationVersion() !== expectedVersion
+		) {
+			return false;
+		}
+		this.markClean(data, preSerialized);
+		return true;
 	}
 
 	/**
 	 * Mark the store as clean (e.g. after loading initial clean state from disk).
+	 * Pass `preSerialized` when the caller already has the JSON string to avoid duplicate serialization.
 	 */
-	markClean(data?: T): void {
-		if (data !== undefined) {
+	markClean(data?: T, preSerialized?: string): void {
+		if (typeof preSerialized === 'string') {
+			this.lastPersistedContent = preSerialized;
+		} else if (data !== undefined) {
 			this.lastPersistedContent = this.serializeFn(data);
 		} else if (this.options.getSnapshot) {
 			this.lastPersistedContent = this.serializeFn(this.options.getSnapshot());
@@ -231,6 +262,7 @@ export class JsonSnapshotStore<T> {
 				break;
 			}
 
+			const blockedBefore = this.blockedWriteCount;
 			const promise = new Promise<void>((resolve, reject) => {
 				this.waiters.push({ targetVersion, resolve, reject });
 			});
@@ -240,6 +272,12 @@ export class JsonSnapshotStore<T> {
 			}
 
 			await promise;
+
+			// If the write was intentionally blocked (returned false) and no newer work is queued,
+			// stop flushing instead of spinning forever on the unchanged unpersisted version.
+			if (this.blockedWriteCount > blockedBefore && !this._isWriting && this.pendingContent === null) {
+				break;
+			}
 
 			// If new mutations occurred while awaiting, capture fresh snapshot if possible
 			this.captureDirtySnapshot();
@@ -281,14 +319,18 @@ export class JsonSnapshotStore<T> {
 		this.inFlightContent = contentToWrite;
 
 		try {
-			await this.options.write(contentToWrite);
-			this.lastPersistedContent = contentToWrite;
-			this.persistedVersion = versionToWrite;
+			const writeResult = await this.options.write(contentToWrite);
+			if (writeResult === false) {
+				this.blockedWriteCount++;
+			} else {
+				this.lastPersistedContent = contentToWrite;
+				this.persistedVersion = versionToWrite;
 
-			try {
-				this.options.onSuccess?.(contentToWrite);
-			} catch (e) {
-				Logger.error('[JsonSnapshotStore] onSuccess callback error:', e);
+				try {
+					this.options.onSuccess?.(contentToWrite);
+				} catch (e) {
+					Logger.error('[JsonSnapshotStore] onSuccess callback error:', e);
+				}
 			}
 
 			this.resolveWaiters(versionToWrite);

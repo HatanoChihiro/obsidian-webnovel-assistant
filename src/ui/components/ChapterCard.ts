@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../services/PluginNoticeService';
 import type { App, TFile } from 'obsidian';
 import { Menu, setIcon, setTooltip } from 'obsidian';
 import { t } from '../../i18n';
@@ -29,6 +29,28 @@ export interface ChapterCardOptions {
 }
 
 export class ChapterCard {
+	private static pendingWrites = new Map<string, Promise<void>>();
+
+	private static trackPendingWrite(filePath: string, task: () => Promise<void>): Promise<void> {
+		const prev = this.pendingWrites.get(filePath);
+		const run = prev ? prev.catch(() => undefined).then(task) : task();
+		const tracked = run.catch(() => undefined).finally(() => {
+			if (this.pendingWrites.get(filePath) === tracked) {
+				this.pendingWrites.delete(filePath);
+			}
+		});
+		this.pendingWrites.set(filePath, tracked);
+		return run;
+	}
+
+	private static async waitForPendingWrite(filePath: string): Promise<void> {
+		while (true) {
+			const pending = this.pendingWrites.get(filePath);
+			if (!pending) return;
+			await pending;
+		}
+	}
+
 	static render(
 		grid: HTMLElement,
 		file: TFile,
@@ -79,6 +101,17 @@ export class ChapterCard {
 
 		titleEl.onclick = () => {
 			void (async () => {
+				const activeSynopsisEditor = card.querySelector<HTMLElement>(
+					'.wn-corkboard-textarea, .wn-sticky-note-paragraph-editor'
+				);
+				if (activeSynopsisEditor) {
+					activeSynopsisEditor.blur();
+				}
+				const pendingPath = file.path;
+				await ChapterCard.waitForPendingWrite(pendingPath);
+				if (file.path !== pendingPath) {
+					await ChapterCard.waitForPendingWrite(file.path);
+				}
 				const targetLeaf = getLeafForFileNavigation(app, file);
 				await openFileAndFocus(app, targetLeaf, file);
 			})();
@@ -105,32 +138,34 @@ export class ChapterCard {
 							try {
 								if (onSaveStateChange) onSaveStateChange(true);
 								if (!plugin.writingJourneyService?.changeChapterStatus) {
-									showPluginNotice(t('corkboard.status-update-failed'));
+									showWarningNotice(t('corkboard.status-update-failed'));
 									return;
 								}
-								const res = await plugin.writingJourneyService.changeChapterStatus({
-									file,
-									toStatus: s,
-									bookPath: currentBookPath
+								await this.trackPendingWrite(file.path, async () => {
+									const res = await plugin.writingJourneyService!.changeChapterStatus({
+										file,
+										toStatus: s,
+										bookPath: currentBookPath
+									});
+									if (!res.success) {
+										showWarningNotice(t('corkboard.status-update-failed'));
+										return;
+									}
+									if (res.changed) {
+										status = s;
+										statusEl.setText(getCorkboardStatusText(s));
+										showPluginNotice(t('corkboard.status-updated', { status: getCorkboardStatusText(s) }));
+										if (res.snapshotError) {
+											showWarningNotice(t('snapshot.notice-unavailable'));
+										}
+										if (res.journeyError) {
+											showWarningNotice(t('snapshot.journey-save-failed'));
+										}
+									}
 								});
-								if (!res.success) {
-									showPluginNotice(t('corkboard.status-update-failed'));
-									return;
-								}
-								if (res.changed) {
-									status = s;
-									statusEl.setText(getCorkboardStatusText(s));
-									showPluginNotice(t('corkboard.status-updated', { status: getCorkboardStatusText(s) }));
-									if (res.snapshotError) {
-										showPluginNotice(t('snapshot.notice-unavailable'));
-									}
-									if (res.journeyError) {
-										showPluginNotice(t('snapshot.journey-save-failed'));
-									}
-								}
 							} catch (err) {
 								console.error(err);
-								showPluginNotice(t('corkboard.status-update-failed'));
+								showWarningNotice(t('corkboard.status-update-failed'));
 							} finally {
 								window.setTimeout(() => {
 									if (onSaveStateChange) onSaveStateChange(false);
@@ -149,13 +184,15 @@ export class ChapterCard {
 			onToggle: async (newImportant) => {
 				if (onSaveStateChange) onSaveStateChange(true);
 				try {
-					await app.fileManager.processFrontMatter(file, (fm) => {
-						if (newImportant) {
-							(fm as Record<string, unknown>)['important'] = true;
-						} else {
-							delete (fm as Record<string, unknown>)['important'];
-							delete (fm as Record<string, unknown>)['重要'];
-						}
+					await this.trackPendingWrite(file.path, async () => {
+						await app.fileManager.processFrontMatter(file, (fm) => {
+							if (newImportant) {
+								(fm as Record<string, unknown>)['important'] = true;
+							} else {
+								delete (fm as Record<string, unknown>)['important'];
+								delete (fm as Record<string, unknown>)['重要'];
+							}
+						});
 					});
 				} catch (err) {
 					Logger.error('[ChapterCard] Failed to toggle chapter importance:', err);
@@ -321,14 +358,16 @@ export class ChapterCard {
 				// 保存到 Markdown 属性中
 				try {
 					if (onSaveStateChange) onSaveStateChange(true);
-					await app.fileManager.processFrontMatter(file, (fm) => {
-						// 默认使用 synopsis 字段
-						(fm as Record<string, unknown>)['synopsis'] = newValue;
+					await this.trackPendingWrite(file.path, async () => {
+						await app.fileManager.processFrontMatter(file, (fm) => {
+							// 默认使用 synopsis 字段
+							(fm as Record<string, unknown>)['synopsis'] = newValue;
+						});
 					});
 					showPluginNotice(t('common.synopsis-saved', { name: file.basename }));
 				} catch (err) {
 					console.error(err);
-					showPluginNotice(t('corkboard.synopsis-save-failed'));
+					showWarningNotice(t('corkboard.synopsis-save-failed'));
 				} finally {
 					window.setTimeout(() => {
 						if (onSaveStateChange) onSaveStateChange(false);
@@ -393,7 +432,7 @@ export class ChapterCard {
 			// 检查非法字符
 			const illegalChars = /[\\/:*?"<>|]/g;
 			if (illegalChars.test(newTitle)) {
-				showPluginNotice(t('corkboard.rename-failed'));
+				showWarningNotice(t('corkboard.rename-failed'));
 				input.remove();
 				titleEl.show();
 				editIcon.show();
@@ -406,7 +445,7 @@ export class ChapterCard {
 			// 检查是否存在同名文件
 			const existFile = app.vault.getAbstractFileByPath(targetPath);
 			if (existFile) {
-				showPluginNotice(t('corkboard.rename-failed'));
+				showWarningNotice(t('corkboard.rename-failed'));
 				input.remove();
 				titleEl.show();
 				editIcon.show();
@@ -417,14 +456,16 @@ export class ChapterCard {
 
 			try {
 				if (onSaveStateChange) onSaveStateChange(true);
-				await app.fileManager.renameFile(file, targetPath);
+				await this.trackPendingWrite(file.path, async () => {
+					await app.fileManager.renameFile(file, targetPath);
+				});
 
 				// 成功后更新 DOM
 				titleEl.setText(newTitle);
 				showPluginNotice(t('corkboard.rename-success'));
 			} catch (err) {
 				console.error("[ChapterCard] rename failed:", err);
-				showPluginNotice(t('corkboard.rename-failed'));
+				showWarningNotice(t('corkboard.rename-failed'));
 			} finally {
 				input.remove();
 				titleEl.show();

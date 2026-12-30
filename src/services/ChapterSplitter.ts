@@ -1,4 +1,4 @@
-import { showPluginNotice } from './PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from './PluginNoticeService';
 import { MarkdownView, TFile, type App, type Editor, type TFolder } from 'obsidian';
 import { Logger } from '../utils/Logger';
 import { t } from '../i18n';
@@ -505,18 +505,18 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 	activeFiles.add(initialFile);
 	try {
 		if (editor.somethingSelected()) {
-			showPluginNotice(t('notice.split-chapter-no-selection'));
+			showWarningNotice(t('notice.split-chapter-no-selection'));
 			return false;
 		}
 		const selections = editor.listSelections();
 		if (selections.length > 1) {
-			showPluginNotice(t('notice.split-chapter-no-selection'));
+			showWarningNotice(t('notice.split-chapter-no-selection'));
 			return false;
 		}
 		if (selections.length === 1) {
 			const sel = selections[0];
 			if (sel.anchor.line !== sel.head.line || sel.anchor.ch !== sel.head.ch) {
-				showPluginNotice(t('notice.split-chapter-no-selection'));
+				showWarningNotice(t('notice.split-chapter-no-selection'));
 				return false;
 			}
 		}
@@ -528,9 +528,9 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 		const analysis = analyzeSplitContent(initialContent, cursorOffset);
 		if (!analysis.canSplit) {
 			if (analysis.rejectReason === 'frontmatter' || analysis.rejectReason === 'malformed-frontmatter') {
-				showPluginNotice(t('notice.split-chapter-invalid-cursor'));
+				showWarningNotice(t('notice.split-chapter-invalid-cursor'));
 			} else if (analysis.rejectReason === 'empty-body') {
-				showPluginNotice(t('notice.split-chapter-empty-body'));
+				showWarningNotice(t('notice.split-chapter-empty-body'));
 			}
 			return false;
 		}
@@ -562,7 +562,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			}
 			const validation = validateChapterBasename(chosenName, app, folder);
 			if (!validation.valid || !validation.basename) {
-				showPluginNotice(t(validation.errorKey ?? 'modal.split-chapter-invalid-chars'));
+				showWarningNotice(t(validation.errorKey ?? 'modal.split-chapter-invalid-chars'));
 				return false;
 			}
 			targetBaseName = validation.basename;
@@ -599,7 +599,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 				const chosenName = typeof choice === 'string' ? choice : choice.basename;
 				const validation = validateChapterBasename(chosenName, app, folder);
 				if (!validation.valid || !validation.basename) {
-					showPluginNotice(t(validation.errorKey ?? 'modal.split-chapter-invalid-chars'));
+					showWarningNotice(t(validation.errorKey ?? 'modal.split-chapter-invalid-chars'));
 					return false;
 				}
 				targetBaseName = validation.basename;
@@ -621,7 +621,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			templateContent = resolved;
 		} catch (templateError) {
 			Logger.error('[ChapterSplitter] Failed to resolve chapter template:', templateError);
-			showPluginNotice(t('notice.split-chapter-create-failed', { error: String(templateError) }));
+			showWarningNotice(t('notice.split-chapter-create-failed', { error: String(templateError) }));
 			return false;
 		}
 
@@ -634,7 +634,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			await view.save();
 		} catch (saveError) {
 			Logger.error('[ChapterSplitter] Failed to save source before split:', saveError);
-			showPluginNotice(t('notice.split-chapter-save-before-split-failed'));
+			showWarningNotice(t('notice.split-chapter-save-before-split-failed'));
 			return false;
 		}
 
@@ -657,7 +657,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 				appliedCascadeOps = freshPlan.operations;
 			} catch (renameErr) {
 				Logger.error('[ChapterSplitter] Failed to cascade rename subsequent chapters:', renameErr);
-				showPluginNotice(t('notice.split-chapter-cascade-failed', { error: String(renameErr) }));
+				showWarningNotice(t('notice.split-chapter-cascade-failed', { error: String(renameErr) }));
 				return false;
 			}
 		}
@@ -706,7 +706,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 				await rollbackAppliedCascadeRenames(app, appliedCascadeOps, options.writingJourneyService);
 			}
 			Logger.error('[ChapterSplitter] Failed to create target chapter file:', createError);
-			showPluginNotice(t('notice.split-chapter-create-failed', { error: String(createError) }));
+			showWarningNotice(t('notice.split-chapter-create-failed', { error: String(createError) }));
 			return false;
 		}
 
@@ -740,7 +740,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 					Logger.error('[ChapterSplitter] Failed to restore suffix in editor:', restoreError);
 				}
 			}
-			showPluginNotice(t('notice.split-chapter-save-source-failed'));
+			showWarningNotice(t('notice.split-chapter-save-source-failed'));
 			return false;
 		}
 
@@ -758,7 +758,7 @@ export async function splitChapterAtCursor(options: ChapterSplitOptions): Promis
 			}
 		} catch (openError) {
 			Logger.error('[ChapterSplitter] Failed to open new chapter leaf:', openError);
-			showPluginNotice(t('notice.split-chapter-open-failed', { name: targetBaseName }));
+			showWarningNotice(t('notice.split-chapter-open-failed', { name: targetBaseName }));
 			return true;
 		}
 

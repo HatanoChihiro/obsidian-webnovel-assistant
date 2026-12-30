@@ -3,7 +3,8 @@ import type { GraphCategoryShape } from '../../services/lore/LoreGraphProjection
 import { getTimelineTypeThemeColors } from '../../utils/timelineColors';
 import { t } from '../../i18n';
 
-export type GraphMarkerStyle = 'ring' | 'dot' | 'arrow' | 'none';
+export type GraphMarkerStyle = 'ring' | 'dot' | 'arrow' | 'star' | 'heart' | 'none';
+export type GraphImportantBadgeStyle = 'dot' | 'star' | 'heart';
 
 
 export interface ThemeColors {
@@ -68,8 +69,22 @@ export interface ThemeColors {
 	diffChangedColor?: string;
 	diffRemovedColor?: string;
 	importantBadgeColor?: string;
+	importantBadgeStyle?: GraphImportantBadgeStyle;
 	exitedRingColor?: string;
 	exitedNodeAlpha?: number;
+
+	// 可塑造性主题扩展（描边、字重、胶囊标签、线型虚线）
+	nodeStrokeWidth?: number;
+	nodeStrokeColor?: string;
+	nodeHighlightStrokeColor?: string;
+	nodeFontWeight?: string;
+	nodeTextStrokeWidth?: number;
+	nodeTextStrokeColor?: string;
+	labelRadius?: number;
+	labelBg?: string;
+	labelBorderWidth?: number;
+	labelFontWeight?: string;
+	lineDash?: number[];
 }
 
 export const GRAPH_STYLE_DEFAULTS = {
@@ -100,6 +115,13 @@ export const GRAPH_STYLE_DEFAULTS = {
 	NODE_SHADOW_BLUR_HOVER: 10,
 	CURVE_OFFSET: 20,
 	LINE_WIDTH: 0.5,
+	NODE_STROKE_WIDTH: 0,
+	NODE_FONT_WEIGHT: '400',
+	NODE_TEXT_STROKE_WIDTH: 0,
+	LABEL_RADIUS: 0,
+	LABEL_BORDER_WIDTH: 0.5,
+	LABEL_FONT_WEIGHT: '400',
+	IMPORTANT_BADGE_STYLE: 'dot' as GraphImportantBadgeStyle,
 } as const;
 
 export interface EdgeRenderTask {
@@ -143,6 +165,25 @@ export class GraphRenderer {
 	static readonly DPR = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
 
 	private static edgeCacheMap = new WeakMap<GraphData, { offsetMap: Map<GraphEdge, number>; drawModeMap: Map<GraphEdge, 'hide' | 'bidirectional'>; labelMap: Map<GraphEdge, string>; curveOffsetStep: number }>();
+
+	private static edgeLayoutCache = new WeakMap<GraphData, {
+		nodeCount: number;
+		edgeCount: number;
+		posHashA: number;
+		posHashB: number;
+		showLabelsGlobally: boolean;
+		selectedNodeId: string | null;
+		hoveredNodeId: string | null;
+		selectedEdgeKey: string | null;
+		filterMatchNodeIds: ReadonlySet<string> | undefined;
+		filterMatchSize: number;
+		edgeOffsetMap: Map<GraphEdge, number>;
+		edgeDrawModeMap: Map<GraphEdge, 'hide' | 'bidirectional'>;
+		combinedLabelMap: Map<GraphEdge, string>;
+		fontSignature: string;
+		labelWidths: Map<string, number>;
+		edgeTasks: EdgeRenderTask[];
+	}>();
 
 	static buildEdgeOffsets(graphData: GraphData, state: GraphRenderState, curveOffsetStep: number = GRAPH_STYLE_DEFAULTS.CURVE_OFFSET, force: boolean = false): void {
 		if (!graphData || !graphData.edges) return;
@@ -228,12 +269,12 @@ export class GraphRenderer {
 			}
 			for (const [k, group] of forwardLabels.entries()) {
 				if (!bidirectionalKeys.has(k)) {
-					addVisualLine(group, 'normal');
+					addVisualLine(group, group.some(e => e.isBidirectional) ? 'bidirectional' : 'normal');
 				}
 			}
 			for (const [k, group] of backwardLabels.entries()) {
 				if (!bidirectionalKeys.has(k)) {
-					addVisualLine(group, 'normal');
+					addVisualLine(group, group.some(e => e.isBidirectional) ? 'bidirectional' : 'normal');
 				}
 			}
 
@@ -449,6 +490,93 @@ export class GraphRenderer {
 		return fallback;
 	}
 
+	static resolveCssColorsBatch(
+		requests: Array<{ value: string; fallback: string }>,
+		el: HTMLElement | null
+	): string[] {
+		const results = requests.map(req => req.fallback);
+		const pending: Array<{ index: number; trimmed: string }> = [];
+
+		for (let i = 0; i < requests.length; i++) {
+			const { value, fallback } = requests[i];
+			if (!value || typeof value !== 'string') {
+				results[i] = fallback;
+				continue;
+			}
+			const trimmed = value.trim();
+			if (!trimmed) {
+				results[i] = fallback;
+				continue;
+			}
+			if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed)) {
+				results[i] = trimmed;
+				continue;
+			}
+			if (/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+\s*)?\)$/.test(trimmed)) {
+				results[i] = trimmed;
+				continue;
+			}
+			pending.push({ index: i, trimmed });
+		}
+
+		if (pending.length === 0) return results;
+		if (typeof document === 'undefined' && typeof activeDocument === 'undefined') {
+			return results;
+		}
+
+		try {
+			for (const existing of GraphRenderer.colorProbeNodes) {
+				if (!existing.isConnected) {
+					GraphRenderer.colorProbeNodes.delete(existing);
+				}
+			}
+			const doc = el?.ownerDocument || (typeof activeDocument !== 'undefined' ? activeDocument : document);
+			const parent = (el && el.isConnected) ? el : (doc.body || doc.documentElement);
+			const getStyleFn = doc?.defaultView?.getComputedStyle ?? getComputedStyle;
+
+			const probes: HTMLElement[] = [];
+			for (let i = 0; i < pending.length; i++) {
+				if (i === 0) {
+					let probe = GraphRenderer.colorProbes.get(parent);
+					if (!probe || !probe.isConnected) {
+						if (probe) {
+							GraphRenderer.colorProbeNodes.delete(probe);
+							probe.remove();
+						}
+						probe = parent.createDiv({ cls: 'wn-graph-color-probe' });
+						GraphRenderer.colorProbes.set(parent, probe);
+						GraphRenderer.colorProbeNodes.add(probe);
+					} else if (probe.parentElement !== parent && parent) {
+						parent.appendChild(probe);
+					}
+					probes.push(probe);
+				} else {
+					const probe = parent.createDiv({ cls: 'wn-graph-color-probe' });
+					probes.push(probe);
+				}
+			}
+
+			// 单次写 -> 单次读 -> 单次清理，避免循环内交替读写触发多次样式重算
+			for (let i = 0; i < pending.length; i++) {
+				probes[i].setCssStyles({ color: pending[i].trimmed });
+			}
+			for (let i = 0; i < pending.length; i++) {
+				const computed = getStyleFn(probes[i]).color;
+				if (computed && computed !== 'transparent' && computed !== 'inherit' && computed !== 'initial') {
+					results[pending[i].index] = computed;
+				}
+			}
+			probes[0].setCssStyles({ color: '' });
+			for (let i = 1; i < probes.length; i++) {
+				probes[i].remove();
+			}
+		} catch {
+			// fallback
+		}
+
+		return results;
+	}
+
 	static getThemeColors(el?: HTMLElement | null): ThemeColors {
 		const doc = el?.ownerDocument || (typeof activeDocument !== 'undefined' ? activeDocument : null);
 		const isDark = doc?.body?.classList?.contains?.('theme-dark') ?? true;
@@ -472,9 +600,13 @@ export class GraphRenderer {
 
 		const fontFamily = rootStyle?.getPropertyValue('--wna-rg-font-family').trim() || 'sans-serif';
 
-		const getColor = (prop: string, fallback: string): string => {
-			const raw = rootStyle ? rootStyle.getPropertyValue(prop).trim() : '';
-			return GraphRenderer.resolveCssColor(raw || fallback, targetEl, fallback);
+		const readProp = (prop: string): string => (rootStyle ? rootStyle.getPropertyValue(prop).trim() : '');
+		const resolveChain = (props: string[], fallback: string): { value: string; fallback: string } => {
+			for (const prop of props) {
+				const raw = readProp(prop);
+				if (raw) return { value: raw, fallback };
+			}
+			return { value: fallback, fallback };
 		};
 
 		// 区分明暗主题的基准回退色
@@ -487,41 +619,67 @@ export class GraphRenderer {
 		const fallbackGraphText = isDark ? '#dcddde' : '#2e3338';
 		const fallbackAccent = '#7f6df2';
 
-		const rawPulseColor = rootStyle?.getPropertyValue('--wna-rg-pulse-color').trim();
-
-		const resolvedAccent = getColor('--interactive-accent', fallbackAccent);
-		const protagonistRed = getColor('--color-red', '#ef4444');
+		const rawPulseColor = readProp('--wna-rg-pulse-color');
 		const fallbackTypePalette = ['#7f6df2', '#22c55e', '#f97316', '#06b6d4', '#ec4899', '#eab308', '#3b82f6', '#a855f7'];
-		const resolvedTypePalette = getTimelineTypeThemeColors().map((expr, idx) =>
-			GraphRenderer.resolveCssColor(
-				expr.startsWith('oklch(') ? `color-mix(in srgb, ${expr} 100%, transparent)` : expr,
-				targetEl,
-				fallbackTypePalette[idx % fallbackTypePalette.length]
-			)
-		);
+		const typePaletteRequests = getTimelineTypeThemeColors().map((expr, idx) => ({
+			value: expr.startsWith('oklch(') ? `color-mix(in srgb, ${expr} 100%, transparent)` : expr,
+			fallback: fallbackTypePalette[idx % fallbackTypePalette.length]
+		}));
+
+		const colorRequests: Array<{ value: string; fallback: string }> = [
+			resolveChain(['--interactive-accent'], fallbackAccent), // 0: accent
+			resolveChain(['--color-red'], '#ef4444'), // 1: protagonistRed
+			resolveChain(['--text-normal'], fallbackTextNormal), // 2: textNormal
+			resolveChain(['--text-muted'], fallbackTextMuted), // 3: textMuted
+			resolveChain(['--text-faint'], fallbackTextFaint), // 4: textFaint
+			resolveChain(['--background-primary'], fallbackBgPrimary), // 5: bgPrimary
+			resolveChain(['--graph-node', '--text-muted'], fallbackGraphNode), // 6: graphNode
+			resolveChain(['--wna-rg-line-color', '--graph-line', '--background-modifier-border'], fallbackGraphLine), // 7: graphLine
+			resolveChain(['--graph-text', '--text-normal'], fallbackGraphText), // 8: graphText
+			resolveChain(['--graph-node-focused', '--interactive-accent'], fallbackAccent), // 9: graphNodeFocused
+			resolveChain(['--wna-rg-protagonist-overlay'], 'rgba(224, 108, 117, 0.5)'), // 10: protagonistOverlay
+			resolveChain(['--wna-rg-protagonist-overlay-hover'], 'rgba(224, 108, 117, 0.8)'), // 11: protagonistOverlayHover
+			resolveChain(['--wna-rg-protagonist-shadow'], 'rgba(224, 108, 117, 0.8)'), // 12: protagonistShadow
+			resolveChain(['--wna-rg-mention-line-color', '--text-faint'], fallbackTextFaint), // 13: mentionLineColor
+			resolveChain(['--wna-rg-mention-text-color', '--text-faint'], fallbackTextMuted), // 14: mentionTextColor
+			resolveChain(['--wna-rg-mention-border-color', '--text-faint'], fallbackGraphLine), // 15: mentionBorderColor
+			{ value: rawPulseColor, fallback: '' }, // 16: pulseColor
+			resolveChain(['--wna-rg-diff-changed-color'], fallbackAccent), // 17: diffChangedColor (fallback overridden below if missing)
+			resolveChain(['--wna-rg-diff-removed-color', '--wn-status-failed', '--text-error'], fallbackAccent), // 18: diffRemovedColor
+			resolveChain(['--wna-rg-important-badge-color', '--text-warning'], fallbackAccent), // 19: importantBadgeColor
+			resolveChain(['--wna-rg-exited-ring-color', '--text-muted'], fallbackTextMuted), // 20: exitedRingColor
+			...typePaletteRequests
+		];
+
+		const resolved = GraphRenderer.resolveCssColorsBatch(colorRequests, targetEl);
+		const resolvedAccent = resolved[0];
+		const protagonistRed = resolved[1];
+		const resolvedTypePalette = resolved.slice(21);
+		const hasDiffChanged = Boolean(readProp('--wna-rg-diff-changed-color'));
+		const hasImportantBadge = Boolean(readProp('--wna-rg-important-badge-color') || readProp('--text-warning'));
 
 		const colors: ThemeColors = {
 			isDark,
 			accent: resolvedAccent,
-			textNormal: getColor('--text-normal', fallbackTextNormal),
-			textMuted: getColor('--text-muted', fallbackTextMuted),
-			textFaint: getColor('--text-faint', fallbackTextFaint),
-			bgPrimary: getColor('--background-primary', fallbackBgPrimary),
-			graphNode: getColor('--graph-node', getColor('--text-muted', fallbackGraphNode)),
-			graphLine: getColor('--wna-rg-line-color', getColor('--graph-line', getColor('--background-modifier-border', fallbackGraphLine))),
-			graphText: getColor('--graph-text', getColor('--text-normal', fallbackGraphText)),
-			graphNodeFocused: getColor('--graph-node-focused', getColor('--interactive-accent', fallbackAccent)),
+			textNormal: resolved[2],
+			textMuted: resolved[3],
+			textFaint: resolved[4],
+			bgPrimary: resolved[5],
+			graphNode: resolved[6],
+			graphLine: resolved[7],
+			graphText: resolved[8],
+			graphNodeFocused: resolved[9],
 
 			// 设定图谱专属
-			protagonistOverlay: getColor('--wna-rg-protagonist-overlay', 'rgba(224, 108, 117, 0.5)'),
-			protagonistOverlayHover: getColor('--wna-rg-protagonist-overlay-hover', 'rgba(224, 108, 117, 0.8)'),
-			protagonistShadow: getColor('--wna-rg-protagonist-shadow', 'rgba(224, 108, 117, 0.8)'),
+			protagonistOverlay: resolved[10],
+			protagonistOverlayHover: resolved[11],
+			protagonistShadow: resolved[12],
 			protagonistTypeColor: GraphRenderer.mixColors(resolvedAccent, protagonistRed, 0.8),
-			mentionLineColor: getColor('--wna-rg-mention-line-color', getColor('--text-faint', fallbackTextFaint)),
-			mentionTextColor: getColor('--wna-rg-mention-text-color', getColor('--text-faint', fallbackTextMuted)),
-			mentionBorderColor: getColor('--wna-rg-mention-border-color', getColor('--text-faint', fallbackGraphLine)),
-			mentionLineDash: (rootStyle?.getPropertyValue('--wna-rg-mention-line-dash').trim() || '4, 4').split(',').map(n => parseFloat(n.trim())),
-			mentionLabelDash: (rootStyle?.getPropertyValue('--wna-rg-mention-label-dash').trim() || '2, 2').split(',').map(n => parseFloat(n.trim())),
+			mentionLineColor: resolved[13],
+			mentionTextColor: resolved[14],
+			mentionBorderColor: resolved[15],
+			mentionLineDash: (readProp('--wna-rg-mention-line-dash') || '4, 4').split(',').map(n => parseFloat(n.trim())),
+			mentionLabelDash: (readProp('--wna-rg-mention-label-dash') || '2, 2').split(',').map(n => parseFloat(n.trim())),
 			typePalette: resolvedTypePalette,
 
 			// 连线与端点样式
@@ -553,23 +711,93 @@ export class GraphRenderer {
 			fontFamily,
 
 			// 聚焦流光光束样式
-			pulseColor: rawPulseColor ? GraphRenderer.resolveCssColor(rawPulseColor, targetEl, '') : '',
+			pulseColor: rawPulseColor ? resolved[16] : '',
 			pulsePeriodMs: parseNumber('--wna-rg-pulse-period-ms', GRAPH_STYLE_DEFAULTS.PULSE_PERIOD_MS),
 			pulseTrailRatio: parseNumber('--wna-rg-pulse-trail-ratio', GRAPH_STYLE_DEFAULTS.PULSE_TRAIL_RATIO),
-			diffChangedColor: getColor('--wna-rg-diff-changed-color', resolvedAccent),
-			diffRemovedColor: getColor('--wna-rg-diff-removed-color', getColor('--wn-status-failed', getColor('--text-error', fallbackAccent))),
-			importantBadgeColor: getColor('--wna-rg-important-badge-color', getColor('--text-warning', resolvedAccent)),
-			exitedRingColor: getColor('--wna-rg-exited-ring-color', getColor('--text-muted', fallbackTextMuted)),
+			diffChangedColor: hasDiffChanged ? resolved[17] : resolvedAccent,
+			diffRemovedColor: resolved[18],
+			importantBadgeColor: hasImportantBadge ? resolved[19] : resolvedAccent,
+			importantBadgeStyle: GraphRenderer.parseImportantBadgeStyle(
+				readProp('--wna-rg-important-badge-style'),
+				GRAPH_STYLE_DEFAULTS.IMPORTANT_BADGE_STYLE
+			),
+			exitedRingColor: resolved[20],
 			exitedNodeAlpha: Math.max(0.1, Math.min(1, parseNumber('--wna-rg-exited-node-alpha', GRAPH_STYLE_DEFAULTS.EXITED_NODE_ALPHA))),
 			pulseGlowAlpha: parseNumber('--wna-rg-pulse-glow-alpha', GRAPH_STYLE_DEFAULTS.PULSE_GLOW_ALPHA),
 			pulseCoreAlpha: parseNumber('--wna-rg-pulse-core-alpha', GRAPH_STYLE_DEFAULTS.PULSE_CORE_ALPHA),
 			pulseGlowRatio: parseNumber('--wna-rg-pulse-glow-ratio', GRAPH_STYLE_DEFAULTS.PULSE_GLOW_RATIO),
+
+			// 可塑造性主题扩展
+			nodeStrokeWidth: Math.max(0, parseNumber('--wna-rg-node-stroke-width', GRAPH_STYLE_DEFAULTS.NODE_STROKE_WIDTH)),
+			nodeStrokeColor: (() => {
+				const raw = rootStyle?.getPropertyValue('--wna-rg-node-stroke-color').trim() || '';
+				return raw ? GraphRenderer.resolveCssColor(raw, targetEl, '') : '';
+			})(),
+			nodeHighlightStrokeColor: (() => {
+				const raw = rootStyle?.getPropertyValue('--wna-rg-node-highlight-stroke-color').trim() || '';
+				return raw ? GraphRenderer.resolveCssColor(raw, targetEl, '') : '';
+			})(),
+			nodeFontWeight: GraphRenderer.parseFontWeight(
+				rootStyle?.getPropertyValue('--wna-rg-node-font-weight').trim() || '',
+				GRAPH_STYLE_DEFAULTS.NODE_FONT_WEIGHT
+			),
+			nodeTextStrokeWidth: Math.max(0, parseNumber('--wna-rg-node-text-stroke-width', GRAPH_STYLE_DEFAULTS.NODE_TEXT_STROKE_WIDTH)),
+			nodeTextStrokeColor: (() => {
+				const raw = rootStyle?.getPropertyValue('--wna-rg-node-text-stroke-color').trim() || '';
+				return raw ? GraphRenderer.resolveCssColor(raw, targetEl, '') : '';
+			})(),
+			labelRadius: Math.max(0, parseNumber('--wna-rg-label-radius', GRAPH_STYLE_DEFAULTS.LABEL_RADIUS)),
+			labelBg: (() => {
+				const raw = rootStyle?.getPropertyValue('--wna-rg-label-bg').trim() || '';
+				return raw ? GraphRenderer.resolveCssColor(raw, targetEl, '') : '';
+			})(),
+			labelBorderWidth: Math.max(0, parseNumber('--wna-rg-label-border-width', GRAPH_STYLE_DEFAULTS.LABEL_BORDER_WIDTH)),
+			labelFontWeight: GraphRenderer.parseFontWeight(
+				rootStyle?.getPropertyValue('--wna-rg-label-font-weight').trim() || '',
+				GRAPH_STYLE_DEFAULTS.LABEL_FONT_WEIGHT
+			),
+			lineDash: GraphRenderer.parseDashPattern(rootStyle?.getPropertyValue('--wna-rg-line-dash').trim() || ''),
 		};
 		return colors;
 	}
 
 	static parseMarkerStyle(raw: string, fallback: GraphMarkerStyle): GraphMarkerStyle {
-		return raw === 'ring' || raw === 'dot' || raw === 'arrow' || raw === 'none' ? raw : fallback;
+		return raw === 'ring' || raw === 'dot' || raw === 'arrow' || raw === 'star' || raw === 'heart' || raw === 'none'
+			? raw
+			: fallback;
+	}
+
+	static parseImportantBadgeStyle(raw: string, fallback: GraphImportantBadgeStyle): GraphImportantBadgeStyle {
+		return raw === 'dot' || raw === 'star' || raw === 'heart' ? raw : fallback;
+	}
+
+	static parseDashPattern(raw: string): number[] {
+		const trimmed = raw.trim();
+		if (!trimmed || trimmed.toLowerCase() === 'none') return [];
+		const nums = trimmed
+			.split(',')
+			.map(part => parseFloat(part.trim()))
+			.filter(n => Number.isFinite(n) && n >= 0);
+		if (nums.length === 0 || nums.every(n => n === 0)) return [];
+		return nums;
+	}
+
+	static parseFontWeight(raw: string, fallback: string): string {
+		const trimmed = raw.trim().toLowerCase();
+		if (!trimmed) return fallback;
+		if (trimmed === 'normal' || trimmed === 'bold' || trimmed === 'bolder' || trimmed === 'lighter') {
+			return trimmed;
+		}
+		if (/^[1-9]00$/.test(trimmed)) return trimmed;
+		return fallback;
+	}
+
+	static buildCanvasFont(fontSize: number, fontFamily: string, fontWeight?: string): string {
+		const weight = fontWeight?.trim().toLowerCase();
+		if (!weight || weight === '400' || weight === 'normal') {
+			return `${fontSize}px ${fontFamily}`;
+		}
+		return `${weight} ${fontSize}px ${fontFamily}`;
 	}
 
 	static truncateNodeName(name: string): string {
@@ -586,168 +814,233 @@ export class GraphRenderer {
 	}
 
 	static renderEdges(ctx: CanvasRenderingContext2D, colors: ThemeColors, state: GraphRenderState): EdgeRenderTask[] {
-		const edgeTasks: EdgeRenderTask[] = [];
 		const showLabelsGlobally = state.scale >= 0.7;
-		const nodesById = new Map<string, GraphNode>();
-		for (const node of state.graphData.nodes) {
-			const id = node.id;
-			if (!nodesById.has(id)) nodesById.set(id, node);
-		}
-		// Only retain measurements for this frame, so font changes never reuse stale widths.
-		const labelWidths = new Map<string, number>();
-
-		// 找出当前未被淡化的活跃节点
-		const activeNodeIds = new Set<string>();
-		const centerNode = state.selectedNode || state.hoveredNode;
-		if (centerNode) {
-			activeNodeIds.add(centerNode.id);
-			for (const edge of state.graphData.edges) {
-				if (edge.source === centerNode.id) activeNodeIds.add(edge.target);
-				if (edge.target === centerNode.id) activeNodeIds.add(edge.source);
-			}
-		} else {
-			for (const node of state.graphData.nodes) {
-				activeNodeIds.add(node.id);
-			}
-		}
-
-		ctx.save();
 		const labelFontSize = colors?.labelFontSize ?? GRAPH_STYLE_DEFAULTS.LABEL_FONT_SIZE;
 		const fontFamily = colors?.fontFamily || 'sans-serif';
-		ctx.font = `${labelFontSize}px ${fontFamily}`;
+		const paddingX = colors?.labelPaddingX ?? GRAPH_STYLE_DEFAULTS.LABEL_PADDING_X;
+		const paddingY = colors?.labelPaddingY ?? GRAPH_STYLE_DEFAULTS.LABEL_PADDING_Y;
+		const gap = colors?.labelGap ?? GRAPH_STYLE_DEFAULTS.LABEL_GAP;
+		const fontSignature = `${labelFontSize}|${fontFamily}|${colors?.labelFontWeight ?? ''}|${paddingX}|${paddingY}|${gap}`;
 
-		// 第一遍：收集所有边的信息，计算标签的包围盒，并确定优先级
-		for (const edge of state.graphData.edges) {
-			const src = nodesById.get(edge.source);
-			const tgt = nodesById.get(edge.target);
-			if (!src || !tgt) continue;
-
-			const drawMode = state.edgeDrawModeMap.get(edge);
-			if (drawMode === 'hide') continue;
-
-			const offset = state.edgeOffsetMap.get(edge) || 0;
-
-			let isHighlighted = false;
-			let isDimmed = false;
-			if (state.selectedNode) {
-				isHighlighted = edge.source === state.selectedNode.id || edge.target === state.selectedNode.id;
-				isDimmed = !isHighlighted;
-			} else if (state.hoveredNode) {
-				isHighlighted = edge.source === state.hoveredNode.id || edge.target === state.hoveredNode.id;
-				isDimmed = !isHighlighted;
-			} else if (state.filterMatchNodeIds) {
-				isHighlighted = state.filterMatchNodeIds.has(edge.source) && state.filterMatchNodeIds.has(edge.target);
-				isDimmed = !isHighlighted;
-			}
-
-			const isMention = edge.type === 'mention';
-			const edgeKey = `${edge.source}→${edge.target}|${edge.label}`;
-			const isSelectedEdge = Boolean(state.selectedEdgeKey && state.selectedEdgeKey === edgeKey);
-			const isDiffChanged = edge.diffStatus === 'changed';
-			const isDiffRemoved = edge.diffStatus === 'removed_now';
-			const showLabel = showLabelsGlobally || isHighlighted || isSelectedEdge || isDiffChanged || isDiffRemoved;
-
-			const rawCombined = state.combinedLabelMap.get(edge) || edge.label;
-			const displayLabel = isDiffChanged && edge.prevLabel
-				? `${edge.prevLabel} › ${edge.label}`
-				: (isDiffRemoved ? `${edge.label}（${t('relation-graph.edge-removed-suffix')}）` : rawCombined);
-
-			let labelX = 0, labelY = 0, bgWidth = 0, bgHeight = 0;
-
-			if (showLabel && displayLabel) {
-				const dx = tgt.x - src.x;
-				const dy = tgt.y - src.y;
-				const dist = Math.sqrt(dx * dx + dy * dy);
-				const unitX = dist > 0 ? dx / dist : 0;
-				const unitY = dist > 0 ? dy / dist : 0;
-				const normalX = -unitY;
-				const normalY = unitX;
-
-				labelX = (src.x + tgt.x) / 2 + normalX * offset * 0.5;
-				labelY = (src.y + tgt.y) / 2 + normalY * offset * 0.5;
-
-				// 测量文字宽度
-				const paddingX = colors?.labelPaddingX ?? GRAPH_STYLE_DEFAULTS.LABEL_PADDING_X;
-				const paddingY = colors?.labelPaddingY ?? GRAPH_STYLE_DEFAULTS.LABEL_PADDING_Y;
-				const gap = colors?.labelGap ?? GRAPH_STYLE_DEFAULTS.LABEL_GAP;
-				const labels = displayLabel.split('|');
-				let totalWidth = 0;
-				for (const l of labels) {
-					totalWidth += GraphRenderer.measureLabel(ctx, l, labelWidths) + paddingX * 2;
-				}
-				bgWidth = totalWidth + gap * (labels.length - 1);
-				bgHeight = labelFontSize + paddingY * 2;
-			}
-
-			// 计算优先级（越大越先占据空间，且画在最上层）
-			let priority = 0;
-			if (isHighlighted || isSelectedEdge) priority += 1000;
-			if (isDiffChanged || isDiffRemoved) priority += 500;
-			if (!isMention) priority += 100;
-			// 用长度作微调，短边优先显示标签
-			const dist = Math.sqrt(Math.pow(tgt.x - src.x, 2) + Math.pow(tgt.y - src.y, 2));
-			priority -= dist / 1000;
-
-			edgeTasks.push({
-				edge, src, tgt, drawMode: drawMode || 'default', offset,
-				isHighlighted, isDimmed, isMention, showLabel,
-				labelX, labelY, bgWidth, bgHeight,
-				priority, isOverlapped: false
-			});
+		// O(N) 位置指纹：图谱静止时复用上一帧排序与碰撞结果，跳过 O(E^2 + E*N) 检测与文本测量
+		const nodes = state.graphData.nodes;
+		const nodeCount = nodes.length;
+		const edgeCount = state.graphData.edges.length;
+		let posHashA = 0;
+		let posHashB = 0;
+		for (let i = 0; i < nodeCount; i++) {
+			const n = nodes[i];
+			const qx = Math.round(n.x * 10);
+			const qy = Math.round(n.y * 10);
+			posHashA = (Math.imul(posHashA, 31) + qx) | 0;
+			posHashB = (Math.imul(posHashB, 37) + qy) | 0;
 		}
-		ctx.restore();
+		const selectedNodeId = state.selectedNode?.id ?? null;
+		const hoveredNodeId = state.hoveredNode?.id ?? null;
+		const selectedEdgeKey = state.selectedEdgeKey ?? null;
+		const filterMatchNodeIds = state.filterMatchNodeIds;
+		const filterMatchSize = filterMatchNodeIds?.size ?? -1;
 
-		// 第二遍：按优先级从高到低进行碰撞检测
-		edgeTasks.sort((a, b) => b.priority - a.priority);
+		const cachedLayout = GraphRenderer.edgeLayoutCache.get(state.graphData);
+		let edgeTasks: EdgeRenderTask[];
+		let labelWidths: Map<string, number>;
 
-		const drawnBoxes: {x: number, y: number, w: number, h: number, srcId: string, tgtId: string}[] = [];
-		const drawnLines: {x1: number, y1: number, x2: number, y2: number, srcId: string, tgtId: string}[] = [];
-
-		for (const task of edgeTasks) {
-			if (!task.showLabel || !task.edge.label) continue;
-
-			// 1. 碰撞检测：与其他优先级更高的标签
-			const isCollidingWithLabel = drawnBoxes.some(b => {
-				// 如果是同一对节点之间的不同标签，允许它们在视觉上稍微靠得近一些甚至轻微重叠
-				// 因为它们已经被物理引擎和弧线逻辑分开，如果依然判定重叠而导致一方透明，会损失重要信息
-				if ((b.srcId === task.src.id && b.tgtId === task.tgt.id) ||
-					(b.srcId === task.tgt.id && b.tgtId === task.src.id)) {
-					return false;
-				}
-				return Math.abs(task.labelX - b.x) < (task.bgWidth + b.w) / 2 + 2 &&
-					   Math.abs(task.labelY - b.y) < (task.bgHeight + b.h) / 2 + 2;
-			});
-
-			// 2. 碰撞检测：与其他优先级更高的连线（防止低优先级标签盖住高优先级线）
-			const isCollidingWithLine = drawnLines.some(line => {
-				// 如果是同一对节点之间的连线（双向关系或者多重边），由于会绘制为弧线，
-				// 它们的标签偏离了中心直线，但不应被视为压住了对方的“直线路径”，否则会导致双方互相透明
-				if ((line.srcId === task.src.id && line.tgtId === task.tgt.id) ||
-					(line.srcId === task.tgt.id && line.tgtId === task.src.id)) {
-					return false;
-				}
-				const dist = GraphRenderer.distToSegment(task.labelX, task.labelY, line.x1, line.y1, line.x2, line.y2);
-				return dist < 8; // 8 像素以内认为标签压到了线
-			});
-
-			// 3. 碰撞检测：与活跃节点（排除起止节点）
-			// 明确关系极为重要，不让步于节点；提及关系则主动让步于节点
-			const shouldYieldToNode = !task.isHighlighted || task.isMention;
-			const isCollidingWithNode = shouldYieldToNode && state.graphData.nodes.some(n =>
-				n.id !== task.src.id && n.id !== task.tgt.id && activeNodeIds.has(n.id) && (
-					(Math.abs(task.labelX - n.x) < task.bgWidth / 2 + 12 &&
-					 Math.abs(task.labelY - n.y) < task.bgHeight / 2 + 12) ||
-					(Math.abs(task.labelX - n.x) < task.bgWidth / 2 + 35 &&
-					 Math.abs(task.labelY - (n.y + 15)) < task.bgHeight / 2 + 8)
-				)
-			);
-
-			if (isCollidingWithLabel || isCollidingWithLine || isCollidingWithNode) {
-				task.isOverlapped = true;
-			} else {
-				drawnBoxes.push({ x: task.labelX, y: task.labelY, w: task.bgWidth, h: task.bgHeight, srcId: task.src.id, tgtId: task.tgt.id });
-				drawnLines.push({ x1: task.src.x, y1: task.src.y, x2: task.tgt.x, y2: task.tgt.y, srcId: task.src.id, tgtId: task.tgt.id });
+		if (
+			cachedLayout &&
+			cachedLayout.nodeCount === nodeCount &&
+			cachedLayout.edgeCount === edgeCount &&
+			cachedLayout.posHashA === posHashA &&
+			cachedLayout.posHashB === posHashB &&
+			cachedLayout.showLabelsGlobally === showLabelsGlobally &&
+			cachedLayout.selectedNodeId === selectedNodeId &&
+			cachedLayout.hoveredNodeId === hoveredNodeId &&
+			cachedLayout.selectedEdgeKey === selectedEdgeKey &&
+			cachedLayout.filterMatchNodeIds === filterMatchNodeIds &&
+			cachedLayout.filterMatchSize === filterMatchSize &&
+			cachedLayout.edgeOffsetMap === state.edgeOffsetMap &&
+			cachedLayout.edgeDrawModeMap === state.edgeDrawModeMap &&
+			cachedLayout.combinedLabelMap === state.combinedLabelMap &&
+			cachedLayout.fontSignature === fontSignature
+		) {
+			edgeTasks = cachedLayout.edgeTasks;
+			labelWidths = cachedLayout.labelWidths;
+		} else {
+			edgeTasks = [];
+			const nodesById = new Map<string, GraphNode>();
+			for (const node of nodes) {
+				const id = node.id;
+				if (!nodesById.has(id)) nodesById.set(id, node);
 			}
+			// Only retain measurements for this layout/font signature, so font changes never reuse stale widths.
+			labelWidths = new Map<string, number>();
+
+			// 找出当前未被淡化的活跃节点
+			const activeNodeIds = new Set<string>();
+			const centerNode = state.selectedNode || state.hoveredNode;
+			if (centerNode) {
+				activeNodeIds.add(centerNode.id);
+				for (const edge of state.graphData.edges) {
+					if (edge.source === centerNode.id) activeNodeIds.add(edge.target);
+					if (edge.target === centerNode.id) activeNodeIds.add(edge.source);
+				}
+			} else {
+				for (const node of nodes) {
+					activeNodeIds.add(node.id);
+				}
+			}
+
+			ctx.save();
+			ctx.font = GraphRenderer.buildCanvasFont(labelFontSize, fontFamily, colors?.labelFontWeight);
+
+			// 第一遍：收集所有边的信息，计算标签的包围盒，并确定优先级
+			for (const edge of state.graphData.edges) {
+				const src = nodesById.get(edge.source);
+				const tgt = nodesById.get(edge.target);
+				if (!src || !tgt) continue;
+
+				const drawMode = state.edgeDrawModeMap.get(edge);
+				if (drawMode === 'hide') continue;
+
+				const offset = state.edgeOffsetMap.get(edge) || 0;
+
+				let isHighlighted = false;
+				let isDimmed = false;
+				if (state.selectedNode) {
+					isHighlighted = edge.source === state.selectedNode.id || edge.target === state.selectedNode.id;
+					isDimmed = !isHighlighted;
+				} else if (state.hoveredNode) {
+					isHighlighted = edge.source === state.hoveredNode.id || edge.target === state.hoveredNode.id;
+					isDimmed = !isHighlighted;
+				} else if (state.filterMatchNodeIds) {
+					isHighlighted = state.filterMatchNodeIds.has(edge.source) && state.filterMatchNodeIds.has(edge.target);
+					isDimmed = !isHighlighted;
+				}
+
+				const isMention = edge.type === 'mention';
+				const edgeKey = `${edge.source}→${edge.target}|${edge.label}`;
+				const isSelectedEdge = Boolean(state.selectedEdgeKey && state.selectedEdgeKey === edgeKey);
+				const isDiffChanged = edge.diffStatus === 'changed';
+				const isDiffRemoved = edge.diffStatus === 'removed_now';
+				const showLabel = showLabelsGlobally || isHighlighted || isSelectedEdge || isDiffChanged || isDiffRemoved;
+
+				const rawCombined = state.combinedLabelMap.get(edge) || edge.label;
+				const displayLabel = isDiffChanged && edge.prevLabel
+					? `${edge.prevLabel} › ${edge.label}`
+					: (isDiffRemoved ? `${edge.label}（${t('relation-graph.edge-removed-suffix')}）` : rawCombined);
+
+				let labelX = 0, labelY = 0, bgWidth = 0, bgHeight = 0;
+
+				if (showLabel && displayLabel) {
+					const dx = tgt.x - src.x;
+					const dy = tgt.y - src.y;
+					const dist = Math.sqrt(dx * dx + dy * dy);
+					const unitX = dist > 0 ? dx / dist : 0;
+					const unitY = dist > 0 ? dy / dist : 0;
+					const normalX = -unitY;
+					const normalY = unitX;
+
+					labelX = (src.x + tgt.x) / 2 + normalX * offset * 0.5;
+					labelY = (src.y + tgt.y) / 2 + normalY * offset * 0.5;
+
+					// 测量文字宽度
+					const labels = displayLabel.split('|');
+					let totalWidth = 0;
+					for (const l of labels) {
+						totalWidth += GraphRenderer.measureLabel(ctx, l, labelWidths) + paddingX * 2;
+					}
+					bgWidth = totalWidth + gap * (labels.length - 1);
+					bgHeight = labelFontSize + paddingY * 2;
+				}
+
+				// 计算优先级（越大越先占据空间，且画在最上层）
+				let priority = 0;
+				if (isHighlighted || isSelectedEdge) priority += 1000;
+				if (isDiffChanged || isDiffRemoved) priority += 500;
+				if (!isMention) priority += 100;
+				// 用长度作微调，短边优先显示标签
+				const dist = Math.sqrt(Math.pow(tgt.x - src.x, 2) + Math.pow(tgt.y - src.y, 2));
+				priority -= dist / 1000;
+
+				edgeTasks.push({
+					edge, src, tgt, drawMode: drawMode || 'default', offset,
+					isHighlighted, isDimmed, isMention, showLabel,
+					labelX, labelY, bgWidth, bgHeight,
+					priority, isOverlapped: false
+				});
+			}
+			ctx.restore();
+
+			// 第二遍：按优先级从高到低进行碰撞检测
+			edgeTasks.sort((a, b) => b.priority - a.priority);
+
+			const drawnBoxes: {x: number, y: number, w: number, h: number, srcId: string, tgtId: string}[] = [];
+			const drawnLines: {x1: number, y1: number, x2: number, y2: number, srcId: string, tgtId: string}[] = [];
+
+			for (const task of edgeTasks) {
+				if (!task.showLabel || !task.edge.label) continue;
+
+				// 1. 碰撞检测：与其他优先级更高的标签
+				const isCollidingWithLabel = drawnBoxes.some(b => {
+					// 如果是同一对节点之间的不同标签，允许它们在视觉上稍微靠得近一些甚至轻微重叠
+					// 因为它们已经被物理引擎和弧线逻辑分开，如果依然判定重叠而导致一方透明，会损失重要信息
+					if ((b.srcId === task.src.id && b.tgtId === task.tgt.id) ||
+						(b.srcId === task.tgt.id && b.tgtId === task.src.id)) {
+						return false;
+					}
+					return Math.abs(task.labelX - b.x) < (task.bgWidth + b.w) / 2 + 2 &&
+						   Math.abs(task.labelY - b.y) < (task.bgHeight + b.h) / 2 + 2;
+				});
+
+				// 2. 碰撞检测：与其他优先级更高的连线（防止低优先级标签盖住高优先级线）
+				const isCollidingWithLine = drawnLines.some(line => {
+					// 如果是同一对节点之间的连线（双向关系或者多重边），由于会绘制为弧线，
+					// 它们的标签偏离了中心直线，但不应被视为压住了对方的“直线路径”，否则会导致双方互相透明
+					if ((line.srcId === task.src.id && line.tgtId === task.tgt.id) ||
+						(line.srcId === task.tgt.id && line.tgtId === task.src.id)) {
+						return false;
+					}
+					const dist = GraphRenderer.distToSegment(task.labelX, task.labelY, line.x1, line.y1, line.x2, line.y2);
+					return dist < 8; // 8 像素以内认为标签压到了线
+				});
+
+				// 3. 碰撞检测：与活跃节点（排除起止节点）
+				// 明确关系极为重要，不让步于节点；提及关系则主动让步于节点
+				const shouldYieldToNode = !task.isHighlighted || task.isMention;
+				const isCollidingWithNode = shouldYieldToNode && nodes.some(n =>
+					n.id !== task.src.id && n.id !== task.tgt.id && activeNodeIds.has(n.id) && (
+						(Math.abs(task.labelX - n.x) < task.bgWidth / 2 + 12 &&
+						 Math.abs(task.labelY - n.y) < task.bgHeight / 2 + 12) ||
+						(Math.abs(task.labelX - n.x) < task.bgWidth / 2 + 35 &&
+						 Math.abs(task.labelY - (n.y + 15)) < task.bgHeight / 2 + 8)
+					)
+				);
+
+				if (isCollidingWithLabel || isCollidingWithLine || isCollidingWithNode) {
+					task.isOverlapped = true;
+				} else {
+					drawnBoxes.push({ x: task.labelX, y: task.labelY, w: task.bgWidth, h: task.bgHeight, srcId: task.src.id, tgtId: task.tgt.id });
+					drawnLines.push({ x1: task.src.x, y1: task.src.y, x2: task.tgt.x, y2: task.tgt.y, srcId: task.src.id, tgtId: task.tgt.id });
+				}
+			}
+
+			GraphRenderer.edgeLayoutCache.set(state.graphData, {
+				nodeCount,
+				edgeCount,
+				posHashA,
+				posHashB,
+				showLabelsGlobally,
+				selectedNodeId,
+				hoveredNodeId,
+				selectedEdgeKey,
+				filterMatchNodeIds,
+				filterMatchSize,
+				edgeOffsetMap: state.edgeOffsetMap,
+				edgeDrawModeMap: state.edgeDrawModeMap,
+				combinedLabelMap: state.combinedLabelMap,
+				fontSignature,
+				labelWidths,
+				edgeTasks
+			});
 		}
 
 		// 第三遍：画线（由于之前从高到低排序，我们要从后往前画，让低优先级的在底层）
@@ -1064,19 +1357,42 @@ export class GraphRenderer {
 			ctx.globalAlpha = nodeAlpha;
 			ctx.shadowBlur = 0; // 重置阴影防止影响其他元素
 
+			// 节点描边（可塑造卡通/贴纸外框，默认宽度为 0 不绘制）
+			const nodeStrokeWidth = colors?.nodeStrokeWidth ?? GRAPH_STYLE_DEFAULTS.NODE_STROKE_WIDTH;
+			if (nodeStrokeWidth > 0) {
+				GraphRenderer.traceNodeShapePath(ctx, node.x, node.y, radius, nodeShape);
+				ctx.lineWidth = nodeStrokeWidth;
+				ctx.lineJoin = 'round';
+				ctx.strokeStyle = isEmphasized
+					? (colors.nodeHighlightStrokeColor || colors.nodeStrokeColor || colors.bgPrimary)
+					: (colors.nodeStrokeColor || colors.bgPrimary);
+				ctx.stroke();
+			}
+
 			// 重要节点右上角微标
 			if (node.important && !isDimmed) {
-				ctx.beginPath();
-				ctx.arc(node.x + radius + 1.2, node.y - radius - 0.5, 1.35, 0, Math.PI * 2);
+				const badgeX = node.x + radius + 1.2;
+				const badgeY = node.y - radius - 0.5;
+				const badgeStyle = colors.importantBadgeStyle ?? GRAPH_STYLE_DEFAULTS.IMPORTANT_BADGE_STYLE;
 				ctx.fillStyle = colors.importantBadgeColor ?? colors.accent;
-				ctx.fill();
+				if (badgeStyle === 'star') {
+					GraphRenderer.traceStarPath(ctx, badgeX, badgeY, 2.2);
+					ctx.fill();
+				} else if (badgeStyle === 'heart') {
+					GraphRenderer.traceHeartPath(ctx, badgeX, badgeY, 2.2);
+					ctx.fill();
+				} else {
+					ctx.beginPath();
+					ctx.arc(badgeX, badgeY, 1.35, 0, Math.PI * 2);
+					ctx.fill();
+				}
 			}
 
 			// 绘制标签文本
 			const textY = node.y + radius + 5; // 稍微靠近节点一点
 			const nodeFontSize = colors?.nodeFontSize ?? GRAPH_STYLE_DEFAULTS.NODE_FONT_SIZE;
 			const nodeFontFamily = colors?.fontFamily || 'sans-serif';
-			ctx.font = `${nodeFontSize}px ${nodeFontFamily}`;
+			ctx.font = GraphRenderer.buildCanvasFont(nodeFontSize, nodeFontFamily, colors?.nodeFontWeight);
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'top';
 
@@ -1084,7 +1400,19 @@ export class GraphRenderer {
 			const baseDisplayName = truncateNodeName(node.id);
 			const displayName = node.isExited ? `${baseDisplayName} · ${t('relation-graph.node-exited-suffix')}` : baseDisplayName;
 
-			// 文字实体 (移除边框)
+			// 可选文字描边底衬（花纹/点阵背景防糊，自带贴纸白边效果）
+			const nodeTextStrokeWidth = colors?.nodeTextStrokeWidth ?? GRAPH_STYLE_DEFAULTS.NODE_TEXT_STROKE_WIDTH;
+			if (nodeTextStrokeWidth > 0) {
+				ctx.save();
+				ctx.lineJoin = 'round';
+				ctx.miterLimit = 2;
+				ctx.lineWidth = nodeTextStrokeWidth;
+				ctx.strokeStyle = colors.nodeTextStrokeColor || colors.bgPrimary;
+				ctx.strokeText(displayName, node.x, textY);
+				ctx.restore();
+			}
+
+			// 文字实体
 			ctx.fillStyle = isSelected || isHovered ? colors.graphText : (isDimmed ? colors.textFaint : colors.textNormal);
 			ctx.fillText(displayName, node.x, textY);
 
@@ -1287,6 +1615,110 @@ export class GraphRenderer {
 		ctx.restore();
 	}
 
+	static traceRoundedRectPath(
+		ctx: CanvasRenderingContext2D,
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		radius: number
+	): void {
+		const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+		ctx.beginPath();
+		ctx.moveTo(x + r, y);
+		ctx.lineTo(x + width - r, y);
+		ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+		ctx.lineTo(x + width, y + height - r);
+		ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+		ctx.lineTo(x + r, y + height);
+		ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+		ctx.lineTo(x, y + r);
+		ctx.quadraticCurveTo(x, y, x + r, y);
+		ctx.closePath();
+	}
+
+	static traceStarPath(
+		ctx: CanvasRenderingContext2D,
+		cx: number,
+		cy: number,
+		outerRadius: number,
+		innerRadius: number = outerRadius * 0.46,
+		points: number = 5
+	): void {
+		ctx.beginPath();
+		const total = points * 2;
+		for (let i = 0; i < total; i++) {
+			const r = i % 2 === 0 ? outerRadius : innerRadius;
+			const angle = -Math.PI / 2 + (Math.PI * i) / points;
+			const px = cx + Math.cos(angle) * r;
+			const py = cy + Math.sin(angle) * r;
+			if (i === 0) ctx.moveTo(px, py);
+			else ctx.lineTo(px, py);
+		}
+		ctx.closePath();
+	}
+
+	static traceHeartPath(
+		ctx: CanvasRenderingContext2D,
+		cx: number,
+		cy: number,
+		size: number
+	): void {
+		const topCurveY = cy - size * 0.35;
+		const bottomY = cy + size * 0.92;
+		ctx.beginPath();
+		ctx.moveTo(cx, bottomY);
+		ctx.bezierCurveTo(
+			cx - size * 1.18, cy + size * 0.25,
+			cx - size * 1.12, cy - size * 0.95,
+			cx, topCurveY
+		);
+		ctx.bezierCurveTo(
+			cx + size * 1.12, cy - size * 0.95,
+			cx + size * 1.18, cy + size * 0.25,
+			cx, bottomY
+		);
+		ctx.closePath();
+	}
+
+	static drawStarMarker(
+		ctx: CanvasRenderingContext2D,
+		x: number,
+		y: number,
+		color: string,
+		alpha: number = 1.0,
+		radius?: number
+	): void {
+		if (alpha <= 0.01) return;
+		const r = (radius ?? GRAPH_STYLE_DEFAULTS.START_DOT_RADIUS) * 1.45;
+		ctx.save();
+		ctx.setLineDash([]);
+		ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+		GraphRenderer.traceStarPath(ctx, x, y, r);
+		ctx.fillStyle = color;
+		ctx.fill();
+		ctx.restore();
+	}
+
+	static drawHeartMarker(
+		ctx: CanvasRenderingContext2D,
+		x: number,
+		y: number,
+		color: string,
+		alpha: number = 1.0,
+		radius?: number
+	): void {
+		if (alpha <= 0.01) return;
+		const size = (radius ?? GRAPH_STYLE_DEFAULTS.START_DOT_RADIUS) * 1.45;
+		ctx.save();
+		ctx.setLineDash([]);
+		ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+		GraphRenderer.traceHeartPath(ctx, x, y, size);
+		ctx.fillStyle = color;
+		ctx.fill();
+		ctx.restore();
+	}
+
 	static drawMarker(
 		ctx: CanvasRenderingContext2D,
 		style: GraphMarkerStyle,
@@ -1309,6 +1741,12 @@ export class GraphRenderer {
 				break;
 			case 'arrow':
 				GraphRenderer.drawChevron(ctx, x, y, directionX, directionY, color, alpha, colors.arrowLength, colors.arrowAngleDeg, lineWidth);
+				break;
+			case 'star':
+				GraphRenderer.drawStarMarker(ctx, x, y, color, alpha, radius);
+				break;
+			case 'heart':
+				GraphRenderer.drawHeartMarker(ctx, x, y, color, alpha, radius);
 				break;
 			case 'none':
 				break;
@@ -1579,6 +2017,8 @@ export class GraphRenderer {
 		ctx.lineWidth = lineWidth;
 		if (isMention) {
 			ctx.setLineDash(colors.mentionLineDash);
+		} else if (colors.lineDash && colors.lineDash.length > 0) {
+			ctx.setLineDash(colors.lineDash);
 		}
 
 		ctx.beginPath();
@@ -1679,6 +2119,8 @@ export class GraphRenderer {
 		ctx.lineWidth = lineWidth;
 		if (isMention) {
 			ctx.setLineDash(colors.mentionLineDash);
+		} else if (colors.lineDash && colors.lineDash.length > 0) {
+			ctx.setLineDash(colors.lineDash);
 		}
 
 		ctx.beginPath();
@@ -1725,7 +2167,7 @@ export class GraphRenderer {
 		ctx.save();
 		const labelFontSize = colors?.labelFontSize ?? GRAPH_STYLE_DEFAULTS.LABEL_FONT_SIZE;
 		const fontFamily = colors?.fontFamily || 'sans-serif';
-		ctx.font = `${labelFontSize}px ${fontFamily}`;
+		ctx.font = GraphRenderer.buildCanvasFont(labelFontSize, fontFamily, colors?.labelFontWeight);
 		ctx.textAlign = 'center';
 		ctx.textBaseline = 'middle';
 
@@ -1735,6 +2177,9 @@ export class GraphRenderer {
 		const paddingX = colors?.labelPaddingX ?? GRAPH_STYLE_DEFAULTS.LABEL_PADDING_X;
 		const paddingY = colors?.labelPaddingY ?? GRAPH_STYLE_DEFAULTS.LABEL_PADDING_Y;
 		const gap = colors?.labelGap ?? GRAPH_STYLE_DEFAULTS.LABEL_GAP;
+		const labelRadius = colors?.labelRadius ?? GRAPH_STYLE_DEFAULTS.LABEL_RADIUS;
+		const labelBg = colors?.labelBg || colors.bgPrimary;
+		const labelBorderWidth = colors?.labelBorderWidth ?? GRAPH_STYLE_DEFAULTS.LABEL_BORDER_WIDTH;
 		const labels = label.split('|');
 		const widths = labels.map(l => GraphRenderer.measureLabel(ctx, l, labelWidths) + paddingX * 2);
 		const totalWidth = widths.reduce((a, b) => a + b, 0) + gap * (labels.length - 1);
@@ -1746,20 +2191,38 @@ export class GraphRenderer {
 			const w = widths[i];
 			const cx = labelX + unitX * (currentOffset + w / 2);
 			const cy = labelY + unitY * (currentOffset + w / 2);
+			const rx = cx - w / 2;
+			const ry = cy - bgHeight / 2;
 
-			// 绘制直角底色背景：使用画布底色（镂盖下方连线）
-			ctx.fillStyle = colors.bgPrimary;
-			ctx.fillRect(cx - w / 2, cy - bgHeight / 2, w, bgHeight);
-
-			// 绘制极细边框
-			ctx.strokeStyle = isHighlighted ? colors.accent : (isMention ? colors.mentionBorderColor : colors.graphLine);
-			ctx.lineWidth = 0.5;
-			if (isMention) {
-				ctx.setLineDash(colors.mentionLabelDash); // 提及类型的标签使用虚线边框
-			}
-			ctx.strokeRect(cx - w / 2, cy - bgHeight / 2, w, bgHeight);
-			if (isMention) {
-				ctx.setLineDash([]); // 恢复实线
+			// 绘制标签背景：支持圆角胶囊（labelRadius > 0）或默认直角矩形
+			ctx.fillStyle = labelBg;
+			if (labelRadius > 0) {
+				GraphRenderer.traceRoundedRectPath(ctx, rx, ry, w, bgHeight, labelRadius);
+				ctx.fill();
+				if (labelBorderWidth > 0) {
+					ctx.strokeStyle = isHighlighted ? colors.accent : (isMention ? colors.mentionBorderColor : colors.graphLine);
+					ctx.lineWidth = labelBorderWidth;
+					if (isMention) {
+						ctx.setLineDash(colors.mentionLabelDash);
+					}
+					ctx.stroke();
+					if (isMention) {
+						ctx.setLineDash([]);
+					}
+				}
+			} else {
+				ctx.fillRect(rx, ry, w, bgHeight);
+				if (labelBorderWidth > 0) {
+					ctx.strokeStyle = isHighlighted ? colors.accent : (isMention ? colors.mentionBorderColor : colors.graphLine);
+					ctx.lineWidth = labelBorderWidth;
+					if (isMention) {
+						ctx.setLineDash(colors.mentionLabelDash); // 提及类型的标签使用虚线边框
+					}
+					ctx.strokeRect(rx, ry, w, bgHeight);
+					if (isMention) {
+						ctx.setLineDash([]); // 恢复实线
+					}
+				}
 			}
 
 			// 绘制文字：高亮时使用主要文本色，普通情况使用淡色，提及类型且未高亮时使用更淡的 textFaint

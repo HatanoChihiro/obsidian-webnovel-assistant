@@ -1,7 +1,7 @@
 import { setIcon, setTooltip, TFile, type App, type WorkspaceLeaf } from 'obsidian';
 import { t } from '../../../i18n';
 import { ForceLayoutEngine } from '../../../services/ForceLayoutEngine';
-import { showPluginNotice } from '../../../services/PluginNoticeService';
+import { showWarningNotice } from '../../../services/PluginNoticeService';
 import {
 	cleanLoreHeading,
 	type CharacterManager
@@ -30,12 +30,14 @@ import {
 } from '../../../services/lore/LoreGraphProjectionService';
 import type { AccurateCountSettings, LoreGraphBookPersistState } from '../../../types/settings';
 import { smartLocateAndHighlight } from '../../../utils/leaf';
+import { isMobile } from '../../../utils/platform';
 import { LoreEditModal, type LoreEditPlugin } from '../../LoreEditModal';
 import { GraphHoverAdapter, resolveGraphNodeLoreEntry, type GraphHoverPluginContext } from '../GraphHoverAdapter';
 import { GraphInteractionController } from '../GraphInteractionController';
 import { GraphRenderer, type GraphRenderState, type ThemeColors } from '../GraphRenderer';
 import type { MountedAnchoredPopover } from '../MultiSelectDropdown';
 import { GraphEdgeEvolutionPopover } from './GraphEdgeEvolutionPopover';
+import { GraphFullscreenModal } from './GraphFullscreenModal';
 import { openFilterPopover, openMilestonePopover, renderGraphCategoryShapeIcon } from './GraphToolbarPopover';
 
 const HOVER_PULSE_FRAME_INTERVAL_MS = 45;
@@ -101,6 +103,11 @@ export class GraphWorkspaceController {
 	private filterBtnEl!: HTMLButtonElement;
 	private filterBadgeEl!: HTMLElement;
 	private legendToggleBtnEl!: HTMLButtonElement;
+	private fullscreenBtnEl!: HTMLButtonElement;
+	private fullscreenModal: GraphFullscreenModal | null = null;
+	private paneFullscreenHostEl: HTMLElement | null = null;
+	private boundPaneFullscreenKeydown: ((ev: KeyboardEvent) => void) | null = null;
+	private fullscreenResizeRafId = 0;
 
 	private dataset: GraphDataset | null = null;
 	private projected: ProjectedGraphResult | null = null;
@@ -314,10 +321,24 @@ export class GraphWorkspaceController {
 			}
 		});
 		setTooltip(fitBtn, t('relation-graph.reset-view'));
-		setIcon(fitBtn, 'maximize-2');
+		setIcon(fitBtn, 'rotate-ccw');
 		fitBtn.addEventListener('click', (ev) => {
 			ev.stopPropagation();
 			this.resetViewport();
+		});
+
+		this.fullscreenBtnEl = rightGroup.createEl('button', {
+			cls: 'wn-graph-icon-btn wn-graph-fullscreen-btn clickable-icon',
+			attr: {
+				type: 'button',
+				'aria-label': t('relation-graph.enter-fullscreen'),
+				'aria-pressed': 'false'
+			}
+		});
+		this.syncFullscreenButtonUi();
+		this.fullscreenBtnEl.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+			this.toggleFullscreen();
 		});
 
 		// Secondary status strip (auto-hidden when empty)
@@ -338,12 +359,14 @@ export class GraphWorkspaceController {
 		this.canvasEl.width = this.lastWidth * dpr;
 		this.canvasEl.height = this.lastHeight * dpr;
 
+		const bottomOverlaysEl = this.graphWrapperEl.createDiv({ cls: 'wn-graph-bottom-overlays' });
+
 		// Collapsible bottom-left legend
-		this.legendEl = this.graphWrapperEl.createDiv({ cls: 'wn-graph-legend' });
+		this.legendEl = bottomOverlaysEl.createDiv({ cls: 'wn-graph-legend' });
 		this.buildLegendContent();
 
 		// Bottom-right footer stats & hint
-		this.footerEl = this.graphWrapperEl.createDiv({ cls: 'wn-graph-footer-hint' });
+		this.footerEl = bottomOverlaysEl.createDiv({ cls: 'wn-graph-footer-hint' });
 		this.syncLegendVisibility();
 
 		// Hover & Interaction
@@ -462,8 +485,10 @@ export class GraphWorkspaceController {
 		this.boundVisibilityChange = onVisibilityChange;
 		this.doc?.addEventListener?.('visibilitychange', onVisibilityChange);
 
-		if (typeof ResizeObserver !== 'undefined') {
-			this.resizeObserver = new ResizeObserver(() => {
+		const ResizeObserverCtor = (this.win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver
+			?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
+		if (ResizeObserverCtor) {
+			this.resizeObserver = new ResizeObserverCtor(() => {
 				this.handleResize();
 			});
 			this.resizeObserver.observe(this.graphWrapperEl);
@@ -1183,7 +1208,7 @@ export class GraphWorkspaceController {
 		const fallbackEntry = this.plugin.characterManager.getCharacterFile(bookPath, nodeId);
 		const finalEntry = loreEntry ?? fallbackEntry;
 		if (!finalEntry) {
-			showPluginNotice(t('relation.character-not-found', { id: nodeId }));
+			showWarningNotice(t('relation.character-not-found', { id: nodeId }));
 			return;
 		}
 		const basePlugin = this.plugin;
@@ -1215,6 +1240,9 @@ export class GraphWorkspaceController {
 		const entry = this.plugin.characterManager.getCharacterFile(bookPath, node.id);
 		const targetFile = entry?.file ?? node.file ?? (node.sourcePath ? this.app.vault.getAbstractFileByPath(node.sourcePath) : null);
 		if (targetFile instanceof TFile) {
+			if (this.fullscreenModal) {
+				this.exitFullscreen();
+			}
 			const cache = this.app.metadataCache.getFileCache(targetFile);
 			let fallbackLine: number | undefined;
 			const headingToFind = entry?.heading ?? node.heading ?? node.id;
@@ -1228,7 +1256,7 @@ export class GraphWorkspaceController {
 				fallbackLine
 			});
 		} else {
-			showPluginNotice(t('relation.character-not-found', { id: node.id }));
+			showWarningNotice(t('relation.character-not-found', { id: node.id }));
 		}
 	}
 
@@ -1252,6 +1280,9 @@ export class GraphWorkspaceController {
 
 		this.canvasEl.hidden = true;
 		if (!keepToolbarVisible) {
+			if (this.isFullscreenActive()) {
+				this.exitFullscreen();
+			}
 			this.toolbarEl.hide();
 			this.statusStripEl.hide();
 			this.legendEl.hide();
@@ -1277,6 +1308,167 @@ export class GraphWorkspaceController {
 			this.emptyEl = null;
 		}
 		this.options.onEmptyStateChange?.(false);
+	}
+
+	private isMobileViewport(): boolean {
+		const body = this.doc?.body;
+		if (body?.classList) {
+			return body.classList.contains('is-phone')
+				|| body.classList.contains('is-tablet')
+				|| body.classList.contains('is-mobile');
+		}
+		return isMobile();
+	}
+
+	private isFullscreenActive(): boolean {
+		return this.fullscreenModal !== null || this.paneFullscreenHostEl !== null;
+	}
+
+	private findPaneFullscreenHost(): HTMLElement | null {
+		if (typeof this.rootEl.closest === 'function') {
+			const matched = this.rootEl.closest<HTMLElement>('.wn-workbench-container')
+				?? this.rootEl.closest<HTMLElement>('.view-content');
+			if (matched) return matched;
+		}
+		let curr: HTMLElement | null = this.rootEl.parentElement;
+		while (curr) {
+			if (curr.classList?.contains('wn-workbench-container') || curr.classList?.contains('view-content')) {
+				return curr;
+			}
+			curr = curr.parentElement;
+		}
+		return this.rootEl.parentElement;
+	}
+
+	private detachPaneFullscreenKeydown(): void {
+		if (!this.boundPaneFullscreenKeydown) return;
+		this.doc?.removeEventListener?.('keydown', this.boundPaneFullscreenKeydown);
+		this.boundPaneFullscreenKeydown = null;
+	}
+
+	private syncFullscreenButtonUi(): void {
+		if (!this.fullscreenBtnEl) return;
+		const isFullscreen = this.isFullscreenActive();
+		const label = t(isFullscreen ? 'relation-graph.exit-fullscreen' : 'relation-graph.enter-fullscreen');
+		this.fullscreenBtnEl.setAttribute('aria-label', label);
+		this.fullscreenBtnEl.setAttribute('aria-pressed', String(isFullscreen));
+		this.fullscreenBtnEl.toggleClass('is-active', isFullscreen);
+		setIcon(this.fullscreenBtnEl, isFullscreen ? 'minimize' : 'maximize');
+		setTooltip(this.fullscreenBtnEl, label);
+	}
+
+	private scheduleFullscreenResize(): void {
+		if (this.fullscreenResizeRafId) {
+			this.win.cancelAnimationFrame(this.fullscreenResizeRafId);
+			this.fullscreenResizeRafId = 0;
+		}
+		this.fullscreenResizeRafId = this.win.requestAnimationFrame(() => {
+			this.fullscreenResizeRafId = 0;
+			if (this.isDisposed) return;
+			this.handleResize();
+		});
+	}
+
+	private toggleFullscreen(): void {
+		if (this.isFullscreenActive()) {
+			this.exitFullscreen();
+		} else {
+			this.enterFullscreen();
+		}
+	}
+
+	private enterFullscreen(): void {
+		if (this.isDisposed || this.isFullscreenActive()) return;
+		this.closeToolbarPopover();
+		this.closeEdgePopover();
+		this.resetHoverState();
+
+		if (!this.isMobileViewport()) {
+			const paneHost = this.findPaneFullscreenHost();
+			if (paneHost) {
+				this.paneFullscreenHostEl = paneHost;
+				paneHost.addClass('is-graph-pane-fullscreen');
+				this.rootEl.addClass('is-fullscreen');
+				const onKeyDown = (ev: KeyboardEvent) => {
+					if (ev.key !== 'Escape' || !this.paneFullscreenHostEl) return;
+					if (this.doc?.body?.querySelector?.('.modal-container')) return;
+					if (this.activeToolbarPopover || this.edgePopover.isVisible()) return;
+					const activeEl = this.doc?.activeElement as HTMLElement | null | undefined;
+					if (activeEl && !this.rootEl.contains(activeEl)) {
+						const tag = activeEl.tagName?.toUpperCase();
+						if (tag === 'INPUT' || tag === 'TEXTAREA' || activeEl.isContentEditable) {
+							return;
+						}
+					}
+					ev.preventDefault();
+					this.exitFullscreen();
+				};
+				this.boundPaneFullscreenKeydown = onKeyDown;
+				this.doc?.addEventListener?.('keydown', onKeyDown);
+				this.syncFullscreenButtonUi();
+				this.handleResize();
+				this.scheduleFullscreenResize();
+				return;
+			}
+		}
+
+		const modal = new GraphFullscreenModal(this.app, this.rootEl, {
+			onBeforeClose: () => {
+				this.closeToolbarPopover();
+				this.closeEdgePopover();
+				this.resetHoverState();
+			},
+			onEscape: () => {
+				if (this.activeToolbarPopover) {
+					this.closeToolbarPopover();
+					return true;
+				}
+				if (this.edgePopover.isVisible()) {
+					this.closeEdgePopover();
+					return true;
+				}
+				return false;
+			},
+			onLayoutChanged: () => {
+				if (!this.isDisposed) {
+					this.handleResize();
+				}
+			},
+			onModalClosed: () => {
+				this.fullscreenModal = null;
+				this.syncFullscreenButtonUi();
+				if (!this.isDisposed) {
+					this.handleResize();
+					this.scheduleFullscreenResize();
+				}
+			}
+		});
+
+		this.fullscreenModal = modal;
+		this.syncFullscreenButtonUi();
+		modal.open();
+		this.scheduleFullscreenResize();
+	}
+
+	private exitFullscreen(): void {
+		if (this.fullscreenModal) {
+			const modal = this.fullscreenModal;
+			modal.close();
+			return;
+		}
+		if (!this.paneFullscreenHostEl) return;
+		this.closeToolbarPopover();
+		this.closeEdgePopover();
+		this.resetHoverState();
+		this.detachPaneFullscreenKeydown();
+		this.paneFullscreenHostEl.removeClass('is-graph-pane-fullscreen');
+		this.paneFullscreenHostEl = null;
+		this.rootEl.removeClass('is-fullscreen');
+		this.syncFullscreenButtonUi();
+		if (!this.isDisposed) {
+			this.handleResize();
+			this.scheduleFullscreenResize();
+		}
 	}
 
 	private resetViewport(): void {
@@ -1414,6 +1606,21 @@ export class GraphWorkspaceController {
 			this.persistStateNow();
 		}
 		this.isDisposed = true;
+		if (this.fullscreenResizeRafId) {
+			this.win.cancelAnimationFrame(this.fullscreenResizeRafId);
+			this.fullscreenResizeRafId = 0;
+		}
+		if (this.fullscreenModal) {
+			const modal = this.fullscreenModal;
+			this.fullscreenModal = null;
+			modal.forceCloseWithoutRestore();
+		}
+		if (this.paneFullscreenHostEl) {
+			this.detachPaneFullscreenKeydown();
+			this.paneFullscreenHostEl.removeClass('is-graph-pane-fullscreen');
+			this.paneFullscreenHostEl = null;
+			this.rootEl.removeClass('is-fullscreen');
+		}
 		this.closeToolbarPopover();
 		this.edgePopover.close();
 		this.hoverAdapter?.dispose();

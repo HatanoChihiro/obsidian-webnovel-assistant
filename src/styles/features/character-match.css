@@ -7,7 +7,7 @@
 .wn-character-match {
 	border-bottom: var(--wn-lore-match-border, 1px dashed var(--interactive-accent));
 	color: var(--wn-lore-match-color, inherit);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-character-match:hover {

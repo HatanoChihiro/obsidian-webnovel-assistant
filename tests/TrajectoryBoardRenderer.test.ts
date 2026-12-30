@@ -2606,6 +2606,13 @@ describe('TrajectoryBoardRenderer', () => {
 				onUpdateEntry
 			});
 
+			const win = container.ownerDocument.defaultView;
+			let ticks = 0;
+			while (win.rafCallbacks.length > 0 && ticks < 50) {
+				win.flushRaf();
+				ticks++;
+			}
+
 			const grid = container.querySelector('.wn-trajectory-grid')!;
 			expect(grid).toBeTruthy();
 			expect(grid.style.gridTemplateColumns).toBe('max-content repeat(500, 14rem)');
@@ -2685,6 +2692,13 @@ describe('TrajectoryBoardRenderer', () => {
 			});
 
 			// Columns: 'Day 1', 'Day 2' -> 2 columns
+			const win = container.ownerDocument.defaultView;
+			let ticks = 0;
+			while (win.rafCallbacks.length > 0 && ticks < 50) {
+				win.flushRaf();
+				ticks++;
+			}
+
 			const grid = container.querySelector('.wn-trajectory-grid')!;
 			expect(grid.style.gridTemplateColumns).toBe('max-content repeat(2, 14rem)');
 
@@ -2767,6 +2781,13 @@ describe('TrajectoryBoardRenderer', () => {
 				allEntries: entries,
 				resolveLinkToFile
 			});
+
+			const win = container.ownerDocument.defaultView;
+			let ticks = 0;
+			while (win.rafCallbacks.length > 0 && ticks < 50) {
+				win.flushRaf();
+				ticks++;
+			}
 
 			const grid = container.querySelector('.wn-trajectory-grid')!;
 			// 1 grouped column for Day 1 + 2 separate columns for the two time-pending nodes = 3 columns

@@ -53,7 +53,7 @@ export function t(key: string, params?: Record<string, string | number>): string
 	let text = translations[key] ?? (zhCNJson as Record<string, string>)[key] ?? key;
 	if (params) {
 		for (const [k, v] of Object.entries(params)) {
-			text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+			text = text.split(`{${k}}`).join(String(v));
 		}
 	}
 	return text;

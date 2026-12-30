@@ -9,6 +9,7 @@ export class FileEventManager {
 	private pendingYield: { timer: number; resolve: () => void } | null = null;
 	private currentDrainPromise: Promise<void> | null = null;
 	private isDestroyed = false;
+	private hasInitializedJourneyBaseline = false;
 
 	constructor(plugin: WebNovelAssistantPlugin) {
 		this.plugin = plugin;
@@ -119,7 +120,9 @@ export class FileEventManager {
 			const expectedPath = authoritative.path;
 
 			try {
-				const content = await this.plugin.app.vault.read(authoritative);
+				const content = typeof this.plugin.app.vault.cachedRead === 'function'
+					? await this.plugin.app.vault.cachedRead(authoritative)
+					: await this.plugin.app.vault.read(authoritative);
 				if (this.isDestroyed || this.plugin.isUnloading) break;
 
 				const currentAuth = this.plugin.app.vault.getAbstractFileByPath(expectedPath);
@@ -148,27 +151,48 @@ export class FileEventManager {
 		}
 	}
 
-	private registerCreateHandler(): void {
-		const startupMarkdownFiles = typeof this.plugin.getVaultMarkdownFiles === 'function'
-			? this.plugin.getVaultMarkdownFiles()
-			: undefined;
+	private ensureJourneyBaselineInitialized(forceCheckReadiness = false): boolean {
+		if (this.hasInitializedJourneyBaseline) return false;
+		this.hasInitializedJourneyBaseline = true;
+
+		const hasWorkspaceFolders = Boolean(this.plugin.settings?.workspaceFolders?.length);
+		const startupMarkdownFiles = hasWorkspaceFolders && typeof this.plugin.getTrackedMarkdownFiles === 'function'
+			? this.plugin.getTrackedMarkdownFiles(false)
+			: (typeof this.plugin.getVaultMarkdownFiles === 'function' ? this.plugin.getVaultMarkdownFiles() : undefined);
 		const hasPreloadedBaseline = Boolean(startupMarkdownFiles);
 		if (startupMarkdownFiles) {
 			this.plugin.writingJourneyService.initializeStartupBaseline(
 				startupMarkdownFiles.map(file => file.path)
 			);
-			if (this.plugin.writingJourneyService.checkInitialMetadataReadiness(startupMarkdownFiles)) {
+			if (forceCheckReadiness && this.plugin.writingJourneyService.checkInitialMetadataReadiness(startupMarkdownFiles)) {
 				this.plugin.writingJourneyService.markReady(true);
 			}
 		} else {
 			this.plugin.writingJourneyService.initializeStartupBaseline();
-			if (this.plugin.writingJourneyService.checkInitialMetadataReadiness()) {
+			if (forceCheckReadiness && this.plugin.writingJourneyService.checkInitialMetadataReadiness()) {
 				this.plugin.writingJourneyService.markReady();
 			}
 		}
+		return hasPreloadedBaseline;
+	}
+
+	private registerCreateHandler(): void {
+		const isColdStartup = this.plugin.app.workspace?.layoutReady === false;
+		let hasPreloadedBaseline = false;
+
+		if (!isColdStartup) {
+			hasPreloadedBaseline = this.ensureJourneyBaselineInitialized(true);
+		} else {
+			this.plugin.app.workspace?.onLayoutReady(() => {
+				if (this.isDestroyed || this.plugin.isUnloading) return;
+				this.ensureJourneyBaselineInitialized(false);
+			});
+		}
+
 		if (this.plugin.app.metadataCache?.on) {
 			this.plugin.registerEvent(this.plugin.app.metadataCache.on('resolved', () => {
-				this.plugin.writingJourneyService.markReady(hasPreloadedBaseline);
+				const preloaded = this.ensureJourneyBaselineInitialized(false) || hasPreloadedBaseline;
+				this.plugin.writingJourneyService.markReady(preloaded);
 			}));
 		}
 		this.plugin.registerEvent(this.plugin.app.vault.on('create', async (file) => {
@@ -192,7 +216,9 @@ export class FileEventManager {
 			}
 
 			try {
-				const content = await this.plugin.app.vault.read(file);
+				const content = typeof this.plugin.app.vault.cachedRead === 'function'
+					? await this.plugin.app.vault.cachedRead(file)
+					: await this.plugin.app.vault.read(file);
 				const wordCount = this.plugin.calculateAccurateWords(content);
 				this.plugin.cacheManager.updateFileCache(file, wordCount, this.plugin.app.vault);
 				this.plugin.adaptiveDebounceManager.debounceFixed('folder-refresh', () => {
@@ -220,7 +246,9 @@ export class FileEventManager {
 
 			if (!isActiveFile) {
 				try {
-					const content = await this.plugin.app.vault.read(file);
+					const content = typeof this.plugin.app.vault.cachedRead === 'function'
+						? await this.plugin.app.vault.cachedRead(file)
+						: await this.plugin.app.vault.read(file);
 					const newWordCount = this.plugin.calculateAccurateWords(content);
 					this.plugin.cacheManager.updateFileCache(file, newWordCount, this.plugin.app.vault);
 				} catch (error) {
@@ -274,6 +302,9 @@ export class FileEventManager {
 						hasChanges = true;
 						this.plugin.cacheManager.invalidateCache(path, this.plugin.app.vault);
 					}
+				}
+				if ((this.plugin.cacheManager.invalidateFolderEntries?.(abstractFile.path) ?? 0) > 0) {
+					hasChanges = true;
 				}
 				if (hasChanges) {
 					this.plugin.adaptiveDebounceManager.debounceFixed('folder-refresh', () => {
@@ -374,6 +405,9 @@ export class FileEventManager {
 							this.plugin.cacheManager.updateFileCache(newFile, oldWordCount, this.plugin.app.vault);
 						}
 					}
+				}
+				if ((this.plugin.cacheManager.invalidateFolderEntries?.(oldPath) ?? 0) > 0) {
+					hasChanges = true;
 				}
 				if (hasChanges) {
 					this.plugin.adaptiveDebounceManager.debounceFixed('folder-refresh', () => {

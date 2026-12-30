@@ -32,7 +32,7 @@ export type LoreOverviewCharacterManager = Pick<
 	| 'getLoreContent'
 	| 'updateLoreContent'
 	| 'getBookPathForFile'
->;
+> & Partial<Pick<CharacterManager, 'moveSingleFileLoreItem' | 'isSingleFileLoreEntry'>>;
 
 export type LoreOverviewAdaptiveDebounceManager = Pick<AdaptiveDebounceManager, 'debounceFixed' | 'cancel'>;
 
@@ -414,12 +414,12 @@ export class LoreOverviewView extends ItemView {
 
 		const lorePath = this.plugin.settings?.loreFolderName || t('common.default-lore-folder-name');
 		return bookFiles.filter(file => {
+			if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
+				return Boolean(this.plugin.isFileInStrictChapterException?.(file));
+			}
 			if (this.plugin.settings?.enableStrictChapterMode
 				&& !ChapterSorter.isChapterFile(file.name)
 				&& !this.plugin.isFileInStrictChapterException?.(file)) {
-				return false;
-			}
-			if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
 				return false;
 			}
 			return true;

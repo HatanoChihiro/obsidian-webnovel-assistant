@@ -3,6 +3,7 @@ import { Prec, StateEffect, type Extension } from '@codemirror/state';
 import { ViewPlugin, Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ChapterReferenceItem, ReferenceCluster } from '../types/reference';
+import { ForeshadowingStatus } from '../types/foreshadowing';
 import {
 	compileReferencePlan,
 	matchCompiledChapterReferencesInDoc,
@@ -11,10 +12,90 @@ import {
 import { ChapterReferencePopover } from '../ui/ChapterReferencePopover';
 import { LoreHoverPopover } from '../ui/LoreHoverPopover';
 import { isMobile, isLorePopoverEnabled, resolveHoverCardDelay } from '../utils/platform';
+import { getDocumentBodyStartOffset } from '../utils/leaf';
 
 export const forceReferenceUpdate = StateEffect.define<null>();
 const debouncedReferenceUpdate = StateEffect.define<null>();
 const REFERENCE_DOC_CHANGE_DEBOUNCE_MS = 180;
+
+const FORESHADOWING_STATUS_ORDER: readonly ForeshadowingStatus[] = [
+	ForeshadowingStatus.Pending,
+	ForeshadowingStatus.PartiallyRecovered,
+	ForeshadowingStatus.Planned,
+	ForeshadowingStatus.Recovered,
+	ForeshadowingStatus.Deprecated
+];
+const FORESHADOWING_KIND_ORDER = ['creation', 'recovery'] as const;
+const FORESHADOWING_STAGE_ORDER = ['stage', 'final'] as const;
+
+export function buildReferenceClusterAttributes(cluster: ReferenceCluster): Record<string, string> {
+	const attributes: Record<string, string> = {
+		'data-reference-id': cluster.from + ':' + cluster.to
+	};
+	let isImportant = false;
+	const timelineTypes = new Set<string>();
+	const foreshadowingStatuses = new Set<ForeshadowingStatus>();
+	const foreshadowingKinds = new Set<'creation' | 'recovery'>();
+	const foreshadowingStages = new Set<'stage' | 'final'>();
+	const foreshadowingTags = new Set<string>();
+
+	for (const item of cluster.items) {
+		if (item.important) {
+			isImportant = true;
+		}
+		if (item.type === 'timeline') {
+			const trimmedType = item.eventType?.trim();
+			if (trimmedType) {
+				timelineTypes.add(trimmedType);
+			}
+		} else {
+			if (item.status) {
+				foreshadowingStatuses.add(item.status);
+			}
+			if (item.kind) {
+				foreshadowingKinds.add(item.kind);
+			}
+			if (item.stageType) {
+				foreshadowingStages.add(item.stageType);
+			}
+			for (const tag of item.tags ?? []) {
+				const trimmedTag = tag.trim();
+				if (trimmedTag) {
+					foreshadowingTags.add(trimmedTag);
+				}
+			}
+		}
+	}
+
+	if (isImportant) {
+		attributes['data-ref-important'] = 'true';
+	}
+	if (timelineTypes.size > 0) {
+		attributes['data-timeline-type'] = [...timelineTypes].join(' ');
+	}
+	if (foreshadowingStatuses.size > 0) {
+		const orderedStatuses = FORESHADOWING_STATUS_ORDER.filter(status => foreshadowingStatuses.has(status));
+		for (const status of foreshadowingStatuses) {
+			if (!orderedStatuses.includes(status)) {
+				orderedStatuses.push(status);
+			}
+		}
+		attributes['data-foreshadowing-status'] = orderedStatuses.join(' ');
+	}
+	if (foreshadowingKinds.size > 0) {
+		const orderedKinds = FORESHADOWING_KIND_ORDER.filter(kind => foreshadowingKinds.has(kind));
+		attributes['data-foreshadowing-kind'] = orderedKinds.join(' ');
+	}
+	if (foreshadowingStages.size > 0) {
+		const orderedStages = FORESHADOWING_STAGE_ORDER.filter(stage => foreshadowingStages.has(stage));
+		attributes['data-foreshadowing-stage'] = orderedStages.join(' ');
+	}
+	if (foreshadowingTags.size > 0) {
+		attributes['data-foreshadowing-tags'] = [...foreshadowingTags].join(' ');
+	}
+
+	return attributes;
+}
 
 export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssistantPlugin): Extension {
 	const referencePlugin = ViewPlugin.fromClass(class {
@@ -41,6 +122,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		private debounceTimer: number | null = null;
 		private ownerWindow: Window | null;
 		private pendingUpdateAfterComposition = false;
+		private pendingForceAfterComposition = false;
 
 		constructor(private view: EditorView) {
 			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
@@ -50,9 +132,39 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					this.deferredRefresh = true;
 					return;
 				}
+				if (!this.isEnabled() && this.decorations === Decoration.none && this.clusters.length === 0 && !this.popover) {
+					this.clearWhenDisabled();
+					return;
+				}
+				if (this.view.composing) {
+					this.pendingForceAfterComposition = true;
+					this.pendingUpdateAfterComposition = true;
+					return;
+				}
 				view.dispatch({ effects: forceReferenceUpdate.of(null) });
 			});
 			this.render(view, true);
+		}
+		private isEnabled(): boolean {
+			return Boolean(plugin.chapterReferenceService?.isAnyReferenceEnabled());
+		}
+		private clearWhenDisabled(): void {
+			this.clearDebounce();
+			this.pendingUpdateAfterComposition = false;
+			this.pendingForceAfterComposition = false;
+			if (this.pending) {
+				this.request++;
+				this.pending = false;
+			}
+			if (this.clusters.length > 0 || this.items !== null || this.quotePlan !== null || this.lastDoc !== null || this.visibleKey !== '') {
+				this.clearMatchCaches();
+			}
+			if (this.popover) {
+				this.closePopover();
+			}
+			if (this.decorations !== Decoration.none) {
+				this.decorations = Decoration.none;
+			}
 		}
 		private clearDebounce(): void {
 			if (this.debounceTimer !== null) {
@@ -78,6 +190,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					return;
 				}
 				if (this.view.composing) {
+					this.pendingForceAfterComposition = true;
 					this.pendingUpdateAfterComposition = true;
 					return;
 				}
@@ -87,7 +200,39 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 		private getFile(view: EditorView): TFile | null {
 			return view.state.field(editorInfoField, false)?.file ?? null;
 		}
+		private scheduleDebouncedUpdate(view: EditorView): void {
+			if (!this.isEnabled()) {
+				this.clearWhenDisabled();
+				return;
+			}
+			this.clearDebounce();
+			if (this.ownerWindow && typeof view.dispatch === 'function') {
+				this.debounceTimer = this.ownerWindow.setTimeout(() => {
+					this.debounceTimer = null;
+					if (this.destroyed) return;
+					if (!this.isEnabled()) {
+						this.clearWhenDisabled();
+						return;
+					}
+					if (this.view.composing) {
+						this.pendingUpdateAfterComposition = true;
+						return;
+					}
+					const useForce = this.pendingForceAfterComposition;
+					this.pendingForceAfterComposition = false;
+					this.view.dispatch({ effects: (useForce ? forceReferenceUpdate : debouncedReferenceUpdate).of(null) });
+				}, REFERENCE_DOC_CHANGE_DEBOUNCE_MS);
+			} else {
+				const useForce = this.pendingForceAfterComposition;
+				this.pendingForceAfterComposition = false;
+				this.render(view, useForce);
+			}
+		}
 		update(update: ViewUpdate): void {
+			if (!this.isEnabled()) {
+				this.clearWhenDisabled();
+				return;
+			}
 			const force = update.transactions.some(transaction => transaction.effects.some(effect => effect.is(forceReferenceUpdate)));
 			const debounced = update.transactions.some(transaction => transaction.effects.some(effect => effect.is(debouncedReferenceUpdate)));
 			const fileChanged = this.getFile(update.view)?.path !== this.path;
@@ -97,12 +242,14 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					if (update.docChanged && update.changes) {
 						this.decorations = this.decorations.map(update.changes);
 					}
+					if (force) this.pendingForceAfterComposition = true;
 					this.pendingUpdateAfterComposition = true;
 					this.clearDebounce();
 					return;
 				}
 				this.clearDebounce();
 				this.pendingUpdateAfterComposition = false;
+				this.pendingForceAfterComposition = false;
 				this.render(update.view, force);
 				return;
 			}
@@ -115,35 +262,25 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 					this.clearDebounce();
 					return;
 				}
-				this.clearDebounce();
-				if (this.ownerWindow) {
-					this.debounceTimer = this.ownerWindow.setTimeout(() => {
-						this.debounceTimer = null;
-						if (this.destroyed) return;
-						if (this.view.composing) {
-							this.pendingUpdateAfterComposition = true;
-							return;
-						}
-						this.view.dispatch({ effects: debouncedReferenceUpdate.of(null) });
-					}, REFERENCE_DOC_CHANGE_DEBOUNCE_MS);
-				} else {
-					this.render(update.view, false);
-				}
+				this.scheduleDebouncedUpdate(update.view);
 				return;
 			}
 			if (!update.view.composing && this.pendingUpdateAfterComposition) {
 				this.pendingUpdateAfterComposition = false;
-				this.render(update.view, false);
+				const useForce = this.pendingForceAfterComposition;
+				this.pendingForceAfterComposition = false;
+				this.render(update.view, useForce);
 			}
 		}
 		public handleCompositionEnd(view: EditorView): void {
-			if (this.destroyed || view.composing || !this.pendingUpdateAfterComposition) return;
-			this.pendingUpdateAfterComposition = false;
-			if (typeof view.dispatch === 'function') {
-				view.dispatch({ effects: debouncedReferenceUpdate.of(null) });
-			} else {
-				this.render(view, false);
+			if (this.destroyed || !this.pendingUpdateAfterComposition) return;
+			if (!this.isEnabled()) {
+				this.clearWhenDisabled();
+				return;
 			}
+			this.pendingUpdateAfterComposition = false;
+			// Defer past CM6's compositionend microtask flush so update() doesn't clear pending DOMObserver records.
+			this.scheduleDebouncedUpdate(view);
 		}
 		private render(view: EditorView, force = false): void {
 			const file = this.getFile(view);
@@ -180,6 +317,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 							if (this.destroyed || request !== this.request || this.getFile(view) !== file || file.path !== path) return;
 							this.pending = false;
 							if (this.view.composing) {
+								this.pendingForceAfterComposition = true;
 								this.pendingUpdateAfterComposition = true;
 								return;
 							}
@@ -205,14 +343,29 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 				if (!this.quotePlan || this.quotePlan.entries.length === 0) {
 					this.clusters = [];
 				} else {
-					this.clusters = matchCompiledChapterReferencesInDoc(view.state.doc, this.quotePlan, view.visibleRanges);
+					const bodyStart = getDocumentBodyStartOffset(view.state.doc);
+					const bodyVisibleRanges = bodyStart > 0
+						? view.visibleRanges
+							.map(range => ({ from: Math.max(range.from, bodyStart), to: range.to }))
+							.filter(range => range.to > range.from)
+						: view.visibleRanges;
+					if (bodyVisibleRanges.length === 0) {
+						this.clusters = [];
+					} else {
+						const rawClusters = matchCompiledChapterReferencesInDoc(view.state.doc, this.quotePlan, bodyVisibleRanges);
+						this.clusters = bodyStart > 0
+							? rawClusters.filter(cluster => cluster.from >= bodyStart)
+							: rawClusters;
+					}
 				}
 			}
 			this.decorations = Decoration.set(this.clusters.map(cluster => {
 				const kinds = new Set(cluster.items.map(item => item.type));
 				const kind = kinds.size > 1 ? 'merged' : cluster.items[0].type;
-				return Decoration.mark({ class: 'wn-reference-match wn-reference-' + kind,
-					attributes: { 'data-reference-id': cluster.from + ':' + cluster.to } }).range(cluster.from, cluster.to);
+				return Decoration.mark({
+					class: 'wn-reference-match wn-reference-' + kind,
+					attributes: buildReferenceClusterAttributes(cluster)
+				}).range(cluster.from, cluster.to);
 			}));
 		}
 		private clearMatchCaches(): void {
@@ -271,6 +424,7 @@ export function buildChapterReferenceExtension(app: App, plugin: WebNovelAssista
 				}
 			}, {
 				hoverDelayMs: resolveHoverCardDelay(plugin.settings, 'editorLoreAndRef'),
+				timelineTypes: plugin.settings.timeline?.defaultTypes ?? [],
 				onToggleImportance: (item, important) => plugin.chapterReferenceService.setReferenceImportance(item, important),
 				onImportanceWriteStart: () => {
 					if (this.popover === popover) {

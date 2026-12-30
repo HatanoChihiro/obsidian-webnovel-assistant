@@ -26,7 +26,7 @@
 .wn-immersive-top-bar-center .checkbox-container {
 	margin: 0;
 	transform: scale(0.8);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-immersive-top-bar-center .wn-immersive-manuscript-settings-btn,
@@ -39,7 +39,7 @@
 	align-items: center;
 	justify-content: center;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	border-radius: var(--radius-s);
 	line-height: 1;
 }

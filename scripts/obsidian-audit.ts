@@ -336,6 +336,18 @@ project.getSourceFiles().forEach(sourceFile => {
 		}
 	});
 
+	// 6g. Check bare `new ResizeObserver(...)` / `new MutationObserver(...)` (multi-window popout safety)
+	const newExpressions = sourceFile.getDescendantsOfKind(SyntaxKind.NewExpression);
+	newExpressions.forEach(newExpr => {
+		const expr = newExpr.getExpression();
+		if (!Node.isIdentifier(expr)) return;
+		const ctorName = expr.getText();
+		if (ctorName === 'ResizeObserver' || ctorName === 'MutationObserver') {
+			console.error(`❌ [Error] Bare 'new ${ctorName}(...)' found in ${filePath}:${newExpr.getStartLineNumber()}. Resolve via owning window (win.${ctorName} ?? ${ctorName}) for popout-window safety.`);
+			hasErrors = true;
+		}
+	});
+
 	// 7. Check for casting to TFile or TFolder
 	const asExpressions = sourceFile.getDescendantsOfKind(SyntaxKind.AsExpression);
 	asExpressions.forEach(asExpr => {

@@ -5,6 +5,7 @@ import { getForeshadowingStatusText } from '../i18n/data-keys';
 import { DEFAULT_HOVER_CARD_DELAYS } from '../constants';
 import { isMobile, clampHoverCardDelay } from '../utils/platform';
 import { smartLocateAndHighlight } from '../utils/leaf';
+import { getTimelineTypeColor } from '../utils/timelineColors';
 import { createCardImportanceButton } from './components/CardImportanceButton';
 import { ProofreadingPopover } from './ProofreadingPopover';
 
@@ -14,6 +15,8 @@ export interface ChapterReferencePopoverOptions {
 	onImportanceWriteEnd?: (succeeded: boolean) => void;
 	/** 悬停触发延迟（毫秒）；未传入时默认回退 DEFAULT_HOVER_CARD_DELAYS.editorLoreAndRef */
 	hoverDelayMs?: number;
+	/** 时间线类型配置顺序（用于与时间线视图保持一致的配色） */
+	timelineTypes?: readonly string[];
 }
 
 export class ChapterReferencePopover extends Component {
@@ -93,6 +96,27 @@ export class ChapterReferencePopover extends Component {
 		for (const item of this.items) {
 			const recordKey = item.type === 'foreshadowing' ? item.foreshadowingTarget : (item.timelineTarget && item.id);
 			const card = list.createDiv({ cls: 'wn-reference-popover-item is-' + item.type });
+			if (item.type === 'timeline') {
+				const trimmedType = item.eventType?.trim();
+				if (trimmedType) {
+					card.setAttribute('data-timeline-type', trimmedType);
+					const typeColor = getTimelineTypeColor(trimmedType, this.options?.timelineTypes ?? []);
+					if (typeColor) {
+						card.addClass('has-type-color');
+						if (typeof card.setCssProps === 'function') {
+							card.setCssProps({ '--wn-timeline-type-color': typeColor });
+						} else {
+							card.style?.setProperty?.('--wn-timeline-type-color', typeColor);
+						}
+					}
+				}
+			} else if (item.type === 'foreshadowing') {
+				if (item.status) card.setAttribute('data-foreshadowing-status', item.status);
+				if (item.kind) card.setAttribute('data-foreshadowing-kind', item.kind);
+				if (item.stageType) card.setAttribute('data-foreshadowing-stage', item.stageType);
+				const tags = [...new Set((item.tags ?? []).map(tag => tag.trim()).filter(Boolean))];
+				if (tags.length > 0) card.setAttribute('data-foreshadowing-tags', tags.join(' '));
+			}
 			const header = card.createDiv({ cls: 'wn-reference-item-header' });
 			header.createSpan({ cls: 'wn-reference-tag', text: t(item.type === 'timeline' ? 'reference.timeline-category' : 'reference.foreshadowing-category') });
 			if (item.time) header.createSpan({ cls: 'wn-reference-time', text: item.time });

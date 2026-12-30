@@ -31,7 +31,7 @@ button.wn-lore-board-mini-card {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	padding: 4px 8px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-size: 0.85em;
 	transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }

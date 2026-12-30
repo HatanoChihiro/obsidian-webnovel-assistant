@@ -31,7 +31,8 @@ describe('EditorTracker', () => {
 		};
 
 		const mockStatusBarEl = {
-			setText: vi.fn()
+			setText: vi.fn(),
+			toggleClass: vi.fn()
 		};
 
 		mockPlugin = {
@@ -64,6 +65,8 @@ describe('EditorTracker', () => {
 	});
 
 	it('should update word count and trigger workspace event on editor change', () => {
+		mockPlugin.settings.showGoal = true;
+		mockPlugin.settings.defaultGoal = 0;
 		const tracker = new EditorTracker(mockApp, mockPlugin);
 		tracker.handleEditorChange();
 
@@ -106,6 +109,7 @@ describe('EditorTracker', () => {
 	});
 
 	it('should exclude an ineligible document from both total words and writing data', () => {
+		mockPlugin.settings.showGoal = true;
 		testFile = new TFile('随笔.md', 'Novel/随笔.md');
 		mockView.file = testFile;
 		mockPlugin.lastFilePath = testFile.path;
@@ -149,6 +153,7 @@ describe('EditorTracker', () => {
 	});
 
 	it('should update status bar text accurately', () => {
+		mockPlugin.settings.showGoal = true;
 		const tracker = new EditorTracker(mockApp, mockPlugin);
 		tracker.updateWordCount();
 
@@ -175,6 +180,7 @@ describe('EditorTracker', () => {
 	});
 
 	it('renders the startup status once when the chapter baseline is cached', async () => {
+		mockPlugin.settings.showGoal = true;
 		const file = new TFile('01.md', 'Fiction/01.md');
 		mockApp.workspace.getActiveViewOfType.mockReturnValue({ file, getViewData: () => 'fictional chapter' });
 		mockPlugin.cacheManager.isEligibleForWordCount.mockReturnValue(true);

@@ -58,7 +58,7 @@
 	font-family: var(--font-interface);
 	font-size: var(--font-ui-small);
 	font-weight: 500;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	text-align: center;
 	transition: border-color 0.18s cubic-bezier(0.4, 0, 0.2, 1), background 0.18s cubic-bezier(0.4, 0, 0.2, 1), color 0.18s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.18s cubic-bezier(0.4, 0, 0.2, 1);
 }

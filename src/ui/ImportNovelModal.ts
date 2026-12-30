@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type { App } from 'obsidian';
 import { Modal, Setting, setIcon } from 'obsidian';
 import { t } from '../i18n';
@@ -204,12 +204,12 @@ export class ImportNovelModal extends Modal {
 				this.renderPreview();
 			} catch (err) {
 				window.console.error(err);
-				showPluginNotice(t('import-novel.error-read', { error: String(err) }));
+				showWarningNotice(t('import-novel.error-read', { error: String(err) }));
 			}
 		};
 
 		reader.onerror = () => {
-			showPluginNotice(t('import-novel.error-read', { error: 'FileReader error' }));
+			showWarningNotice(t('import-novel.error-read', { error: 'FileReader error' }));
 		};
 
 		// 以 ArrayBuffer 读取以便进行智能编码检测与 TextDecoder 无损解析
@@ -304,7 +304,7 @@ export class ImportNovelModal extends Modal {
 	private async startImport() {
 		if (this.isImporting) return;
 		if (!this.selectedFile) {
-			showPluginNotice(t('import-novel.error-empty'));
+			showWarningNotice(t('import-novel.error-empty'));
 			return;
 		}
 		
@@ -337,7 +337,7 @@ export class ImportNovelModal extends Modal {
 			this.close();
 		} catch (error) {
 			window.console.error(error);
-			showPluginNotice(t('import-novel.error-import-failed', { error: String(error) }));
+			showWarningNotice(t('import-novel.error-import-failed', { error: String(error) }));
 			this.startButton.disabled = false;
 			this.startButton.setText(t('import-novel.start-import'));
 		} finally {

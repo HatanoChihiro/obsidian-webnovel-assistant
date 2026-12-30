@@ -573,7 +573,7 @@ async function auditArtifact(): Promise<void> {
 		absWorkingDir: projectRoot,
 		bundle: true,
 		entryPoints: [indexPath],
-		minifyWhitespace: true,
+		minify: true,
 		logLevel: 'silent',
 		outfile: artifactPath,
 		write: false,

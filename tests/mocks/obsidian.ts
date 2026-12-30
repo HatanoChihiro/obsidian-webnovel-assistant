@@ -392,3 +392,4 @@ export async function requestUrl(_params: unknown): Promise<{
 }
 
 export const parseYaml = vi.fn((_text: string): unknown => ({}));
+export const stringifyYaml = vi.fn((obj: unknown): string => JSON.stringify(obj, null, 2));

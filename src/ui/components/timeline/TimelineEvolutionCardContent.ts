@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { t } from '../../../i18n';
 import type { TimelineEvolutionCardChange } from '../../../services/lore/LoreEvolutionService';
 
 function appendTransitionFlow(
@@ -37,7 +38,12 @@ function appendTransitionFlow(
 export function renderLoreEvolutionChanges(
 	container: HTMLElement,
 	changes: readonly TimelineEvolutionCardChange[],
-	options: { wrapCls: string; rowCls: string }
+	options: {
+		wrapCls: string;
+		rowCls: string;
+		hideRelTarget?: boolean;
+		overrideRelTarget?: string;
+	}
 ): void {
 	const chipsWrap = container.createDiv({ cls: options.wrapCls });
 	for (const ch of changes) {
@@ -45,15 +51,42 @@ export function renderLoreEvolutionChanges(
 		const isRel = ch.kind === 'rel_add' || ch.kind === 'rel_remove';
 		const plainSummary = ch.summary.replace(/^~~|~~$/g, '');
 		const rowEl = chipsWrap.createDiv({
-			cls: `${options.rowCls}${isRemoved ? ' is-removed' : ''}${isRel ? ' is-rel' : ''}`
+			cls: `${options.rowCls}${isRemoved ? ' is-removed' : ''}${isRel ? ' is-rel' : ''}${ch.bidirectional ? ' is-bidirectional' : ''}`
 		});
 
-		if (isRel && ch.target) {
-			rowEl.createSpan({ cls: 'wn-evo-anchor', text: ch.target });
-			if (isRemoved) {
-				rowEl.createSpan({ cls: 'wn-evo-removed', text: ch.toValue || plainSummary });
+		if (isRel && (ch.target || options.overrideRelTarget)) {
+			const displayTarget = options.hideRelTarget
+				? ''
+				: (options.overrideRelTarget || ch.target || '');
+			if (ch.bidirectional) {
+				if (options.hideRelTarget) {
+					const headingEl = rowEl.createSpan({ cls: 'wn-evo-key is-bidirectional' });
+					const biIconEl = headingEl.createSpan({ cls: 'wn-evo-bi-icon' });
+					biIconEl.setAttr('aria-hidden', 'true');
+					setIcon(biIconEl, 'arrow-left-right');
+					headingEl.appendText(t('timeline.lore-evolution-bidirectional-relation-badge'));
+				} else {
+					const biIconEl = rowEl.createSpan({ cls: 'wn-evo-bi-icon' });
+					biIconEl.setAttr('aria-hidden', 'true');
+					setIcon(biIconEl, 'arrow-left-right');
+					if (displayTarget) {
+						rowEl.createSpan({ cls: 'wn-evo-anchor', text: displayTarget });
+					}
+				}
+				if (isRemoved) {
+					rowEl.createSpan({ cls: 'wn-evo-removed', text: ch.toValue || plainSummary });
+				} else {
+					appendTransitionFlow(rowEl, ch.fromValue, ch.toValue, ch.toValue || plainSummary);
+				}
 			} else {
-				appendTransitionFlow(rowEl, ch.fromValue, ch.toValue, plainSummary);
+				if (displayTarget) {
+					rowEl.createSpan({ cls: 'wn-evo-anchor', text: displayTarget });
+				}
+				if (isRemoved) {
+					rowEl.createSpan({ cls: 'wn-evo-removed', text: ch.toValue || plainSummary });
+				} else {
+					appendTransitionFlow(rowEl, ch.fromValue, ch.toValue, ch.toValue || plainSummary);
+				}
 			}
 		} else if (!isRel && ch.label) {
 			rowEl.createSpan({ cls: 'wn-evo-key', text: ch.label });

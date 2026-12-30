@@ -57,6 +57,10 @@ vi.mock('obsidian', () => ({
 
 		onunload(): void {}
 	},
+	Modal: class {
+		open(): void {}
+		close(): void {}
+	},
 	setIcon: vi.fn(),
 	setTooltip: vi.fn(),
 	Notice: vi.fn()

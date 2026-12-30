@@ -89,7 +89,7 @@ button.wn-import-item-delete {
 	box-shadow: none;
 	padding: 2px 4px;
 	height: auto;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	color: var(--text-muted);
 	display: flex;
 	align-items: center;

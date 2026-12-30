@@ -10,6 +10,7 @@ import {
 import {
 	resolveEffectiveLoreState,
 	resolveScopeInterval,
+	type EffectiveLoreState,
 	type LoreProgressContext,
 	type LoreRelationTimelineEntry
 } from './LoreEvolutionService';
@@ -495,6 +496,7 @@ export function projectGraphSnapshot(
 	const allEdges: GraphEdge[] = [];
 	const directedPairs = new Set<string>();
 	const uniqueExplicitEdges = new Set<string>();
+	const effectiveByNodeId = new Map<string, EffectiveLoreState>();
 	let changedEdgeCount = 0;
 	let removedEdgeCount = 0;
 
@@ -509,6 +511,7 @@ export function projectGraphSnapshot(
 			targetIndex: targetIdx,
 			ctx: dataset.progressCtx
 		});
+		effectiveByNodeId.set(rec.id, effective);
 
 		for (const rel of effective.effectiveRelations) {
 			if (!visibleNodeMap.has(rel.target) || rel.target === rec.id) continue;
@@ -530,7 +533,8 @@ export function projectGraphSnapshot(
 				type: 'explicit',
 				...(isChangedNow ? { diffStatus: 'changed' as const } : {}),
 				...(prevLabel ? { prevLabel } : {}),
-				...(history && history.length > 0 ? { evolutionHistory: history } : {})
+				...(history && history.length > 0 ? { evolutionHistory: history } : {}),
+				...(rel.bidirectional ? { isBidirectional: true } : {})
 			});
 		}
 
@@ -563,8 +567,32 @@ export function projectGraphSnapshot(
 					label: rel.label,
 					type: 'explicit',
 					diffStatus: 'removed_now',
-					...(history && history.length > 0 ? { evolutionHistory: history } : {})
+					...(history && history.length > 0 ? { evolutionHistory: history } : {}),
+					...(rel.bidirectional ? { isBidirectional: true } : {})
 				});
+			}
+		}
+	}
+
+	// Detect bidirectional edges (explicit wn-bi or legacy matching reverse edge with same label)
+	// and attach reverse-side evolution history for the graph popover.
+	const explicitByDirectedLabel = new Set<string>();
+	for (const edge of allEdges) {
+		if (edge.type === 'explicit') {
+			explicitByDirectedLabel.add(`${edge.source}→${edge.target}|${edge.label}`);
+		}
+	}
+	for (const edge of allEdges) {
+		if (edge.type !== 'explicit') continue;
+		const reverseKey = `${edge.target}→${edge.source}|${edge.label}`;
+		if (explicitByDirectedLabel.has(reverseKey)) {
+			edge.isBidirectional = true;
+		}
+		if (edge.isBidirectional) {
+			const reverseEffective = effectiveByNodeId.get(edge.target);
+			const reverseHistory = reverseEffective?.relationTimelines.get(edge.source.trim().toLowerCase());
+			if (reverseHistory && reverseHistory.length > 0) {
+				edge.reverseEvolutionHistory = reverseHistory;
 			}
 		}
 	}

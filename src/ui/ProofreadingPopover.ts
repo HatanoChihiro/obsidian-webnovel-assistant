@@ -7,7 +7,7 @@ import { t } from '../i18n';
 import { getProofreadingTypeLabel } from '../i18n/data-keys';
 import { isMobile, getPlatformTier, resolveHoverCardDelay } from '../utils/platform';
 import { isReplacementStale, computeDiagnosticContextFingerprint } from '../utils/proofreadingHelpers';
-import { forceProofreadingUpdate, dismissProofreadingInstance } from '../editor/ProofreadingExtension';
+import { forceProofreadingUpdate, dismissProofreadingInstance } from '../editor/proofreadingEffects';
 
 export function getProofreadingDiagnosticDisplayMessage(diag: ProofreadingDiagnostic): string {
 	if (diag.source === 'builtin') {

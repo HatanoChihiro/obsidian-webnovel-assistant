@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { Modal, Setting, type App } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { t, getLocale } from '../i18n';
@@ -198,17 +198,17 @@ export class AnnotateDictModal extends Modal {
 
 	private async handleSubmit(): Promise<void> {
 		if (!this.plugin.proofreadingManager) {
-			showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
+			showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
 			return;
 		}
 
 		if (this.currentType === 'wrong') {
 			if (!this.wrongWord) {
-				showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-word-empty') }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-word-empty') }));
 				return;
 			}
 			if (!this.wrongSuggestion) {
-				showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-suggestion-empty') }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-suggestion-empty') }));
 				return;
 			}
 
@@ -218,7 +218,7 @@ export class AnnotateDictModal extends Modal {
 				showPluginNotice(t('notice.annotate-dict-success'));
 				this.close();
 			} else {
-				showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
 			}
 		} else if (this.currentType === 'synonym') {
 			const snapshot = this.plugin.proofreadingManager.getDictSnapshot();
@@ -237,7 +237,7 @@ export class AnnotateDictModal extends Modal {
 				} else if (validation.errorCode === 'CROSS_GROUP_COLLISION') {
 					errorMsg = t('modal.annotate-error-synonym-collision', { word: validation.conflictWord || '' });
 				}
-				showPluginNotice(t('notice.annotate-dict-failed', { error: errorMsg }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: errorMsg }));
 				return;
 			}
 
@@ -248,11 +248,11 @@ export class AnnotateDictModal extends Modal {
 				showPluginNotice(t('notice.annotate-dict-success'));
 				this.close();
 			} else {
-				showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
 			}
 		} else if (this.currentType === 'sensitive') {
 			if (!this.sensitiveWord) {
-				showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-word-empty') }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-word-empty') }));
 				return;
 			}
 
@@ -275,7 +275,7 @@ export class AnnotateDictModal extends Modal {
 				showPluginNotice(t('notice.annotate-dict-success'));
 				this.close();
 			} else {
-				showPluginNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
+				showWarningNotice(t('notice.annotate-dict-failed', { error: t('modal.annotate-error-write-failed') }));
 			}
 		}
 	}

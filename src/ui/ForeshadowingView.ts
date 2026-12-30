@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { setIcon, setTooltip } from 'obsidian';
 import type { ForeshadowingSettings, ParsedForeshadowingEntry } from '../types/foreshadowing';
@@ -478,7 +478,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			e.stopPropagation();
 			const foreshadowingFile = this.getForeshadowingFile(folder);
 			if (!foreshadowingFile) {
-				showPluginNotice(t('common.file-not-found', { name: this.getWatchFileName() }));
+				showWarningNotice(t('common.file-not-found', { name: this.getWatchFileName() }));
 				return;
 			}
 			const fileCache = this.app.metadataCache.getFileCache(foreshadowingFile);
@@ -566,7 +566,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 							if (file) {
 								await this.openFileWithSmartLocate(file, c.text);
 							} else {
-								showPluginNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(target) }));
+								showWarningNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(target) }));
 							}
 						};
 					}
@@ -587,7 +587,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 						if (file) {
 							await this.openFileWithSmartLocate(file, c.text);
 						} else {
-							showPluginNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(target) }));
+							showWarningNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(target) }));
 						}
 					};
 				}
@@ -851,7 +851,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 					expectedRecovery: data.expectedRecovery
 				});
 				if (!res.created) {
-					showPluginNotice(t('notice.foreshadowing-duplicate'));
+					showWarningNotice(t('notice.foreshadowing-duplicate'));
 					return false;
 				}
 				showPluginNotice(t('notice.foreshadowing-added'));
@@ -899,7 +899,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 					recoveryLogs: data.recoveryLogs
 				});
 				if (res.conflict) {
-					showPluginNotice(t('notice.foreshadowing-duplicate'));
+					showWarningNotice(t('notice.foreshadowing-duplicate'));
 					return false;
 				}
 				if (res.success) {
@@ -943,7 +943,7 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		const file = ChapterSorter.resolveChapterFile(this.app, this.plugin, targetFolder, chapterName, { sourcePath });
 		if (this.isViewClosed) return;
 		if (!file) {
-			showPluginNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(chapterName) }));
+			showWarningNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(chapterName) }));
 			return;
 		}
 

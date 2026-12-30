@@ -23,7 +23,8 @@
 <br />
 
 <a href="doc/USER_GUIDE.md"><kbd>📖 使用指南</kbd></a>
-<a href="doc/THEME_CSS_EXAMPLE.css"><kbd>🎨 主题 CSS 示例</kbd></a>
+<a href="doc/THEME_CSS_GUIDE.md"><kbd>🎨 主题定制教程</kbd></a>
+<a href="doc/THEME_CSS_EXAMPLE.css"><kbd>🧩 主题变量示例</kbd></a>
 <a href="doc/LORE_GRAPH_CSS_EXAMPLE.css"><kbd>🕸️ 图谱 CSS 示例</kbd></a>
 <a href="doc/OBS_OVERLAY_CSS_GUIDE.md"><kbd>🎥 OBS CSS 指南</kbd></a>
 <a href="doc/CHANGELOG.md"><kbd>📋 更新日志</kbd></a>
@@ -79,7 +80,7 @@
 <img width="100%" alt="history-chart" src="assets/history-chart.gif" />
 
 ### 🕰️ 章节快照与回放
-<sub>对比当前稿与本机 Obsidian 文件恢复快照 · 逐版回放与 1x / 3x / 5x 倍速 · 暂停回放后导出完整 Markdown，或经确认与备份后恢复所选快照</sub><br />
+<sub>对比当前稿与本机 Obsidian 文件恢复快照 · 逐版回放与 1x / 3x / 5x / 10x 倍速 · 暂停回放后导出完整 Markdown，或经确认与备份后恢复所选快照</sub><br />
 <sub>需启用核心插件「文件恢复」；快照受本机保留期限限制，不随插件数据同步，也不是完整按键记录</sub>
 
 <img width="100%" alt="chapter-snapshot" src="assets/chapter-snapshot.gif" />
@@ -172,7 +173,7 @@
 | 语言 | 跟随系统 | 界面语言，首次安装自动检测 |
 | 默认章节目标 | 3000 | 新文件的默认章节目标 |
 | 今日目标字数 | 5000 | 今日写作目标 |
-| 显示状态栏进度 | 关闭 | 桌面状态栏显示章节目标进度 |
+| 显示状态栏字数动态 | 关闭 | 在状态栏显示/隐藏字数、章节进度与专注计时状态 |
 | 显示文件列表字数 | 关闭 | 大型项目建议关闭 |
 | 智能章节排序 | 关闭 | 自动按章节编号排序 |
 | 写作工作台视图显示 | 全部显示 | 按需显示或隐藏六类工作台视图 |
@@ -202,20 +203,29 @@
 <details>
 <summary><kbd>🎨 主题与样式自定义</kbd></summary>
 
-将示例文件复制到仓库的 `.obsidian/snippets/` 目录，并在 **设置 → 外观 → CSS 代码片段** 中启用，按需取消注释并调整变量即可（无需重新编译插件）：
+将成品主题或示例文件复制到仓库的 `.obsidian/snippets/` 目录，并在 **设置 → 外观 → CSS 代码片段** 中启用即可（无需重新编译插件）：
 
-- [全插件主题 CSS 变量示例](doc/THEME_CSS_EXAMPLE.css)：卡片表面、重要星标、浮层、便签壳体与色槽、护眼/沉浸模式、编辑器装饰及统计图表
-- [设定图谱 CSS 变量示例](doc/LORE_GRAPH_CSS_EXAMPLE.css)：节点、连线、方向标记、流光、演变状态、退场节点与工具栏/图例浮层
+- **[主题自定义完整教程](doc/THEME_CSS_GUIDE.md)**：快速上手、按场景速查、图谱换肤、全局鼠标指针与 AI 主题生成提示词
+- **开箱即用成品主题**：[青瓷纸墨（双模式）](doc/themes/webnovel-celadon-paper.css) · [豆沙茶绿护眼（双模式）](doc/themes/webnovel-fresh-eyecare.css) · [草莓奶油手账（双模式）](doc/themes/webnovel-cute-strawberry.css)
+- [全插件主题 CSS 变量示例](doc/THEME_CSS_EXAMPLE.css)：卡片表面、重要星标、浮层、便签壳体与色槽、护眼/沉浸模式、编辑器装饰、全局光标及统计图表
+- [设定图谱 CSS 变量示例](doc/LORE_GRAPH_CSS_EXAMPLE.css)：画布底纹、节点描边、胶囊标签、星心端点、流光、演变状态、退场节点与工具栏/图例浮层
 
 </details>
 
 <br />
 
-## 🌐 联网行为说明
+## 🌐 联网行为与可选付费服务说明
 
-校对扫描及笔记分析均在本地完成，不会自动从外部服务器下载词库。基础错词库与“的/地/得”规则词典未内置打包，首次使用需在设置中手动下载。只有用户主动点击 **更新基本错词库** 或 **更新规则词典** 时，才会通过 Obsidian 的 `requestUrl` API 从 `raw.githubusercontent.com/HatanoChihiro/obsidian-webnovel-assistant` 下载公开 JSON 词典；绝不上传正文、仓库路径、设备标识、账户数据或遥测信息。下载内容只会按纯词典数据严格校验并缓存，不允许包含远程正则或脚本，不会作为代码执行，也不会用于更新插件本身或依赖。
+本插件核心功能基于 MIT 协议免费开源，所有写作、统计、设定、校对与本地快照功能均完全离线运行，**无需注册账号或付费**。云端章节快照与插件数据备份属于**可选且默认关闭**的功能。
 
-启用 OBS 叠加层后，浏览器源会定期请求本机 `127.0.0.1` 的统计接口。自行配置的 CSS 若引用远程图片或字体，浏览器源也可能访问对应地址。插件设置、历史统计与便签保存在 `data.json`；写作历程保存在作品信息文档，原生快照留在当前设备。备份与同步范围见[使用指南](doc/USER_GUIDE.md#备份与恢复历史数据桌面端)。
+- **校对词库（手动下载）**：校对扫描及笔记分析均在本地完成，不会自动下载词库。基础错词库与“的/地/得”规则词典未内置打包，仅在你主动点击 **更新基本错词库** 或 **更新规则词典** 时，才会通过 Obsidian 的 `requestUrl` API 从 `raw.githubusercontent.com/HatanoChihiro/obsidian-webnovel-assistant` 下载公开 JSON 词典；绝不上传正文、仓库路径、设备标识、账户数据或遥测信息，响应仅作为纯词典数据校验并缓存，不会作为代码执行。
+- **可选云端快照与备份（自建对象存储 / 小狗云存储）**：
+  - **自建对象存储**：支持接入你自己的 Cloudflare R2、阿里云 OSS、MinIO 或其他 S3 兼容存储（插件侧不收取任何费用）。
+  - **小狗云存储（Koinu Cloud，`https://studio.chihirokk.online`）**：由插件作者（小狗工作室，与 Obsidian 官方无隶属关系）提供的**可选付费托管服务**，仅在你主动选择并登录后才会连接 `https://studio.chihirokk.online/api/v1` 与对应的短效预签名存储地址。新注册邮箱享 **15 天 / 50 MB 免费试用**，套餐续费与激活码兑换均在官网账号中心完成；到期后保留 **30 天只读宽限期**（可随时查看、回放与导出），且可随时切回自建对象存储或本地快照，无厂商锁定。详见[服务介绍](https://studio.chihirokk.online/zh/webnovel/)与[隐私及端到端加密说明](https://studio.chihirokk.online/zh/webnovel/privacy/)。
+  - **数据传输与加密**：仅当你启用云端快照/备份或云端最新章节同步时，才会传输章节快照、加密最近章节索引（`meta/recent.wnc1`）及你勾选的插件数据备份。自建存储默认开启、小狗云存储强制开启本地 **AES-256-GCM 端到端加密**，正文、路径索引与备份在上传前已加密；加密口令、登录令牌、设备 ID 与 S3 密钥仅保存在本机凭据隔离存储（`SecretStorage` / `app.saveLocalStorage`），**绝不写入 `data.json`**，服务端无法读取你的明文内容。
+- **OBS 叠加层**：启用后，浏览器源会定期请求本机 `127.0.0.1` 的统计接口；自行配置的 CSS 若引用远程图片或字体，浏览器源也可能访问对应地址。
+
+插件设置、历史统计与便签保存在 `data.json`；写作历程保存在作品信息文档，原生快照留在当前设备。备份与同步范围见[使用指南](doc/USER_GUIDE.md#备份与恢复历史数据桌面端)。
 
 <br />
 
@@ -264,7 +274,8 @@ Word counts & goals · Continuous manuscript writing · Writing Journey & chapte
 <br />
 
 <a href="doc/USER_GUIDE_EN.md"><kbd>📖 User Guide</kbd></a>
-<a href="doc/THEME_CSS_EXAMPLE.css"><kbd>🎨 Theme CSS Example</kbd></a>
+<a href="doc/THEME_CSS_GUIDE_EN.md"><kbd>🎨 Theme Guide</kbd></a>
+<a href="doc/THEME_CSS_EXAMPLE.css"><kbd>🧩 Theme Variables</kbd></a>
 <a href="doc/LORE_GRAPH_CSS_EXAMPLE.css"><kbd>🕸️ Lore Graph CSS Example</kbd></a>
 <a href="doc/OBS_OVERLAY_CSS_GUIDE_EN.md"><kbd>🎥 OBS CSS Guide</kbd></a>
 <a href="doc/CHANGELOG.md"><kbd>📋 Changelog</kbd></a>
@@ -320,7 +331,7 @@ If this plugin helps with your writing, consider supporting the author. Your sup
 <img width="100%" alt="history-chart" src="assets/history-chart_en.gif" />
 
 ### 🕰️ Chapter Snapshots & Replay
-<sub>Compare the current draft with local Obsidian File Recovery snapshots · Step through versions at 1x / 3x / 5x · Pause replay to export the full Markdown text or restore the selected snapshot after confirmation and backup</sub><br />
+<sub>Compare the current draft with local Obsidian File Recovery snapshots · Step through versions at 1x / 3x / 5x / 10x · Pause replay to export the full Markdown text or restore the selected snapshot after confirmation and backup</sub><br />
 <sub>Requires the File Recovery core plugin; snapshots have device-local retention, do not sync with plugin data, and are not a complete keystroke history</sub>
 
 <img width="100%" alt="chapter-snapshot" src="assets/chapter-snapshot_en.gif" />
@@ -413,7 +424,7 @@ Requires Obsidian 1.8.7 or later.
 | Language | Auto | UI language — auto-detects Obsidian locale |
 | Default Chapter Goal | 3000 | Chapter word goal for new files |
 | Daily Goal | 5000 | Daily writing target |
-| Show Status Bar Progress | Off | Show chapter goal progress in the desktop status bar |
+| Show Status Bar Word Count & Timer | Off | Show or hide word count, chapter progress, and focus timer status in the status bar |
 | Show Word Counts in File Explorer | Off | Folder word counts in sidebar |
 | Smart Chapter Sorting | Off | Auto-sort by chapter numbers |
 | Workbench View Visibility | All shown | Show or hide any of the six Workbench boards |
@@ -443,20 +454,29 @@ See [OBS Overlay CSS Guide](doc/OBS_OVERLAY_CSS_GUIDE_EN.md) for full customizat
 <details>
 <summary><kbd>🎨 Theme & Style Customization</kbd></summary>
 
-Copy the example snippet into your vault's `.obsidian/snippets/` folder, enable it in **Settings → Appearance → CSS snippets**, and uncomment any variables you want to override (no plugin rebuild needed):
+Copy a ready-made theme or example snippet into your vault's `.obsidian/snippets/` folder and enable it in **Settings → Appearance → CSS snippets** (no plugin rebuild needed):
 
-- [Full-Plugin Theme CSS Example](doc/THEME_CSS_EXAMPLE.css): card surfaces, importance highlights, popovers, sticky notes, eye-care/immersive mode, editor decorations, and stats charts
-- [Lore Graph CSS Example](doc/LORE_GRAPH_CSS_EXAMPLE.css): nodes, edges, markers, pulse glow, evolution diff colors, exited nodes, and toolbar/legend overlays
+- **[Theme Customization Guide](doc/THEME_CSS_GUIDE_EN.md)**: quick start, scenario recipes, deep graph skinning, global cursors, and AI theme prompt template
+- **Ready-to-Use Themes**: [Celadon Paper (Light/Dark)](doc/themes/webnovel-celadon-paper.css) · [Warm Sage Eye-Care (Light/Dark)](doc/themes/webnovel-fresh-eyecare.css) · [Strawberry Cream Journal (Light/Dark)](doc/themes/webnovel-cute-strawberry.css)
+- [Full-Plugin Theme CSS Example](doc/THEME_CSS_EXAMPLE.css): card surfaces, importance highlights, popovers, sticky notes, eye-care/immersive mode, editor decorations, global cursors, and stats charts
+- [Lore Graph CSS Example](doc/LORE_GRAPH_CSS_EXAMPLE.css): canvas patterns, node outlines, pill labels, star/heart markers, pulse glow, evolution diff colors, exited nodes, and toolbar/legend overlays
 
 </details>
 
 <br />
 
-## 🌐 Network Use Disclosure
+## 🌐 Network Use & Optional Paid Service Disclosure
 
-Proofreading and note analysis run locally, without automatic dictionary downloads from external servers. The basic typo dictionary and De/Di/De grammar dictionary are not bundled and require manual download in Settings on first use. Only when you explicitly click **Update Basic Dictionary** or **Update Grammar Dictionary** does it use Obsidian's `requestUrl` API to download public JSON dictionaries from `raw.githubusercontent.com/HatanoChihiro/obsidian-webnovel-assistant`. No note content, vault path, device identifier, account data, or telemetry is uploaded. Responses are strictly validated as dictionary data, cached as JSON, and never executed as code or used to update the plugin or its dependencies.
+The core plugin is free and open-source (MIT License). All writing, statistics, lore, proofreading, and local snapshot features work completely offline with **no account or payment required**. Cloud snapshots and data backups are **optional and disabled by default**.
 
-When the OBS overlay is enabled, its browser source polls the local statistics endpoint at `127.0.0.1`. Custom CSS that references remote images or fonts may also make the browser source contact those addresses. Settings, writing statistics, and sticky notes are stored in `data.json`; Writing Journey is stored in Novel Info, while native snapshots stay on the current device. See the [User Guide](doc/USER_GUIDE_EN.md#back-up-and-restore-history-data-desktop) for backup and sync scope.
+- **Proofreading Dictionaries (Manual Download)**: Proofreading and note analysis run locally with no automatic downloads. Basic typo and De/Di/De grammar dictionaries are not bundled; only when you explicitly click **Update Basic Dictionary** or **Update Grammar Dictionary** does the plugin use Obsidian's `requestUrl` API to fetch public JSON dictionaries from `raw.githubusercontent.com/HatanoChihiro/obsidian-webnovel-assistant`. No note content, vault paths, device IDs, account data, or telemetry is uploaded; responses are strictly validated as JSON data and never executed as code.
+- **Optional Cloud Snapshots & Backup (Self-Hosted / Koinu Cloud)**:
+  - **Self-Hosted Object Storage**: Connect your own Cloudflare R2, Aliyun OSS, MinIO, or S3-compatible bucket at no cost from the plugin.
+  - **Koinu Cloud (`https://studio.chihirokk.online`)**: An optional, paid zero-config hosting service operated by the plugin author (**Koinu Studio**, independent of and not affiliated with Obsidian). It connects to `https://studio.chihirokk.online/api/v1` and short-lived presigned storage URLs only when you explicitly select it and sign in. New email accounts receive a **15-day / 50 MB free trial**. Billing, renewals, and license code redemptions are handled externally on the website. Expired plans enter a **30-day read-only grace period** (browsing, replay, and export remain available), and you can switch back to self-hosted storage or local snapshots anytime with no lock-in. See the [Service Overview](https://studio.chihirokk.online/en/webnovel/) and [Privacy & Encryption Disclosure](https://studio.chihirokk.online/en/webnovel/privacy/).
+  - **Data Transmitted & Encryption**: Only when cloud snapshots, backups, or latest-chapter sync are enabled are chapter snapshots, the encrypted recent-chapter index (`meta/recent.wnc1`), and optional plugin data backups transmitted. Local **AES-256-GCM end-to-end encryption** is enabled by default for self-hosted storage and enforced for Koinu Cloud before upload; encryption passphrases, auth tokens, device IDs, and S3 keys are stored exclusively in Obsidian's local credential layer (`SecretStorage` / `app.saveLocalStorage`), **never in `data.json`**.
+- **OBS Overlay**: When enabled, its browser source polls the local statistics endpoint at `127.0.0.1`. Custom CSS referencing remote images or fonts may also contact those addresses.
+
+Settings, writing statistics, and sticky notes are stored in `data.json`; Writing Journey is stored in Novel Info, while native snapshots stay on the current device. See the [User Guide](doc/USER_GUIDE_EN.md#back-up-and-restore-history-data-desktop) for backup and sync scope.
 
 <br />
 

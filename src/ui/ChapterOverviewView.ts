@@ -268,14 +268,14 @@ export class ChapterOverviewView extends ItemView {
 
         const files = bookFiles.filter(file => {
             // 只有在开启严格章节模式时，才强制要求必须是章节命名格式
+            // 排除设定文件夹（除非用户主动设为例外）
+            const lorePath = this.plugin.settings.loreFolderName || t('common.default-lore-folder-name');
+            if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
+                return this.plugin.isFileInStrictChapterException(file);
+            }
             if (this.plugin.settings.enableStrictChapterMode
                 && !ChapterSorter.isChapterFile(file.name)
                 && !this.plugin.isFileInStrictChapterException(file)) {
-                return false;
-            }
-            // 排除设定文件夹
-            const lorePath = this.plugin.settings.loreFolderName || t('common.default-lore-folder-name');
-            if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
                 return false;
             }
             return true;
@@ -329,7 +329,8 @@ export class ChapterOverviewView extends ItemView {
                 draggable: false,
                 currentBookPath: this.currentBookPath || '',
                 onSaveStateChange: (isSaving) => { this.isSavingMetadata = isSaving; },
-                maxLoreLines: 2
+                maxLoreLines: 2,
+                shouldContinue: () => !this.isClosed && this.currentRenderId === renderId
             });
         }
 

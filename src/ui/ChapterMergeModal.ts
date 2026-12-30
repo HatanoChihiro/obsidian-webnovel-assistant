@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { ChapterMergePreview } from './ChapterMergePreview';
 import type { App, TFolder } from 'obsidian';
 import { Modal, setIcon, setTooltip } from 'obsidian';
@@ -1027,7 +1027,7 @@ export class ChapterMergeModal extends Modal {
 			this.isSubmitting = false;
 			this.updateSelectionUI();
 			Logger.error('[ChapterMergeModal] Export merged failed:', error);
-			showPluginNotice(t('notice.merge-failed'));
+			showWarningNotice(t('notice.merge-failed'));
 		}
 	}
 
@@ -1065,7 +1065,7 @@ export class ChapterMergeModal extends Modal {
 			this.isSubmitting = false;
 			this.updateSelectionUI();
 			Logger.error('[ChapterMergeModal] Apply and export failed:', error);
-			showPluginNotice(t('notice.merge-failed'));
+			showWarningNotice(t('notice.merge-failed'));
 		}
 	}
 

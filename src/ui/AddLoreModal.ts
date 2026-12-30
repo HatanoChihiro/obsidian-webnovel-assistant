@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import { Modal, Setting, TFile } from 'obsidian';
 import type { App, TFolder, ButtonComponent } from 'obsidian';
 import {
@@ -36,7 +36,8 @@ import type { LoreEditTabId } from './LoreEditModal';
 export type { LoreRelationItem };
 
 export interface AddLorePlugin extends LoreScopeDataPluginLike {
-	characterManager: Pick<CharacterManager, 'findLoreFolder' | 'getLoreEntriesInFileOrder' | 'createLoreEntry' | 'getAvailableLoreCategories'>;
+	characterManager: Pick<CharacterManager, 'findLoreFolder' | 'getLoreEntriesInFileOrder' | 'createLoreEntry' | 'getAvailableLoreCategories'>
+		& Partial<Pick<CharacterManager, 'getAvailableLoreFolders'>>;
 	settings: Pick<AccurateCountSettings, 'loreTemplateHistory'> & Partial<AccurateCountSettings>;
 	saveSettings(): Promise<void>;
 }
@@ -60,8 +61,12 @@ export class AddLoreModal extends Modal {
 	private evolutionAttrSuggestions: string[] = [];
 	private refreshEvolutionListView: (() => void) | null = null;
 	private bookPath: string;
+	private isSingleFileMode: boolean = false;
 	private availableCategories: LoreCategoryOption[] = [];
+	private availableFolders: LoreCategoryOption[] = [];
 	private selectedTargetFile: TFile | null = null;
+	private selectedTargetFolderPath: string | null = null;
+	private categorySetting: Setting | null = null;
 
 	private selectedTemplateFile: TFile | null = null;
 	private parsedTemplate: ParsedTemplate | null = null;
@@ -242,7 +247,7 @@ export class AddLoreModal extends Modal {
 			await this.plugin.saveSettings();
 		} catch (error) {
 			Logger.error('[AddLoreModal] 保存设定模板历史记录失败:', error);
-			showPluginNotice(t('notice.lore-template-history-save-failed'));
+			showWarningNotice(t('notice.lore-template-history-save-failed'));
 
 			// Restore previous history on failure only if it is still the exact operation's array reference
 			if (this.plugin.settings.loreTemplateHistory === nextHistory) {
@@ -318,7 +323,7 @@ export class AddLoreModal extends Modal {
 			if (this.isModalClosed || currentToken !== this.templateReadToken) {
 				return;
 			}
-			showPluginNotice(t('notice.lore-template-read-failed'));
+			showWarningNotice(t('notice.lore-template-read-failed'));
 		} finally {
 			if (!this.isModalClosed && currentToken === this.templateReadToken) {
 				this.isReadingTemplate = false;
@@ -443,50 +448,156 @@ export class AddLoreModal extends Modal {
 		nameSetting.settingEl.addClass('wn-lore-inline-setting');
 
 		// 获取可用分类列表（包含本地分类与同系列公共分类）
+		this.isSingleFileMode = Boolean(this.plugin.settings.addLoreSingleFile);
 		this.availableCategories = await this.plugin.characterManager.getAvailableLoreCategories(this.bookPath);
 		if (this.isModalClosed) return;
+		this.availableFolders = typeof this.plugin.characterManager.getAvailableLoreFolders === 'function'
+			? await this.plugin.characterManager.getAvailableLoreFolders(this.bookPath)
+			: [];
+		if (this.isModalClosed) return;
 
-		if (this.availableCategories.length > 0) {
-			// 优先选中第一个本地分类；若无可降级为第一个可用分类
-			const defaultOpt = this.availableCategories.find(c => !c.isBorrowed) || this.availableCategories[0];
-			this.loreCategory = defaultOpt.baseName;
-			this.selectedTargetFile = defaultOpt.file ?? null;
-		} else {
-			this.loreCategory = '';
+		const selectDefaultFileCategory = () => {
+			if (this.availableCategories.length > 0) {
+				const defaultOpt = this.availableCategories.find(c => !c.isBorrowed) || this.availableCategories[0];
+				this.loreCategory = defaultOpt.baseName;
+				this.selectedTargetFile = defaultOpt.file ?? null;
+			} else {
+				this.loreCategory = '';
+				this.selectedTargetFile = null;
+			}
+			this.selectedTargetFolderPath = null;
+		};
+
+		const selectDefaultFolderCategory = () => {
+			if (this.availableFolders.length > 0) {
+				const defaultFolder = this.availableFolders.find(f => !f.isBorrowed) || this.availableFolders[0];
+				this.loreCategory = defaultFolder.baseName;
+				this.selectedTargetFolderPath = defaultFolder.folderPath ?? null;
+			} else {
+				this.loreCategory = '';
+				this.selectedTargetFolderPath = null;
+			}
 			this.selectedTargetFile = null;
+		};
+
+		if (this.isSingleFileMode) {
+			selectDefaultFolderCategory();
+		} else {
+			selectDefaultFileCategory();
 		}
 
-		const categorySetting = new Setting(basePanel)
-			.setName(t('modal.lore-category'))
-			.setDesc(t('modal.lore-category-desc'));
-		categorySetting.settingEl.addClass('wn-lore-inline-setting');
+		// 顶层模式切换：作为单文件设定（位于设定分类上方，勾选后分类才切换为设定文件夹）
+		const singleFileSetting = new Setting(basePanel)
+			.setName(t('modal.lore-single-file'))
+			.setDesc(t('modal.lore-single-file-desc'))
+			.addToggle(toggle => toggle
+				.setValue(this.isSingleFileMode)
+				.onChange(value => {
+					const previousFile = this.selectedTargetFile;
+					const previousFolderPath = this.selectedTargetFolderPath;
+					this.isSingleFileMode = value;
+					this.plugin.settings.addLoreSingleFile = value;
+					void this.plugin.saveSettings();
 
-		new SearchableSelect({
-			container: categorySetting.controlEl,
-			cls: 'wn-lore-category-select',
-			ariaLabel: t('modal.lore-category'),
-			placeholder: t('modal.new-category-placeholder'),
-			allowCustomValue: true,
-			options: this.availableCategories.map(opt => ({
-				value: opt.id,
-				label: opt.displayName,
-				displayText: opt.displayName
-			})),
-			value: this.selectedTargetFile ? this.selectedTargetFile.path : '',
-			onChange: (val, opt) => {
-				const trimmed = val.trim();
-				const chosen = opt
-					? this.availableCategories.find(c => c.id === opt.value)
-					: this.availableCategories.find(c => c.displayName === trimmed || c.baseName === trimmed);
-				if (chosen) {
-					this.selectedTargetFile = chosen.file ?? null;
-					this.loreCategory = chosen.baseName;
-				} else {
-					this.selectedTargetFile = null;
-					this.loreCategory = trimmed;
-				}
+					if (value) {
+						const parentPath = previousFile?.parent?.path;
+						const matchedFolder = parentPath
+							? this.availableFolders.find(f => f.folderPath === parentPath)
+							: undefined;
+						if (matchedFolder) {
+							this.loreCategory = matchedFolder.baseName;
+							this.selectedTargetFolderPath = matchedFolder.folderPath ?? null;
+							this.selectedTargetFile = null;
+						} else {
+							selectDefaultFolderCategory();
+						}
+					} else {
+						const matchedFile = previousFolderPath
+							? this.availableCategories.find(c => c.file?.parent?.path === previousFolderPath)
+							: undefined;
+						if (matchedFile) {
+							this.loreCategory = matchedFile.baseName;
+							this.selectedTargetFile = matchedFile.file ?? null;
+							this.selectedTargetFolderPath = null;
+						} else {
+							selectDefaultFileCategory();
+						}
+					}
+
+					renderCategoryControl();
+				}));
+		singleFileSetting.settingEl.addClass('wn-lore-inline-setting');
+
+		const categorySetting = new Setting(basePanel)
+			.setName(t('modal.lore-category'));
+		categorySetting.settingEl.addClass('wn-lore-inline-setting');
+		this.categorySetting = categorySetting;
+
+		const renderCategoryControl = () => {
+			if (!this.categorySetting) return;
+			SingleSelectDropdown.closeInside(this.categorySetting.controlEl);
+			this.categorySetting.controlEl.empty();
+
+			if (this.isSingleFileMode) {
+				this.categorySetting.setDesc(t('modal.lore-category-folder-desc'));
+				new SearchableSelect({
+					container: this.categorySetting.controlEl,
+					cls: 'wn-lore-category-select',
+					ariaLabel: t('modal.lore-category'),
+					placeholder: t('modal.new-folder-category-placeholder'),
+					allowCustomValue: true,
+					options: this.availableFolders.map(opt => ({
+						value: opt.id,
+						label: opt.displayName,
+						displayText: opt.displayName
+					})),
+					value: this.selectedTargetFolderPath ?? '',
+					onChange: (val, opt) => {
+						const trimmed = val.trim();
+						const chosen = opt
+							? this.availableFolders.find(c => c.id === opt.value)
+							: this.availableFolders.find(c => c.displayName === trimmed || (trimmed !== '' && c.baseName === trimmed));
+						if (chosen) {
+							this.selectedTargetFolderPath = chosen.folderPath ?? null;
+							this.loreCategory = chosen.baseName;
+						} else {
+							this.selectedTargetFolderPath = null;
+							this.loreCategory = trimmed;
+						}
+					}
+				});
+			} else {
+				this.categorySetting.setDesc(t('modal.lore-category-desc'));
+				new SearchableSelect({
+					container: this.categorySetting.controlEl,
+					cls: 'wn-lore-category-select',
+					ariaLabel: t('modal.lore-category'),
+					placeholder: t('modal.new-category-placeholder'),
+					allowCustomValue: true,
+					options: this.availableCategories.map(opt => ({
+						value: opt.id,
+						label: opt.displayName,
+						displayText: opt.displayName
+					})),
+					value: this.selectedTargetFile ? this.selectedTargetFile.path : '',
+					onChange: (val, opt) => {
+						const trimmed = val.trim();
+						const chosen = opt
+							? this.availableCategories.find(c => c.id === opt.value)
+							: this.availableCategories.find(c => c.displayName === trimmed || c.baseName === trimmed);
+						if (chosen) {
+							this.selectedTargetFile = chosen.file ?? null;
+							this.loreCategory = chosen.baseName;
+						} else {
+							this.selectedTargetFile = null;
+							this.loreCategory = trimmed;
+						}
+					}
+				});
 			}
-		});
+		};
+
+		renderCategoryControl();
 
 		// 类型（支持从已有类型中选择或直接输入新建）
 		const existingFiles = this.availableCategories
@@ -617,7 +728,11 @@ export class AddLoreModal extends Modal {
 						if (this.isSaving || this.isReadingTemplate) {
 							return;
 						}
-						if (!this.loreName.trim() || !this.loreCategory.trim()) {
+						if (!this.loreName.trim()) {
+							showWarningNotice(t('notice.lore-name-invalid'));
+							return;
+						}
+						if (!this.isSingleFileMode && !this.loreCategory.trim()) {
 							return;
 						}
 						this.isSaving = true;
@@ -628,11 +743,11 @@ export class AddLoreModal extends Modal {
 							if (success && !this.isModalClosed) {
 								this.close();
 							} else if (!success && !this.isModalClosed) {
-								showPluginNotice(t('notice.lore-save-failed'));
+								showWarningNotice(t('notice.lore-save-failed'));
 							}
 						} catch {
 							if (!this.isModalClosed) {
-								showPluginNotice(t('notice.lore-save-failed'));
+								showWarningNotice(t('notice.lore-save-failed'));
 							}
 						} finally {
 							this.isSaving = false;
@@ -659,6 +774,7 @@ export class AddLoreModal extends Modal {
 		this.historyButtons = [];
 		this.templateContainerEl = null;
 		this.descriptionSetting = null;
+		this.categorySetting = null;
 		this.refreshEvolutionListView = null;
 		this.applyRecentEditOrder = null;
 		this.evolutionAttrSuggestions = [];
@@ -682,6 +798,25 @@ export class AddLoreModal extends Modal {
 		const validEvolutions = this.loreEvolutions.filter(
 			s => s.title.trim() || s.attributes.some(a => a.key.trim()) || s.note?.trim()
 		);
+		if (this.isSingleFileMode) {
+			return this.plugin.characterManager.createLoreEntry(
+				this.bookPath,
+				this.loreCategory,
+				this.loreName,
+				this.loreAliases,
+				this.loreType,
+				this.loreDescription,
+				this.loreRelations,
+				undefined,
+				templateBody,
+				validEvolutions.length > 0 ? validEvolutions : undefined,
+				this.loreExit?.exited ? this.loreExit : undefined,
+				{
+					singleFile: true,
+					targetFolderPath: this.selectedTargetFolderPath ?? undefined
+				}
+			);
+		}
 		if (this.loreExit?.exited) {
 			return this.plugin.characterManager.createLoreEntry(
 				this.bookPath,

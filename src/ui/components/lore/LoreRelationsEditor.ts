@@ -233,6 +233,32 @@ export function renderLoreRelationsEditor(
 					syncToFlatArray(groups);
 				});
 
+				// 双向关系开关按钮
+				const biBtn = rowEl.createEl('button', {
+					cls: 'wn-lore-relation-bi-btn'
+				});
+				biBtn.setAttr('type', 'button');
+				setIcon(biBtn, 'arrow-left-right');
+				biBtn.setAttr('aria-label', t('modal.lore-relation-bidirectional'));
+				setTooltip(biBtn, t('modal.lore-relation-bidirectional-tooltip'));
+				const syncBiState = () => {
+					const active = Boolean(rel.bidirectional);
+					biBtn.toggleClass('is-active', active);
+					biBtn.setAttr('aria-pressed', active ? 'true' : 'false');
+				};
+				syncBiState();
+				biBtn.addEventListener('click', (e) => {
+					e.preventDefault();
+					if (rel.bidirectional) {
+						delete rel.bidirectional;
+					} else {
+						rel.bidirectional = true;
+					}
+					syncBiState();
+					onGroupEdited?.(group.target);
+					syncToFlatArray(groups);
+				});
+
 				// 解除关系按钮（删除线标记）
 				const strikeBtn = rowEl.createEl('button', {
 					cls: 'wn-lore-relation-strike-btn'

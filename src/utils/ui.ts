@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { Logger } from '../utils/Logger';
 import { requireApiVersion, type ButtonComponent, type SliderComponent } from 'obsidian';
 import { t } from '../i18n';
@@ -20,20 +20,30 @@ export function applyDestructiveButtonStyle(button: ButtonComponent): void {
 
 /**
  * Show an inline numeric value next to a slider on pre-1.13 Obsidian hosts
- * (1.13+ hosts render slider values natively).
+ * (1.13+ hosts render slider values natively; when a unit is provided, render only the unit suffix).
  */
-export function attachLegacySliderValue(slider: SliderComponent): void {
-	if (requireApiVersion('1.13.0')) return;
-	const sliderEl = slider.sliderEl;
-	const parentEl = sliderEl.parentElement;
-	if (!parentEl) return;
+export function attachLegacySliderValue(slider: SliderComponent, unit = ''): void {
+	const sliderEl = slider?.sliderEl;
+	const parentEl = sliderEl?.parentElement;
+	if (!sliderEl || !parentEl) return;
 
+	if (requireApiVersion('1.13.0')) {
+		if (unit) {
+			parentEl.createSpan({
+				cls: 'wn-slider-unit',
+				text: unit
+			});
+		}
+		return;
+	}
+
+	const formatValue = (raw: string): string => (unit ? `${raw} ${unit}` : raw);
 	const valueEl = parentEl.createSpan({
 		cls: 'wn-slider-value',
-		text: sliderEl.value || String(slider.getValue())
+		text: formatValue(sliderEl.value || String(slider.getValue()))
 	});
 	sliderEl.addEventListener('input', () => {
-		valueEl.textContent = sliderEl.value;
+		valueEl.textContent = formatValue(sliderEl.value);
 	});
 }
 
@@ -49,6 +59,6 @@ export async function copyDocumentContent(title: string, rawContent: string, opt
 		showPluginNotice(t('notice.copy-success'));
 	} catch (err) {
 		Logger.error('[Plugin] 复制失败:', err);
-		showPluginNotice(t('notice.copy-failed'));
+		showWarningNotice(t('notice.copy-failed'));
 	}
 }

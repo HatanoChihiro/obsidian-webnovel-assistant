@@ -59,7 +59,7 @@
 
 .wn-collapsible-title {
 	user-select: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -118,7 +118,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 }
 
 .wn-chapter-title-badge.wn-clickable {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: opacity 0.15s ease, filter 0.15s ease;
 }
 
@@ -330,7 +330,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 	font-size: var(--wn-font-body);
 	color: var(--text-muted);
 	margin-bottom: 8px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-history-chart-subtitle:hover {
@@ -361,7 +361,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 	grid-template-columns: repeat(7, minmax(0, 1fr));
 	align-items: stretch;
 	gap: clamp(2px, 2%, 6px);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	height: 80px;
 	min-width: 0;
 	margin-top: 8px;
@@ -396,7 +396,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 	border-radius: 3px 3px 0 0;
 	opacity: 0.85;
 	transition: height 0.4s ease, opacity 0.2s;
-	cursor: crosshair;
+	cursor: var(--wn-cursor-crosshair, crosshair);
 }
 
 .wn-mini-chart-bar:hover {
@@ -404,7 +404,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 }
 
 .wn-mini-chart-col.wn-daily-stats-trigger .wn-mini-chart-bar {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-mini-chart-label {
@@ -483,7 +483,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 	padding: 0;
 	margin: 0;
 	background: transparent;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	font-family: var(--font-interface);
 	color: var(--text-normal);
@@ -656,7 +656,7 @@ body:not(.is-phone, .is-tablet) .wn-status-card .wn-collapsible-title:focus-with
 /* 非可点击的章节状态条目：保持纯信息展示 */
 
 .wn-chapter-status-item:not(.wn-clickable) {
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 }
 
 .wn-chapter-status-item:not(.wn-clickable):hover {
@@ -866,7 +866,7 @@ button.wn-status-task-complete-btn {
 	color: var(--text-normal);
 	border: 1px solid color-mix(in srgb, var(--wn-status-done) 65%, var(--background-modifier-border));
 	box-shadow: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	flex-shrink: 0;
 	transition: background-color 0.15s ease, border-color 0.15s ease;
 	box-sizing: border-box;

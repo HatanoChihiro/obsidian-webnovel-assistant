@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showWarningNotice } from '../../services/PluginNoticeService';
 import type { App } from 'obsidian';
 import { FuzzySuggestModal, Setting } from 'obsidian';
 import {
@@ -517,7 +517,7 @@ export class TimelineFormComponent {
 			const isTimePending = Boolean(timePendingCheckbox.checked);
 			const time = isTimePending ? '' : timeInput.value.trim();
 			if (!isTimePending && !time) {
-				showPluginNotice(t('modal.please-fill-time-point'));
+				showWarningNotice(t('modal.please-fill-time-point'));
 				timeInput.focus();
 				return;
 			}
@@ -597,7 +597,7 @@ export class TimelineFormComponent {
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
 					if (!msg.includes(t('timeline.conflict-notice')) && !msg.includes(t('common.no-files-hint', { type: t('setting.timeline') }))) {
-						showPluginNotice(t('modal.save-failed', { error: msg }));
+						showWarningNotice(t('modal.save-failed', { error: msg }));
 					}
 				} finally {
 					isSaving = false;

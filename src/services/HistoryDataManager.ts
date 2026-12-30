@@ -287,6 +287,14 @@ export class HistoryDataManager {
 		return this.store.isDirty();
 	}
 
+	getMutationVersion(): number {
+		return this.store.getMutationVersion();
+	}
+
+	markCleanIfVersionUnchanged(expectedVersion: number): boolean {
+		return this.store.markCleanIfVersionUnchanged(expectedVersion, this.historyData);
+	}
+
 	markClean(): void {
 		this.store.markClean(this.historyData);
 	}

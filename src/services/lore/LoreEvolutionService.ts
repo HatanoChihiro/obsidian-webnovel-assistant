@@ -99,12 +99,20 @@ export interface TimelineEvolutionCardChange {
 	target?: string;
 	fromValue?: string;
 	toValue?: string;
+	bidirectional?: boolean;
 }
 
 export interface TimelineEvolutionCard {
 	loreEntry: LoreEntry;
 	loreName: string;
 	loreType: string;
+	/** Associated lore names; for bidirectional relation cards contains both [loreA, loreB] */
+	associatedLoreNames?: string[];
+	/** True when this card represents a merged bidirectional relation change */
+	isBidirectional?: boolean;
+	/** Optional peer lore entry and source indices for syncing importance/navigation on bidirectional cards */
+	secondaryLoreEntry?: LoreEntry;
+	secondarySourceIndices?: number[];
 	startNodeIndex: number;
 	/** Optional event item index within `startNodeIndex`; when set, render directly above that event card */
 	beforeItemIndex?: number;
@@ -1058,6 +1066,39 @@ export function collectTimelineEvolutionCards(
 		result.set(nodeIdx, list);
 	};
 
+	const entryByNormName = new Map<string, { entry: LoreEntry; snapshot: LoreSnapshot }>();
+	for (const item of items) {
+		if (item.snapshot.isBorrowed) continue;
+		const norm = normalizeLookupName(item.snapshot.name);
+		if (norm && !entryByNormName.has(norm)) {
+			entryByNormName.set(norm, item);
+		}
+	}
+
+	interface RelCandidateEvent {
+		sourceEntry: LoreEntry;
+		sourceName: string;
+		sourceType: string;
+		targetName: string;
+		anchor: TimelineScopeAnchor;
+		anchorKey: string;
+		change: TimelineEvolutionCardChange;
+		docOrder: number;
+		important: boolean;
+		endInfo?: { endNodeLabel?: string; endNodeId?: string; endIdx?: number };
+		explicitBi: boolean;
+	}
+
+	const allRelCandidates: RelCandidateEvent[] = [];
+	const relCandidateKeySet = new Set<string>();
+	const buildCandidateMirrorKey = (
+		srcNorm: string,
+		tgtNorm: string,
+		anchorKey: string,
+		kind: string,
+		labelNorm: string
+	): string => `${srcNorm}→${tgtNorm}|${anchorKey}|${kind}|${labelNorm}`;
+
 	for (const { entry, snapshot } of items) {
 		if (snapshot.isBorrowed) continue;
 
@@ -1075,7 +1116,6 @@ export function collectTimelineEvolutionCards(
 			maxEndIdx: number;
 		}
 		const mergedStateByAnchor = new Map<string, MergedCardGroup>();
-		const mergedRelByAnchor = new Map<string, MergedCardGroup>();
 
 		const addChangeToBucket = (
 			bucket: Map<string, MergedCardGroup>,
@@ -1110,6 +1150,40 @@ export function collectTimelineEvolutionCards(
 				group.endNodeId = endInfo.endNodeId;
 				group.maxEndIdx = endInfo.endIdx ?? -1;
 			}
+		};
+
+		const queueRelCandidate = (
+			anchor: TimelineScopeAnchor,
+			change: TimelineEvolutionCardChange,
+			docOrder: number,
+			isImportant: boolean,
+			explicitBi: boolean,
+			endInfo?: { endNodeLabel?: string; endNodeId?: string; endIdx?: number }
+		) => {
+			const targetName = change.target?.trim() || '';
+			if (!targetName) return;
+			const anchorKey = `${anchor.nodeIdx}:${anchor.beforeItemIndex ?? 'top'}`;
+			allRelCandidates.push({
+				sourceEntry: entry,
+				sourceName: snapshot.name,
+				sourceType: snapshot.type,
+				targetName,
+				anchor,
+				anchorKey,
+				change,
+				docOrder,
+				important: isImportant,
+				endInfo,
+				explicitBi
+			});
+			const key = buildCandidateMirrorKey(
+				normalizeLookupName(snapshot.name),
+				normalizeLookupName(targetName),
+				anchorKey,
+				change.kind,
+				(change.toValue || '').trim().toLowerCase()
+			);
+			relCandidateKeySet.add(key);
 		};
 
 		// 1. State evolutions grouped by attribute key
@@ -1225,6 +1299,7 @@ export function collectTimelineEvolutionCards(
 				const { rel, anchor, isGlobal, docOrder } = step;
 				const endInfo = resolveEndInfo(rel.scope);
 				const isImp = Boolean(rel.important);
+				const explicitBi = Boolean(rel.bidirectional);
 
 				// Handle independent `removedAt` end node on any relation
 				if (rel.removed && isBoundScope(rel.removedAt)) {
@@ -1235,23 +1310,23 @@ export function collectTimelineEvolutionCards(
 						const summary = hasTransition
 							? `${prevLabel} › ${rel.label}：${rel.target}`
 							: `${rel.label}：${rel.target}`;
-						addChangeToBucket(mergedRelByAnchor, anchor, {
+						queueRelCandidate(anchor, {
 							kind: 'rel_add',
 							summary,
 							target: rel.target,
 							...(hasTransition ? { fromValue: prevLabel } : {}),
 							toValue: rel.label
-						}, docOrder, isImp, endInfo);
+						}, docOrder, isImp, explicitBi, endInfo);
 					}
 					if (showEnd) {
 						const remAnchor = resolveTimelineAnchorForScope(rel.removedAt);
 						if (remAnchor !== null) {
-							addChangeToBucket(mergedRelByAnchor, remAnchor, {
+							queueRelCandidate(remAnchor, {
 								kind: 'rel_remove',
 								summary: `${rel.label}：${rel.target}`,
 								target: rel.target,
 								toValue: rel.label
-							}, docOrder, isImp);
+							}, docOrder, isImp, explicitBi);
 						}
 					}
 					prevLabel = undefined;
@@ -1268,29 +1343,29 @@ export function collectTimelineEvolutionCards(
 				const showOnTimeline = resolveDefaultShowOnTimeline(rel.scope, rel.showOnTimeline);
 				if (showOnTimeline && anchor !== null) {
 					if (rel.removed) {
-						addChangeToBucket(mergedRelByAnchor, anchor, {
+						queueRelCandidate(anchor, {
 							kind: 'rel_remove',
 							summary: `${rel.label}：${rel.target}`,
 							target: rel.target,
 							toValue: rel.label
-						}, docOrder, isImp);
+						}, docOrder, isImp, explicitBi);
 						prevLabel = undefined;
 					} else if (prevLabel && prevLabel !== rel.label) {
-						addChangeToBucket(mergedRelByAnchor, anchor, {
+						queueRelCandidate(anchor, {
 							kind: 'rel_add',
 							summary: `${prevLabel} › ${rel.label}：${rel.target}`,
 							target: rel.target,
 							fromValue: prevLabel,
 							toValue: rel.label
-						}, docOrder, isImp, endInfo);
+						}, docOrder, isImp, explicitBi, endInfo);
 						prevLabel = rel.label;
 					} else {
-						addChangeToBucket(mergedRelByAnchor, anchor, {
+						queueRelCandidate(anchor, {
 							kind: 'rel_add',
 							summary: `${rel.label}：${rel.target}`,
 							target: rel.target,
 							toValue: rel.label
-						}, docOrder, isImp, endInfo);
+						}, docOrder, isImp, explicitBi, endInfo);
 						prevLabel = rel.label;
 					}
 				} else if (!rel.removed) {
@@ -1310,23 +1385,6 @@ export function collectTimelineEvolutionCards(
 				...(group.endNodeLabel ? { endNodeLabel: group.endNodeLabel } : {}),
 				...(group.endNodeId ? { endNodeId: group.endNodeId } : {}),
 				targetTab: 'evolution',
-				...(group.important ? { important: true } : {}),
-				sourceIndices: group.sourceIndices,
-				changes: group.changes
-			});
-		}
-
-		for (const group of mergedRelByAnchor.values()) {
-			if (group.changes.length === 0) continue;
-			pushCard(group.nodeIdx, {
-				loreEntry: entry,
-				loreName: snapshot.name,
-				loreType: snapshot.type,
-				startNodeIndex: group.nodeIdx,
-				...(group.beforeItemIndex !== undefined ? { beforeItemIndex: group.beforeItemIndex } : {}),
-				...(group.endNodeLabel ? { endNodeLabel: group.endNodeLabel } : {}),
-				...(group.endNodeId ? { endNodeId: group.endNodeId } : {}),
-				targetTab: 'relations',
 				...(group.important ? { important: true } : {}),
 				sourceIndices: group.sourceIndices,
 				changes: group.changes
@@ -1354,6 +1412,183 @@ export function collectTimelineEvolutionCards(
 				});
 			}
 		}
+	}
+
+	// 4. Emit relation evolution cards: merge bidirectional (explicit wn-bi or legacy mirror pairs) into single dual-lore cards
+	interface UnidirCardGroup {
+		loreEntry: LoreEntry;
+		loreName: string;
+		loreType: string;
+		nodeIdx: number;
+		beforeItemIndex?: number;
+		changes: TimelineEvolutionCardChange[];
+		sourceIndices: number[];
+		important: boolean;
+		endNodeLabel?: string;
+		endNodeId?: string;
+		maxEndIdx: number;
+	}
+	interface BidirCardGroup {
+		primaryEntry: LoreEntry;
+		primaryName: string;
+		primaryType: string;
+		secondaryName: string;
+		secondaryEntry?: LoreEntry;
+		nodeIdx: number;
+		beforeItemIndex?: number;
+		changes: TimelineEvolutionCardChange[];
+		changeIndexByKey: Map<string, number>;
+		primarySourceIndices: number[];
+		secondarySourceIndices: number[];
+		important: boolean;
+		endNodeLabel?: string;
+		endNodeId?: string;
+		maxEndIdx: number;
+	}
+
+	const unidirRelGroups = new Map<string, UnidirCardGroup>();
+	const bidirRelGroups = new Map<string, BidirCardGroup>();
+
+	for (const ev of allRelCandidates) {
+		const srcNorm = normalizeLookupName(ev.sourceName);
+		const tgtNorm = normalizeLookupName(ev.targetName);
+		const labelNorm = (ev.change.toValue || '').trim().toLowerCase();
+		const reverseKey = buildCandidateMirrorKey(tgtNorm, srcNorm, ev.anchorKey, ev.change.kind, labelNorm);
+		const isBi = srcNorm !== tgtNorm && (ev.explicitBi || relCandidateKeySet.has(reverseKey));
+
+		if (!isBi) {
+			const groupKey = `${srcNorm}::${ev.anchorKey}`;
+			let group = unidirRelGroups.get(groupKey);
+			if (!group) {
+				group = {
+					loreEntry: ev.sourceEntry,
+					loreName: ev.sourceName,
+					loreType: ev.sourceType,
+					nodeIdx: ev.anchor.nodeIdx,
+					...(ev.anchor.beforeItemIndex !== undefined ? { beforeItemIndex: ev.anchor.beforeItemIndex } : {}),
+					changes: [],
+					sourceIndices: [],
+					important: false,
+					maxEndIdx: -1
+				};
+				unidirRelGroups.set(groupKey, group);
+			}
+			group.changes.push(ev.change);
+			if (!group.sourceIndices.includes(ev.docOrder)) {
+				group.sourceIndices.push(ev.docOrder);
+			}
+			if (ev.important) {
+				group.important = true;
+			}
+			if (ev.endInfo?.endNodeLabel && (ev.endInfo.endIdx ?? -1) > group.maxEndIdx && (ev.endInfo.endIdx ?? -1) !== ev.anchor.nodeIdx) {
+				group.endNodeLabel = ev.endInfo.endNodeLabel;
+				group.endNodeId = ev.endInfo.endNodeId;
+				group.maxEndIdx = ev.endInfo.endIdx ?? -1;
+			}
+			continue;
+		}
+
+		const [firstNorm, secondNorm] = srcNorm < tgtNorm ? [srcNorm, tgtNorm] : [tgtNorm, srcNorm];
+		const pairKey = `${firstNorm}::${secondNorm}::${ev.anchorKey}`;
+		let biGroup = bidirRelGroups.get(pairKey);
+		if (!biGroup) {
+			const resolvedPeer = entryByNormName.get(tgtNorm);
+			biGroup = {
+				primaryEntry: ev.sourceEntry,
+				primaryName: ev.sourceName,
+				primaryType: ev.sourceType,
+				secondaryName: resolvedPeer?.snapshot.name || ev.targetName,
+				...(resolvedPeer ? { secondaryEntry: resolvedPeer.entry } : {}),
+				nodeIdx: ev.anchor.nodeIdx,
+				...(ev.anchor.beforeItemIndex !== undefined ? { beforeItemIndex: ev.anchor.beforeItemIndex } : {}),
+				changes: [],
+				changeIndexByKey: new Map<string, number>(),
+				primarySourceIndices: [],
+				secondarySourceIndices: [],
+				important: false,
+				maxEndIdx: -1
+			};
+			bidirRelGroups.set(pairKey, biGroup);
+		}
+
+		const isPrimarySide = srcNorm === normalizeLookupName(biGroup.primaryName);
+		if (isPrimarySide) {
+			if (!biGroup.primarySourceIndices.includes(ev.docOrder)) {
+				biGroup.primarySourceIndices.push(ev.docOrder);
+			}
+		} else {
+			if (!biGroup.secondaryEntry) {
+				biGroup.secondaryEntry = ev.sourceEntry;
+				biGroup.secondaryName = ev.sourceName;
+			}
+			if (!biGroup.secondarySourceIndices.includes(ev.docOrder)) {
+				biGroup.secondarySourceIndices.push(ev.docOrder);
+			}
+		}
+
+		const dedupeKey = `${ev.change.kind}|${labelNorm}`;
+		const existingIdx = biGroup.changeIndexByKey.get(dedupeKey);
+		if (existingIdx !== undefined) {
+			const existingChange = biGroup.changes[existingIdx];
+			if (!existingChange.fromValue && ev.change.fromValue) {
+				existingChange.fromValue = ev.change.fromValue;
+				existingChange.summary = ev.change.summary;
+			}
+			existingChange.bidirectional = true;
+		} else {
+			biGroup.changeIndexByKey.set(dedupeKey, biGroup.changes.length);
+			biGroup.changes.push({
+				...ev.change,
+				bidirectional: true
+			});
+		}
+
+		if (ev.important) {
+			biGroup.important = true;
+		}
+		if (ev.endInfo?.endNodeLabel && (ev.endInfo.endIdx ?? -1) > biGroup.maxEndIdx && (ev.endInfo.endIdx ?? -1) !== ev.anchor.nodeIdx) {
+			biGroup.endNodeLabel = ev.endInfo.endNodeLabel;
+			biGroup.endNodeId = ev.endInfo.endNodeId;
+			biGroup.maxEndIdx = ev.endInfo.endIdx ?? -1;
+		}
+	}
+
+	for (const group of unidirRelGroups.values()) {
+		if (group.changes.length === 0) continue;
+		pushCard(group.nodeIdx, {
+			loreEntry: group.loreEntry,
+			loreName: group.loreName,
+			loreType: group.loreType,
+			startNodeIndex: group.nodeIdx,
+			...(group.beforeItemIndex !== undefined ? { beforeItemIndex: group.beforeItemIndex } : {}),
+			...(group.endNodeLabel ? { endNodeLabel: group.endNodeLabel } : {}),
+			...(group.endNodeId ? { endNodeId: group.endNodeId } : {}),
+			targetTab: 'relations',
+			...(group.important ? { important: true } : {}),
+			sourceIndices: group.sourceIndices,
+			changes: group.changes
+		});
+	}
+
+	for (const biGroup of bidirRelGroups.values()) {
+		if (biGroup.changes.length === 0) continue;
+		pushCard(biGroup.nodeIdx, {
+			loreEntry: biGroup.primaryEntry,
+			loreName: biGroup.primaryName,
+			loreType: biGroup.primaryType,
+			associatedLoreNames: [biGroup.primaryName, biGroup.secondaryName],
+			isBidirectional: true,
+			...(biGroup.secondaryEntry ? { secondaryLoreEntry: biGroup.secondaryEntry } : {}),
+			...(biGroup.secondarySourceIndices.length > 0 ? { secondarySourceIndices: biGroup.secondarySourceIndices } : {}),
+			startNodeIndex: biGroup.nodeIdx,
+			...(biGroup.beforeItemIndex !== undefined ? { beforeItemIndex: biGroup.beforeItemIndex } : {}),
+			...(biGroup.endNodeLabel ? { endNodeLabel: biGroup.endNodeLabel } : {}),
+			...(biGroup.endNodeId ? { endNodeId: biGroup.endNodeId } : {}),
+			targetTab: 'relations',
+			...(biGroup.important ? { important: true } : {}),
+			sourceIndices: biGroup.primarySourceIndices,
+			changes: biGroup.changes
+		});
 	}
 
 	return result;

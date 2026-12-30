@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import { Modal, Setting, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import {
@@ -174,20 +174,20 @@ export class LoreEditModal extends Modal {
 				? await this.plugin.characterManager.getLoreSnapshot(this.entry, this.bookPath)
 				: null;
 		} catch {
-			showPluginNotice(t('notice.lore-save-failed'));
+			showWarningNotice(t('notice.lore-save-failed'));
 			this.close();
 			return;
 		}
 		if (this.isModalClosed) return;
 
 		if (!this.snapshot) {
-			showPluginNotice(t('notice.lore-save-failed'));
+			showWarningNotice(t('notice.lore-save-failed'));
 			this.close();
 			return;
 		}
 
 		if (this.snapshot.isBorrowed) {
-			showPluginNotice(t('notice.lore-borrowed-readonly'));
+			showWarningNotice(t('notice.lore-borrowed-readonly'));
 			this.close();
 			return;
 		}
@@ -362,7 +362,7 @@ export class LoreEditModal extends Modal {
 							return;
 						}
 					} catch {
-						showPluginNotice(t('notice.lore-delete-failed'));
+						showWarningNotice(t('notice.lore-delete-failed'));
 					} finally {
 						this.isSaving = false;
 						if (!this.isModalClosed) {
@@ -382,7 +382,7 @@ export class LoreEditModal extends Modal {
 		saveBtn.onclick = async () => {
 			if (this.isSaving) return;
 			if (!this.loreName.trim()) {
-				showPluginNotice(t('notice.lore-name-invalid'));
+				showWarningNotice(t('notice.lore-name-invalid'));
 				return;
 			}
 			this.isSaving = true;
@@ -397,9 +397,9 @@ export class LoreEditModal extends Modal {
 					}
 					return;
 				}
-				showPluginNotice(t('notice.lore-save-failed'));
+				showWarningNotice(t('notice.lore-save-failed'));
 			} catch {
-				showPluginNotice(t('notice.lore-save-failed'));
+				showWarningNotice(t('notice.lore-save-failed'));
 			} finally {
 				this.isSaving = false;
 				if (!this.isModalClosed) {

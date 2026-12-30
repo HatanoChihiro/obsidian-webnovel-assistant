@@ -1,5 +1,5 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
-import { Modal, Platform, setIcon, setTooltip, type App, type Component, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { showWarningNotice } from '../../services/PluginNoticeService';
+import { setIcon, setTooltip, type App, type Component, type TFile, type WorkspaceLeaf } from 'obsidian';
 import {
 	deepCloneEntry,
 	filterTimelineSpans,
@@ -19,6 +19,7 @@ import {
 	resolveVisibleRangeFromIndices
 } from './timeline/TimelineSpanLayout';
 import { renderLoreEvolutionChanges } from './timeline/TimelineEvolutionCardContent';
+import { TrajectoryFullscreenModal } from './timeline/TrajectoryFullscreenModal';
 import { getTimelineEvolutionColor, getTimelineTypeColor } from '../../utils/timelineColors';
 import { applyLoreBadgeColor, renderLoreBadges, type LoreBadgePlugin } from '../../utils/badge';
 import { TimelineLorePickerModal, TimelineTypePickerModal } from '../TimelineTypePickerModal';
@@ -26,7 +27,13 @@ import { t } from '../../i18n';
 import { setupStickyNoteParagraphEditor, teardownStickyNoteParagraphEditor, getStickyNoteEditorContent, setStickyNoteEditorContent } from './StickyNoteParagraphEditor';
 import { openFileAndFocus, getLeafForFileNavigation } from '../../utils/leaf';
 import { Logger } from '../../utils/Logger';
+import { runChunkedRender } from '../../utils/chunkedRender';
 import type { TimelineEvolutionCard } from '../../services/lore/LoreEvolutionService';
+
+const TRAJECTORY_LANE_SYNC_THRESHOLD = 16;
+const TRAJECTORY_CELL_SYNC_THRESHOLD = 400;
+const TRAJECTORY_INITIAL_LANES = 10;
+const TRAJECTORY_MAX_LANES_PER_FRAME = 6;
 
 export type TrajectoryLaneMode = 'lore' | 'type';
 
@@ -88,187 +95,6 @@ export interface TrajectoryModeOptions {
 	onEditSpan?: (span: TimelineSpan) => void;
 	evolutionCardsByNodeIdx?: Map<number, TimelineEvolutionCard[]>;
 	onOpenEvolutionCard?: (card: TimelineEvolutionCard) => void;
-}
-
-class TrajectoryFullscreenModal extends Modal {
-	private placeholder: HTMLElement | null = null;
-	private shell: HTMLElement | null = null;
-	private exitBtnEl: HTMLElement | null = null;
-	private isClosed = false;
-	private isRestored = false;
-	private resizeListener: (() => void) | null = null;
-
-	constructor(
-		app: App,
-		private readonly layoutEl: HTMLElement,
-		private readonly onRotationChange: (rotated: boolean) => void,
-		private readonly closeActiveEditors: () => Promise<void>,
-		private readonly onModalClosed?: () => void
-	) {
-		super(app);
-		this.modalEl.addClass('wn-plugin-modal');
-	}
-
-	onOpen(): void {
-		const doc = this.layoutEl.ownerDocument;
-		const win = doc.defaultView ?? window;
-
-		this.containerEl.addClass('wn-trajectory-modal-container');
-		this.modalEl.addClass('wn-trajectory-fullscreen-modal');
-		// Obsidian uses different native close-control classes across versions.
-		for (const selector of ['.modal-close-button', '.modal-header-button']) {
-			this.containerEl.querySelectorAll(selector).forEach(button => button.remove());
-		}
-
-		const parent = this.layoutEl.parentElement;
-		if (parent) {
-			this.placeholder = parent.createDiv('wn-trajectory-fullscreen-placeholder');
-			parent.insertBefore(this.placeholder, this.layoutEl);
-		}
-
-		this.shell = this.contentEl.createDiv('wn-trajectory-fullscreen-shell');
-		this.shell.appendChild(this.layoutEl);
-
-		const controlsBar = this.layoutEl.querySelector<HTMLElement>('.wn-trajectory-controls');
-		const exitBtn = (controlsBar ?? this.shell).createDiv('wn-trajectory-exit-btn');
-		this.exitBtnEl = exitBtn;
-		exitBtn.setAttribute('role', 'button');
-		exitBtn.setAttribute('tabindex', '0');
-		exitBtn.setAttribute('aria-label', t('trajectory.exit-fullscreen'));
-		setIcon(exitBtn, 'minimize');
-		setTooltip(exitBtn, t('trajectory.exit-fullscreen'));
-
-		exitBtn.onclick = (e) => {
-			e.stopPropagation();
-			this.close();
-		};
-		exitBtn.onkeydown = (e) => {
-			if (e.key === 'Enter' || e.key === ' ') {
-				e.preventDefault();
-				e.stopPropagation();
-				this.close();
-			}
-		};
-
-		const isMobileDevice = Platform.isMobile
-			|| doc.body.classList.contains('is-mobile')
-			|| doc.body.classList.contains('is-phone')
-			|| doc.body.classList.contains('is-tablet');
-
-		let lastWinWidth = win.innerWidth;
-		let isPortrait = false;
-
-		const checkPortrait = (): boolean => {
-			if (!isMobileDevice) return false;
-			const screenOri = win.screen?.orientation;
-			if (screenOri?.type) {
-				return screenOri.type.startsWith('portrait');
-			}
-			if (typeof screenOri?.angle === 'number') {
-				return screenOri.angle === 0 || screenOri.angle === 180;
-			}
-			return win.innerWidth < win.innerHeight;
-		};
-
-		isPortrait = checkPortrait();
-
-		const applyOrientation = () => {
-			if (!this.shell) return;
-			const vv = win.visualViewport;
-			const visibleW = vv?.width ?? win.innerWidth;
-			const visibleH = vv?.height ?? win.innerHeight;
-			const offsetLeft = vv?.offsetLeft ?? 0;
-			const offsetTop = vv?.offsetTop ?? 0;
-
-			if (isPortrait) {
-				this.onRotationChange(true);
-				this.shell.addClass('is-rotated-90');
-				this.shell.setCssStyles({
-					width: `${visibleH}px`,
-					height: `${visibleW}px`,
-					transform: `translate(${visibleW + offsetLeft}px, ${offsetTop}px) rotate(90deg)`
-				});
-			} else {
-				this.onRotationChange(false);
-				this.shell.removeClass('is-rotated-90');
-				this.shell.setCssStyles({
-					width: `${visibleW}px`,
-					height: `${visibleH}px`,
-					transform: `translate(${offsetLeft}px, ${offsetTop}px)`,
-					transformOrigin: ''
-				});
-			}
-		};
-
-		applyOrientation();
-
-		this.resizeListener = () => {
-			if (this.isClosed || !this.shell) return;
-			const currW = win.innerWidth;
-			if (currW !== lastWinWidth) {
-				lastWinWidth = currW;
-				isPortrait = checkPortrait();
-			}
-			applyOrientation();
-		};
-
-		win.addEventListener('resize', this.resizeListener);
-		win.visualViewport?.addEventListener('resize', this.resizeListener);
-		win.visualViewport?.addEventListener('scroll', this.resizeListener);
-	}
-
-	override close(): void {
-		this.restoreLayout();
-		super.close();
-	}
-
-	override onClose(): void {
-		this.restoreLayout();
-	}
-
-	private detachResizeListeners(): void {
-		if (!this.resizeListener) return;
-		const win = this.layoutEl.ownerDocument.defaultView ?? window;
-		win.removeEventListener('resize', this.resizeListener);
-		win.visualViewport?.removeEventListener('resize', this.resizeListener);
-		win.visualViewport?.removeEventListener('scroll', this.resizeListener);
-		this.resizeListener = null;
-	}
-
-	private restoreLayout(): void {
-		if (this.isRestored) return;
-		this.isRestored = true;
-		this.isClosed = true;
-
-		void this.closeActiveEditors();
-		this.detachResizeListeners();
-		this.onRotationChange(false);
-		this.exitBtnEl?.remove();
-		this.exitBtnEl = null;
-
-		if (this.placeholder?.parentElement && this.placeholder.parentElement.isConnected) {
-			this.placeholder.parentElement.insertBefore(this.layoutEl, this.placeholder);
-		}
-		this.placeholder?.remove();
-		this.placeholder = null;
-		this.shell = null;
-		this.onModalClosed?.();
-	}
-
-	forceCloseWithoutRestore(): void {
-		if (this.isRestored) return;
-		this.isRestored = true;
-		this.isClosed = true;
-
-		this.detachResizeListeners();
-		this.onRotationChange(false);
-		this.exitBtnEl?.remove();
-		this.exitBtnEl = null;
-		this.placeholder?.remove();
-		this.placeholder = null;
-		this.shell = null;
-		super.close();
-	}
 }
 
 export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
@@ -754,7 +580,10 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 	if (laneMode === 'lore' && evolutionCardsByNodeIdx && evolutionCardsByNodeIdx.size > 0) {
 		for (const cards of evolutionCardsByNodeIdx.values()) {
 			for (const c of cards) {
-				if (c.loreName) evoLoresInLoreMode.push(c.loreName);
+				const names = c.associatedLoreNames?.length ? c.associatedLoreNames : [c.loreName];
+				for (const name of names) {
+					if (name) evoLoresInLoreMode.push(name);
+				}
 			}
 		}
 	}
@@ -762,7 +591,8 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		...columns.flatMap(col => col.items.flatMap(itemRef => getTimelineItemLores(itemRef.item, itemRef.entry))),
 		...evoLoresInLoreMode
 	])];
-	grid = layout.createDiv('wn-trajectory-grid');
+	const isGridDetached = typeof createDiv === 'function';
+	grid = isGridDetached ? createDiv('wn-trajectory-grid') : layout.createDiv('wn-trajectory-grid');
 	updateTransform();
 	grid.setCssStyles({ gridTemplateColumns: `max-content repeat(${columns.length}, 14rem)` });
 
@@ -1362,7 +1192,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 									reloadBoard?.();
 								} catch (err) {
 									Logger.error('[TrajectoryBoard] Failed to update event type:', err);
-									showPluginNotice(t('trajectory.save-failed'));
+									showWarningNotice(t('trajectory.save-failed'));
 								} finally {
 									activeSavesCount--;
 									if (activeSavesCount === 0) {
@@ -1440,7 +1270,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 									reloadBoard?.();
 								} catch (err) {
 									Logger.error('[TrajectoryBoard] Failed to update event lore:', err);
-									showPluginNotice(t('trajectory.save-failed'));
+									showWarningNotice(t('trajectory.save-failed'));
 								} finally {
 									activeSavesCount--;
 									if (activeSavesCount === 0) {
@@ -1534,7 +1364,7 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 						item.description = newVal;
 					} catch (err) {
 						Logger.error('[TrajectoryBoard] Failed to update description:', err);
-						showPluginNotice(t('trajectory.save-failed'));
+						showWarningNotice(t('trajectory.save-failed'));
 						if (targetEntry.items && targetEntry.items[itemIndex]) {
 							targetEntry.items[itemIndex].description = originalItemDesc;
 						} else {
@@ -1560,10 +1390,31 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 	const renderEvolutionCard = (
 		cell: HTMLElement,
 		evoCard: TimelineEvolutionCard,
-		cardOptions?: { isSpanning?: boolean; clippedStart?: boolean; clippedEnd?: boolean }
+		cardOptions?: { isSpanning?: boolean; clippedStart?: boolean; clippedEnd?: boolean; laneName?: string }
 	): void => {
 		const isExitEvo = evoCard.targetTab === 'base';
 		const isRelationEvo = evoCard.targetTab === 'relations';
+		const laneName = cardOptions?.laneName;
+		const peerName = evoCard.isBidirectional && laneName
+			? evoCard.associatedLoreNames?.find(n => n !== laneName)
+			: undefined;
+		const openCardForLane = () => {
+			if (!onOpenEvolutionCard) return;
+			if (
+				evoCard.isBidirectional
+				&& laneName
+				&& laneName !== evoCard.loreName
+				&& evoCard.secondaryLoreEntry
+			) {
+				onOpenEvolutionCard({
+					...evoCard,
+					loreEntry: evoCard.secondaryLoreEntry,
+					loreName: laneName
+				});
+				return;
+			}
+			onOpenEvolutionCard(evoCard);
+		};
 		const evoTypeCls = isExitEvo
 			? 'is-exit-evo'
 			: (isRelationEvo ? 'is-relation-evo' : 'is-state-evo');
@@ -1586,35 +1437,34 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		event.setAttribute('role', 'button');
 		event.setAttribute('tabindex', '0');
 
-		const metaBar = event.createDiv('wn-trajectory-event-meta is-evo-top');
-		const evoBadgeBtn = metaBar.createEl('button', {
-			type: 'button',
-			cls: `wn-trajectory-type-badge wn-trajectory-evo-badge ${evoTypeCls}`,
-			text: isExitEvo
-				? t('timeline.lore-evolution-exit-badge')
-				: (isRelationEvo
-					? t('timeline.lore-evolution-relation-badge')
-					: t('timeline.lore-evolution-state-badge'))
-		});
-		if (onOpenEvolutionCard) {
-			evoBadgeBtn.addEventListener('click', (e) => {
-				e.stopPropagation();
-				onOpenEvolutionCard(evoCard);
+		if (isExitEvo) {
+			const metaBar = event.createDiv('wn-trajectory-event-meta is-evo-top');
+			const evoBadgeBtn = metaBar.createEl('button', {
+				type: 'button',
+				cls: `wn-trajectory-type-badge wn-trajectory-evo-badge ${evoTypeCls}`,
+				text: t('timeline.lore-evolution-exit-badge')
 			});
+			if (onOpenEvolutionCard) {
+				evoBadgeBtn.addEventListener('click', (e) => {
+					e.stopPropagation();
+					openCardForLane();
+				});
+			}
 		}
 
 		if (evoCard.changes.length > 0) {
 			const textDiv = event.createDiv({ cls: 'wn-trajectory-event-text is-lore-evolution' });
 			renderLoreEvolutionChanges(textDiv, evoCard.changes, {
 				wrapCls: 'wn-trajectory-evo-chips',
-				rowCls: 'wn-trajectory-evo-chip'
+				rowCls: 'wn-trajectory-evo-chip',
+				...(peerName ? { overrideRelTarget: peerName } : {})
 			});
 		}
 
 		if (onOpenEvolutionCard) {
 			const openHandler = (e: Event) => {
 				e.stopPropagation();
-				onOpenEvolutionCard(evoCard);
+				openCardForLane();
 			};
 			event.addEventListener('click', openHandler);
 			event.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -1760,7 +1610,8 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 				renderEvolutionCard(cell, packedItem.data.evoCard, {
 					isSpanning: true,
 					clippedStart: packedItem.data.clippedStart,
-					clippedEnd: packedItem.data.clippedEnd
+					clippedEnd: packedItem.data.clippedEnd,
+					laneName: label
 				});
 			} else {
 				renderEventCard(cell, packedItem.data.itemRef, {
@@ -1798,13 +1649,13 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 			}
 
 			for (const evoCard of topEvos) {
-				renderEvolutionCard(cell, evoCard);
+				renderEvolutionCard(cell, evoCard, { laneName: label });
 			}
 			for (const { itemRef } of eventEntries) {
 				const anchored = beforeEventEvos.get(itemRef.itemIndex);
 				if (anchored) {
 					for (const evoCard of anchored) {
-						renderEvolutionCard(cell, evoCard);
+						renderEvolutionCard(cell, evoCard, { laneName: label });
 					}
 				}
 				renderEventCard(cell, itemRef);
@@ -1812,6 +1663,13 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		}
 		row += totalLaneRows;
 	};
+
+	type TrajectoryLaneTask = {
+		label: string;
+		colMap: Map<number, TrajectoryItemRef[]>;
+		options?: { isUnassociated?: boolean; laneTypeColor?: string; evolutionCards?: TimelineEvolutionCard[] };
+	};
+	const laneTasks: TrajectoryLaneTask[] = [];
 
 	if (laneMode === 'type') {
 		const undefinedTypeColsMap = new Map<number, TrajectoryItemRef[]>();
@@ -1851,11 +1709,11 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		];
 
 		if (hasUndefinedType) {
-			renderSwimlane(t('trajectory.undefined-type'), undefinedTypeColsMap, { isUnassociated: true });
+			laneTasks.push({ label: t('trajectory.undefined-type'), colMap: undefinedTypeColsMap, options: { isUnassociated: true } });
 		}
 		for (const type of orderedPresentTypes) {
 			const colMap = typeColsMap.get(type) ?? new Map<number, TrajectoryItemRef[]>();
-			renderSwimlane(type, colMap, { laneTypeColor: getTypeColor(type) });
+			laneTasks.push({ label: type, colMap, options: { laneTypeColor: getTypeColor(type) } });
 		}
 	} else {
 		const unassociatedColsMap = new Map<number, TrajectoryItemRef[]>();
@@ -1896,19 +1754,44 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 		if (evolutionCardsByNodeIdx && evolutionCardsByNodeIdx.size > 0) {
 			for (const cards of evolutionCardsByNodeIdx.values()) {
 				for (const card of cards) {
-					const list = evoCardsByLore.get(card.loreName) || [];
-					list.push(card);
-					evoCardsByLore.set(card.loreName, list);
+					const names = card.associatedLoreNames?.length ? card.associatedLoreNames : [card.loreName];
+					for (const name of names) {
+						if (!name) continue;
+						const list = evoCardsByLore.get(name) || [];
+						list.push(card);
+						evoCardsByLore.set(name, list);
+					}
 				}
 			}
 		}
 
 		if (hasUnassociated) {
-			renderSwimlane(t('trajectory.unassociated'), unassociatedColsMap, { isUnassociated: true });
+			laneTasks.push({ label: t('trajectory.unassociated'), colMap: unassociatedColsMap, options: { isUnassociated: true } });
 		}
 		for (const lore of lores) {
 			const colMap = loreColsMap.get(lore) ?? new Map<number, TrajectoryItemRef[]>();
-			renderSwimlane(lore, colMap, { evolutionCards: evoCardsByLore.get(lore) });
+			laneTasks.push({ label: lore, colMap, options: { evolutionCards: evoCardsByLore.get(lore) } });
 		}
 	}
+
+	const shouldChunk = laneTasks.length > TRAJECTORY_LANE_SYNC_THRESHOLD
+		|| (laneTasks.length > TRAJECTORY_INITIAL_LANES && columns.length * laneTasks.length > TRAJECTORY_CELL_SYNC_THRESHOLD);
+	let gridAttached = !isGridDetached;
+
+	runChunkedRender({
+		container: grid,
+		items: laneTasks,
+		syncThreshold: shouldChunk ? 0 : laneTasks.length,
+		initialChunkSize: TRAJECTORY_INITIAL_LANES,
+		maxItemsPerFrame: TRAJECTORY_MAX_LANES_PER_FRAME,
+		ownerComponent,
+		shouldContinue: () => !disposed && ownsSession(),
+		renderItem: (task) => renderSwimlane(task.label, task.colMap, task.options),
+		onBatchComplete: () => {
+			if (!gridAttached) {
+				layout.insertBefore(grid, controlsBar);
+				gridAttached = true;
+			}
+		}
+	});
 }

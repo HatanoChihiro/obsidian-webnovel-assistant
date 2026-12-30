@@ -6,6 +6,8 @@ import type { AccurateCountSettings, ChapterNamingRule } from '../types/settings
 
 import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 
+const ZH_NUMERIC_COLLATOR = new Intl.Collator('zh-CN', { numeric: true });
+
 export type ChapterSorterSettings = Pick<
 	AccurateCountSettings,
 	'homepagePath' | 'loreFolderName' | 'enableStrictChapterMode' | 'customSortOrder'
@@ -84,6 +86,14 @@ export class ChapterSorter {
 		}
 
 		// 检查是否在设定文件夹及其子文件夹中
+		if (this.isInLoreFolder(file, plugin)) {
+			return true;
+		}
+
+		return false;
+	}
+
+	private static buildLoreCandidates(plugin: ChapterSorterContext): Set<string> {
 		const loreCandidates = new Set<string>();
 		if (plugin.settings.loreFolderName) {
 			loreCandidates.add(plugin.settings.loreFolderName);
@@ -92,6 +102,15 @@ export class ChapterSorter {
 		for (const cand of getDefaultFileNameCandidates('loreFolderName')) {
 			loreCandidates.add(cand);
 		}
+		return loreCandidates;
+	}
+
+	private static isInLoreFolder(
+		file: TAbstractFile,
+		plugin: ChapterSorterContext,
+		precomputedCandidates?: Set<string>
+	): boolean {
+		const loreCandidates = precomputedCandidates ?? this.buildLoreCandidates(plugin);
 
 		let parent: TFolder | null = file.parent;
 		while (parent && !parent.isRoot()) {
@@ -126,7 +145,12 @@ export class ChapterSorter {
 			targetFiles = plugin.getTrackedMarkdownFiles();
 		}
 
+		const loreCandidates = targetFiles.length > 0 ? this.buildLoreCandidates(plugin) : undefined;
 		targetFiles = targetFiles.filter(f => {
+			// 设定文件夹下的文件默认不认定为章节（也不受章节命名规则影响），除非用户主动设为例外
+			if (this.isInLoreFolder(f, plugin, loreCandidates)) {
+				return plugin.isFileInStrictChapterException(f);
+			}
 			const isChapter = this.isChapterFile(f.basename);
 			// 如果是未被显式识别/命名为章节的功能性文档，严禁参与章节合并
 			if (this.isFunctionalDoc(f, plugin) && !isChapter) {
@@ -533,7 +557,7 @@ export class ChapterSorter {
 			if (!aIsFolder && bIsFolder) return 1;
 			
 			// 最后按文件名排序
-			return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
+			return ZH_NUMERIC_COLLATOR.compare(a.name, b.name);
 		}
 		
 		// 3. 只有一个有章节编号：有编号的排在前面
@@ -547,7 +571,7 @@ export class ChapterSorter {
 		if (!aIsFolder && bIsFolder) return 1;
 		
 		// 5. 保持原始顺序
-		return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
+		return ZH_NUMERIC_COLLATOR.compare(a.name, b.name);
 	}
 
 	/**
@@ -606,7 +630,7 @@ export class ChapterSorter {
 		if (aData.order !== bData.order) return aData.order - bData.order;
 
 		// 如果是同类型（比如都是普通文件），按文件名拼音/数字排序
-		return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
+		return ZH_NUMERIC_COLLATOR.compare(a.name, b.name);
 	}
 
 	/**

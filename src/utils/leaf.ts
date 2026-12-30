@@ -314,6 +314,33 @@ export interface SmartLocateOptions {
 /**
  * 获取 Markdown 内容的正文起始偏移与起始行号（排除开头的 YAML Frontmatter）
  */
+export interface LineAccessibleDoc {
+	readonly length: number;
+	readonly lines: number;
+	line(n: number): { readonly text: string; readonly from: number; readonly to: number };
+}
+
+/**
+ * 获取 CodeMirror 文档（或按行读取对象）的正文起始字符偏移，避免 doc.toString() 全文展平。
+ */
+export function getDocumentBodyStartOffset(doc: LineAccessibleDoc | null | undefined): number {
+	if (!doc || typeof doc.lines !== 'number' || typeof doc.line !== 'function' || doc.length === 0 || doc.lines < 2) {
+		return 0;
+	}
+	const firstRaw = doc.line(1).text;
+	const firstNoBom = firstRaw.charCodeAt(0) === 0xfeff ? firstRaw.slice(1) : firstRaw;
+	if (firstNoBom.trim() !== '---') {
+		return 0;
+	}
+	for (let lineNo = 2; lineNo <= doc.lines; lineNo++) {
+		const trimmed = doc.line(lineNo).text.trim();
+		if (trimmed === '---' || trimmed === '...') {
+			return lineNo < doc.lines ? doc.line(lineNo + 1).from : doc.length;
+		}
+	}
+	return 0;
+}
+
 export function getMarkdownBodyRange(content: string): { startOffset: number; startLine: number } {
 	const len = content.length;
 	if (len === 0) {

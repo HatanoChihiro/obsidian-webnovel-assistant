@@ -210,6 +210,7 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 	const wordCountWorkspacePlugin = ViewPlugin.fromClass(class {
 		private debounceTimer: number | null = null;
 		private ownerWindow: Window | null;
+		private viewDom: HTMLElement | null;
 		private lastFilePath: string | null = null;
 		private lastGutterEnabled: boolean | null = null;
 		private destroyed = false;
@@ -217,6 +218,7 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 		private pendingRecountAfterComposition = false;
 
 		constructor(view: EditorView) {
+			this.viewDom = view.dom ?? null;
 			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.lastFilePath = getFileFromView(view)?.path ?? null;
 			this.lastGutterEnabled = Boolean(plugin.settings.enableWordCountGutter);
@@ -234,6 +236,10 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 		private scheduleRecount(view: EditorView): void {
 			this.clearDebounce();
 			if (!this.ownerWindow) return;
+			const file = getFileFromView(view);
+			if (!plugin.settings.enableWordCountGutter || !file || !plugin.cacheManager.isEligibleForWordCount(file)) {
+				return;
+			}
 			this.debounceTimer = this.ownerWindow.setTimeout(() => {
 				this.debounceTimer = null;
 				if (this.destroyed) return;
@@ -305,6 +311,10 @@ export function createWordCountGutter(plugin: WordCountGutterPlugin): Extension 
 		destroy() {
 			this.destroyed = true;
 			this.clearDebounce();
+			if (this.viewDom) {
+				this.viewDom.classList.remove('webnovel-show-gutter', 'wn-only-word-count-gutter');
+				this.viewDom.querySelector?.('.cm-gutters')?.classList.remove('is-word-count-gutter-hidden');
+			}
 		}
 
 		updateClass(view: EditorView) {
@@ -376,6 +386,7 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 		private ownerWindow: Window | null;
 		private viewDom: HTMLElement | null;
 		private lastFilePath: string | null = null;
+		private lastGutterEnabled: boolean | null = null;
 		private pendingRecountAfterComposition = false;
 		private destroyed = false;
 		private syncQueued = false;
@@ -384,6 +395,7 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 			this.viewDom = view.dom ?? null;
 			this.ownerWindow = view.dom?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
 			this.lastFilePath = getFileFromView(view)?.path ?? null;
+			this.lastGutterEnabled = Boolean(plugin.settings.enableWordCountGutter);
 			this.updateClass(view);
 			this.syncIfStale(view);
 		}
@@ -418,6 +430,10 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 		public scheduleRecount(view: EditorView): void {
 			this.clearDebounce();
 			if (!this.ownerWindow) return;
+			const file = getFileFromView(view);
+			if (!plugin.settings.enableWordCountGutter || !file || !plugin.cacheManager.isEligibleForWordCount(file)) {
+				return;
+			}
 			this.debounceTimer = this.ownerWindow.setTimeout(() => {
 				this.debounceTimer = null;
 				if (this.destroyed) return;
@@ -443,8 +459,11 @@ export function createWordCountInlineReminder(plugin: WordCountGutterPlugin): Ex
 			);
 			const currentFilePath = getFileFromView(update.view)?.path ?? null;
 			const fileChanged = currentFilePath !== this.lastFilePath;
-			if (update.docChanged || update.viewportChanged || update.focusChanged || fileChanged || hasForceEffect) {
+			const gutterEnabled = Boolean(plugin.settings.enableWordCountGutter);
+			const enabledChanged = gutterEnabled !== this.lastGutterEnabled;
+			if (update.viewportChanged || update.focusChanged || fileChanged || hasForceEffect || enabledChanged) {
 				this.lastFilePath = currentFilePath;
+				this.lastGutterEnabled = gutterEnabled;
 				this.updateClass(update.view);
 			}
 			this.syncIfStale(update.view);

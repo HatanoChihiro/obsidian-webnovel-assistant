@@ -1,4 +1,4 @@
-import { configurePluginNotices, showPluginNotice } from '../services/PluginNoticeService';
+import { configurePluginNotices, showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { TFile, type Plugin } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type { ServiceRegistry } from './ServiceRegistry';
@@ -35,7 +35,7 @@ import { TypographyManager } from '../services/TypographyManager';
 import { ChapterSorter } from '../services/ChapterSorter';
 import { ObsOverlayServer } from '../services/ObsServer';
 import { MobileFloatingStats } from '../ui/MobileFloatingStats';
-import { ProofreadingManager } from '../services/ProofreadingManager';
+import { DICT_FOLDER_NAME, DICT_FOLDER_NAME_EN, ProofreadingManager } from '../services/ProofreadingManager';
 import { WritingJourneyService } from '../services/WritingJourneyService';
 import { ImmersiveReferenceManager } from '../services/ImmersiveReferenceManager';
 import { ImmersiveManuscriptManager } from '../services/ImmersiveManuscriptManager';
@@ -49,6 +49,25 @@ import { SearchableSelect } from '../ui/components/SearchableSelect';
 import { GraphRenderer } from '../ui/components/GraphRenderer';
 import { NativeSnapshotService } from '../services/NativeSnapshotService';
 import { ChapterSnapshotManager } from '../services/ChapterSnapshotManager';
+import { LocalCredentialStore } from '../services/cloud/LocalCredentialStore';
+import { CloudSnapshotService } from '../services/cloud/CloudSnapshotService';
+import {
+	CloudDataBackupService,
+	shouldIncludeInCloudBackupCoreDocs,
+	shouldIncludeInCloudBackupOtherDocs,
+} from '../services/cloud/CloudDataBackupService';
+import { CloudChapterRelayService } from '../services/cloud/CloudChapterRelayService';
+import { CloudDataSyncService } from '../services/cloud/CloudDataSyncService';
+import { CloudLatestChapterSyncModal } from '../ui/cloud/CloudLatestChapterSyncModal';
+import { CloudDataSyncModal } from '../ui/cloud/CloudDataSyncModal';
+import { ReleaseNoteModal } from '../ui/ReleaseNoteModal';
+import {
+	CURRENT_RELEASE_ANNOUNCEMENT,
+	shouldShowReleaseAnnouncement,
+} from '../services/ReleaseAnnouncementService';
+import type { CloudBackupCoreDoc, CloudDataSyncResult } from '../types/cloudSnapshot';
+import type { AccurateCountSettings } from '../types/settings';
+import { getCandidateNames } from '../utils/path';
 
 /**
  * 启动宿主插件类型
@@ -87,7 +106,10 @@ export class PluginBootstrapper {
 
 	async bootstrap(): Promise<void> {
 		try {
-			this.releaseNotices = configurePluginNotices(() => !this.plugin.isUnloading && this.plugin.settings?.showNotices === true);
+			this.releaseNotices = configurePluginNotices(
+				() => !this.plugin.isUnloading && this.plugin.settings?.showNotices === true,
+				() => !this.plugin.isUnloading
+			);
 			this.plugin.register(this.releaseNotices);
 			const bootstrapStartTime = performance.now();
 			const tSettingsStart = performance.now();
@@ -108,10 +130,23 @@ export class PluginBootstrapper {
 				void this.plugin.saveSettings();
 			}
 
+			// Migrate legacy plaintext Fast Note Sync apiToken from data.json into LocalCredentialStore
+			if (this.plugin.settings?.snapshot?.fastNoteSync?.apiToken?.trim()) {
+				const creds = this.services.getIfInstantiated('LocalCredentialStore')
+					?? (this.services.has('LocalCredentialStore') ? this.services.get('LocalCredentialStore') : undefined);
+				if (creds) {
+					if (!creds.getFastNoteSyncApiToken()) {
+						creds.saveFastNoteSyncApiToken(this.plugin.settings.snapshot.fastNoteSync.apiToken);
+					}
+					this.plugin.settings.snapshot.fastNoteSync.apiToken = '';
+					void this.plugin.saveSettings();
+				}
+			}
+
 			this.plugin.loreSyncService.initialize();
 
 			let historyDuration = 0;
-			let cacheDuration = 0;
+			const cacheDuration = 0;
 			let notesDuration = 0;
 
 			const historyPromise = (async () => {
@@ -120,14 +155,6 @@ export class PluginBootstrapper {
 					return await this.plugin.historyManager.loadHistory();
 				} finally {
 					historyDuration = performance.now() - start;
-				}
-			})();
-			const cachePromise = (async () => {
-				const start = performance.now();
-				try {
-					return await this.plugin.cacheManager.loadCache();
-				} finally {
-					cacheDuration = performance.now() - start;
 				}
 			})();
 			const notesPromise = (async () => {
@@ -139,15 +166,20 @@ export class PluginBootstrapper {
 				}
 			})();
 
-			await Promise.all([historyPromise, cachePromise, notesPromise]);
+			await Promise.all([historyPromise, notesPromise]);
 			if (this.plugin.isUnloading) return;
 
 			const tSyncSetupStart = performance.now();
 
 			if (this.plugin.settings.showFloatingNotes === false) {
-				activeDocument.body.classList.add('webnovel-notes-hidden');
+				const mainDoc = this.plugin.app.workspace?.containerEl?.ownerDocument;
+				mainDoc?.body?.classList?.add('webnovel-notes-hidden');
+				if (typeof activeDocument !== 'undefined' && activeDocument !== mainDoc) {
+					activeDocument.body?.classList?.add('webnovel-notes-hidden');
+				}
 			}
 
+			this.registerCloudEventListeners();
 			this.plugin.setupModalObserver();
 
 			this.plugin.registerEvent(this.plugin.app.workspace.on('webnovel:notes-changed', () => {
@@ -162,7 +194,9 @@ export class PluginBootstrapper {
 
 			this.registerCoreRuntimeServices();
 
+			const tFileEventsStart = performance.now();
 			this.plugin.fileEventManager.setup();
+			const fileEventsDuration = performance.now() - tFileEventsStart;
 			this.plugin.statisticsManager.setup();
 			this.plugin.workerManager.setup();
 
@@ -172,13 +206,25 @@ export class PluginBootstrapper {
 
 			this.registerFeatureServices();
 
+			const isColdStartup = this.plugin.app.workspace?.layoutReady === false;
+
 			this.plugin.app.workspace.onLayoutReady(() => {
 				if (this.plugin.isUnloading) return;
-				this.plugin.characterManager.initialize().catch(err => {
-					console.error('[Plugin] characterManager 初始化失败:', err);
-				});
-				this.plugin.proofreadingManager.initialize().catch(err => {
-					console.error('[Plugin] proofreadingManager 初始化失败:', err);
+				const charTimer = window.setTimeout(() => {
+					if (this.plugin.isUnloading) return;
+					this.plugin.characterManager.initialize().catch(err => {
+						console.error('[Plugin] characterManager 初始化失败:', err);
+					});
+				}, 150);
+				const proofTimer = window.setTimeout(() => {
+					if (this.plugin.isUnloading) return;
+					this.plugin.proofreadingManager.initialize().catch(err => {
+						console.error('[Plugin] proofreadingManager 初始化失败:', err);
+					});
+				}, 450);
+				this.plugin.register(() => {
+					window.clearTimeout(charTimer);
+					window.clearTimeout(proofTimer);
 				});
 			});
 
@@ -193,7 +239,9 @@ export class PluginBootstrapper {
 				this.plugin.homepageManager?.handleViewMode?.('layout-change');
 			}));
 
-			this.plugin.typographyManager.updateTypography(false);
+			if (!isColdStartup) {
+				this.plugin.typographyManager.updateTypography(false);
+			}
 
 			this.plugin.statusBarItemEl = this.plugin.addStatusBarItem();
 			this.plugin.registerSettingsTab();
@@ -203,7 +251,9 @@ export class PluginBootstrapper {
 			this.plugin.commandManager.registerAllCommands();
 			this.plugin.viewManager.registerAllViews();
 
+			const tEditorExtStart = performance.now();
 			this.plugin.registerEditorExtensions();
+			const editorExtDuration = performance.now() - tEditorExtStart;
 
 			this.plugin.menuManager.registerAllMenus();
 			this.plugin.registerCommonRibbonIcons();
@@ -259,7 +309,9 @@ export class PluginBootstrapper {
 				}, 100);
 			}));
 
-			void this.plugin.editorTracker.handleFileChange(true);
+			if (!isColdStartup) {
+				void this.plugin.editorTracker.handleFileChange(true);
+			}
 
 			this.plugin.registerEditorContextMenu();
 
@@ -275,7 +327,22 @@ export class PluginBootstrapper {
 			}
 
 			this.plugin.registerInterval(window.setInterval(() => {
-				if (this.plugin.isTracking) {
+				const historyIsDirty = this.plugin.historyManager.isDirty();
+				if (historyIsDirty) {
+					const historyVersion = this.plugin.historyManager.getMutationVersion?.();
+					if (this.plugin.settings && typeof this.plugin.historyManager.getHistory === 'function') {
+						this.plugin.settings.historyData = this.plugin.historyManager.getHistory();
+					}
+					this.plugin.saveSettings()
+						.then(() => {
+							if (typeof historyVersion === 'number' && this.plugin.historyManager.markCleanIfVersionUnchanged) {
+								this.plugin.historyManager.markCleanIfVersionUnchanged(historyVersion);
+							}
+						})
+						.catch(err => {
+							console.error('[Plugin] 定期保存设置失败:', err);
+						});
+				} else if (this.plugin.isTracking) {
 					this.plugin.saveSettings().catch(err => {
 						console.error('[Plugin] 定期保存设置失败:', err);
 					});
@@ -285,16 +352,11 @@ export class PluginBootstrapper {
 						console.error('[Plugin] 定期保存缓存失败:', err);
 					});
 				}
-				if (this.plugin.historyManager.isDirty()) {
-					this.plugin.historyManager.saveHistory().catch(err => {
-						console.error('[Plugin] 定期保存历史数据失败:', err);
-					});
-				}
 			}, 60 * 1000));
 
 			const syncSetupDuration = performance.now() - tSyncSetupStart;
 			const totalBootstrapDuration = performance.now() - bootstrapStartTime;
-			Logger.info(`[PluginBootstrapper] Startup timings: settings=${settingsDuration.toFixed(1)}ms, locale=${localeDuration.toFixed(1)}ms, history=${historyDuration.toFixed(1)}ms, cache=${cacheDuration.toFixed(1)}ms, notes=${notesDuration.toFixed(1)}ms, syncSetup=${syncSetupDuration.toFixed(1)}ms, totalBootstrap=${totalBootstrapDuration.toFixed(1)}ms`);
+			Logger.info(`[PluginBootstrapper] Startup timings: settings=${settingsDuration.toFixed(1)}ms, locale=${localeDuration.toFixed(1)}ms, history=${historyDuration.toFixed(1)}ms, cache=${cacheDuration.toFixed(1)}ms, notes=${notesDuration.toFixed(1)}ms, fileEvents=${fileEventsDuration.toFixed(1)}ms, editorExt=${editorExtDuration.toFixed(1)}ms, syncSetup=${syncSetupDuration.toFixed(1)}ms, totalBootstrap=${totalBootstrapDuration.toFixed(1)}ms`);
 
 			this.plugin.app.workspace.onLayoutReady(() => {
 				if (this.plugin.isUnloading) return;
@@ -302,6 +364,13 @@ export class PluginBootstrapper {
 				Logger.info(`[PluginBootstrapper] Startup timings: layoutReadyDelay=${layoutReadyDelay.toFixed(1)}ms`);
 
 				this.plugin.isLayoutReady = true;
+				if (isColdStartup) {
+					this.plugin.typographyManager.updateTypography(false);
+					void this.plugin.editorTracker.handleFileChange(true);
+				}
+				if (this.plugin.settings?.snapshot?.provider === 'cloud-s3') {
+					this.services.getOptional('CloudDataBackupService')?.startAutoBackupScheduler();
+				}
 				this.plugin.mountFloatingNotes?.();
 
 				const restoreLayout = async () => {
@@ -335,6 +404,41 @@ export class PluginBootstrapper {
 					this.plugin.immersiveModeManager?.sanitizeNormalWorkspace();
 				};
 				void restoreLayout();
+
+				const announcement = CURRENT_RELEASE_ANNOUNCEMENT;
+				const isSettingsLoadFailed = () => this.plugin.settingsManager?.hasLoadFailed?.() === true;
+				if (announcement && shouldShowReleaseAnnouncement(
+					this.plugin.settings.lastSeenReleaseNoteVersion,
+					announcement,
+					{ loadFailed: isSettingsLoadFailed() }
+				)) {
+					let activeReleaseNoteModal: ReleaseNoteModal | null = null;
+					const announcementTimer = window.setTimeout(() => {
+						if (this.plugin.isUnloading) return;
+						if (!shouldShowReleaseAnnouncement(
+							this.plugin.settings.lastSeenReleaseNoteVersion,
+							announcement,
+							{ loadFailed: isSettingsLoadFailed() }
+						)) {
+							return;
+						}
+						const modal = new ReleaseNoteModal(this.plugin.app, announcement, () => {
+							activeReleaseNoteModal = null;
+							if (this.plugin.isUnloading || isSettingsLoadFailed()) return;
+							this.plugin.settings.lastSeenReleaseNoteVersion = announcement.id;
+							void this.plugin.saveSettings();
+						});
+						activeReleaseNoteModal = modal;
+						modal.open();
+					}, 700);
+					this.plugin.register(() => {
+						window.clearTimeout(announcementTimer);
+						if (activeReleaseNoteModal) {
+							activeReleaseNoteModal.closeWithoutAcknowledge();
+							activeReleaseNoteModal = null;
+						}
+					});
+				}
 			});
 		} catch (startupError) {
 			Logger.error('[PluginBootstrapper] Startup failed, rolling back...', startupError);
@@ -363,11 +467,12 @@ export class PluginBootstrapper {
 		this.services.register('LoreSyncService', new LoreSyncService(this.plugin));
 		this.services.register('HistoryDataManager', new HistoryDataManager(this.plugin));
 		this.services.register('StickyNoteDataManager', new StickyNoteDataManager(this.plugin));
-		this.services.register('ChapterMergeManager', new ChapterMergeManager(this.plugin));
+		this.services.registerLazy('ChapterMergeManager', () => new ChapterMergeManager(this.plugin));
 		this.services.register('FileExplorerPatcher', new FileExplorerPatcher(this.plugin.app, this.plugin));
-		this.services.register('WordCounter', new WordCounter());
-		this.services.register('ImmersiveReferenceManager', new ImmersiveReferenceManager(this.plugin.app, this.plugin));
-		this.services.register('ImmersiveManuscriptManager', new ImmersiveManuscriptManager(this.plugin.app, this.plugin));
+		const wordCounter = new WordCounter();
+		this.services.register('WordCounter', wordCounter);
+		this.services.registerLazy('ImmersiveReferenceManager', () => new ImmersiveReferenceManager(this.plugin.app, this.plugin));
+		this.services.registerLazy('ImmersiveManuscriptManager', () => new ImmersiveManuscriptManager(this.plugin.app, this.plugin));
 		this.services.register('ImmersiveModeManager', new ImmersiveModeManager(this.plugin.app, this.plugin));
 		this.services.register('CommandManager', new CommandManager(this.plugin));
 		this.services.register('ViewManager', new ViewManager(this.plugin));
@@ -376,13 +481,386 @@ export class PluginBootstrapper {
 		this.services.register('WorkerManager', new WorkerManager(this.plugin));
 		this.services.register('MarkdownPostProcessor', new MarkdownPostProcessor(this.plugin));
 		this.services.register('HomepageManager', new HomepageManager(this.plugin.app, this.plugin));
-		const nativeSnapshotService = new NativeSnapshotService(
+		const credentialStore = new LocalCredentialStore(this.plugin.app);
+		this.services.register('LocalCredentialStore', credentialStore);
+		const getDeviceId = () => this.services.getOptional('NativeSnapshotService')?.getOrCreateDeviceId() ?? null;
+		this.services.registerLazy('CloudSnapshotService', () => new CloudSnapshotService({
+			app: this.plugin.app,
+			credentialStore,
+			getSnapshotSettings: () => this.plugin.settings?.snapshot,
+			getDeviceId,
+			countWords: (text: string) => {
+				const wc = this.services.getOptional('WordCounter');
+				return wc
+					? wc.calculateAccurateWords(
+						text,
+						this.plugin.settings?.wordCountMethod ?? 'webnovel',
+						this.plugin.settings?.includeFootnotes ?? false
+					)
+					: text.replace(/\s+/g, '').length;
+			},
+			isTrackedChapterFile: (file: TFile) => {
+				if (file.extension !== 'md') return false;
+				return this.plugin.cacheManager.isEligibleForChapterList(file);
+			},
+			onRetentionPolicySynced: async (policy) => {
+				if (!this.plugin.settingsManager.isHealthy()) return;
+				const cloud = this.plugin.settings?.snapshot?.cloudS3;
+				if (!cloud) return;
+				const localTs = cloud.retentionPolicyUpdatedAt ?? 0;
+				if (
+					localTs >= policy.updatedAt &&
+					cloud.maxSnapshotsPerChapter === policy.maxSnapshotsPerChapter &&
+					cloud.retentionDays === policy.retentionDays &&
+					cloud.maxBackups === policy.maxBackups
+				) {
+					return;
+				}
+				if (localTs > policy.updatedAt) return;
+				cloud.maxSnapshotsPerChapter = policy.maxSnapshotsPerChapter;
+				cloud.retentionDays = policy.retentionDays;
+				cloud.maxBackups = policy.maxBackups;
+				cloud.retentionPolicyUpdatedAt = policy.updatedAt;
+				await this.plugin.settingsManager.saveSettings();
+			},
+		}));
+		this.services.registerLazy('CloudChapterRelayService', () => new CloudChapterRelayService({
+			app: this.plugin.app,
+			cloudSnapshotService: this.services.get('CloudSnapshotService'),
+			getSnapshotSettings: () => this.plugin.settings?.snapshot,
+			onBeforeCreateChapter: (path: string) => {
+				this.services.getOptional('WritingJourneyService')?.markHandledCreate(path, 5000);
+			},
+		}));
+		this.services.registerLazy('CloudDataBackupService', () => {
+			const buildCoreDocCandidates = () => {
+				const functionalNames = new Set<string>();
+				for (const name of getCandidateNames(this.plugin.settings?.novelInfo?.fileName, 'novelInfoFileName')) functionalNames.add(name);
+				for (const name of getCandidateNames(this.plugin.settings?.foreshadowing?.fileName, 'foreshadowingFileName')) functionalNames.add(name);
+				for (const name of getCandidateNames(this.plugin.settings?.timeline?.fileName, 'timelineFileName')) functionalNames.add(name);
+				for (const name of getCandidateNames(this.plugin.settings?.task?.fileName, 'taskFileName')) functionalNames.add(name);
+				const loreNames = getCandidateNames(this.plugin.settings?.loreFolderName, 'loreFolderName');
+				const dictExactPaths = new Set<string>();
+				const configuredDictPath = this.plugin.settings?.proofreading?.dictionaryPath?.trim();
+				if (configuredDictPath) dictExactPaths.add(configuredDictPath);
+				const resolvedDictPath = this.plugin.proofreadingManager?.resolveDictionaryPath?.()?.trim();
+				if (resolvedDictPath) dictExactPaths.add(resolvedDictPath);
+				const dictFolderNames = new Set<string>([DICT_FOLDER_NAME, DICT_FOLDER_NAME_EN]);
+				return { functionalNames, loreNames, dictExactPaths, dictFolderNames };
+			};
+			const service = new CloudDataBackupService({
+				app: this.plugin.app,
+				cloudSnapshotService: this.services.get('CloudSnapshotService'),
+				getPluginVersion: () => this.plugin.manifest?.version ?? '',
+				getDeviceId,
+				getSettings: () => this.plugin.settings,
+				isSettingsHealthy: () => this.plugin.settingsManager.isHealthy(),
+				writeLocalRescueBackup: (tag?: string) => this.plugin.settingsManager.writeLocalRescueBackup(tag),
+				applyRestoredData: async (patch) => {
+					const currentSettings = this.plugin.settings;
+					const preservedSnapshot = currentSettings.snapshot;
+					const preservedHistory = currentSettings.historyData;
+					const preservedNotes = currentSettings.notesData;
+
+					if (patch.settingsData) {
+						const merged = {
+							...DEFAULT_SETTINGS,
+							...(patch.settingsData as Partial<AccurateCountSettings>),
+							snapshot: preservedSnapshot,
+						};
+						if (preservedHistory !== undefined) merged.historyData = preservedHistory;
+						if (preservedNotes !== undefined) merged.notesData = preservedNotes;
+						this.plugin.settings = merged;
+					}
+					if (patch.historyData !== undefined) {
+						this.plugin.settings.historyData = patch.historyData;
+						this.plugin.historyManager.reloadFromSettings();
+					}
+					if (patch.notesData !== undefined) {
+						this.plugin.settings.notesData = patch.notesData;
+						this.plugin.stickyNoteManager.reloadFromSettings();
+					}
+					await this.plugin.settingsManager.saveSettings();
+					await this.plugin.settingsManager.flush();
+				},
+				collectCoreDocs: async (): Promise<CloudBackupCoreDoc[]> => {
+					const maxDocs = 500;
+					const maxDocBytes = 512 * 1024;
+					const maxTotalBytes = 10 * 1024 * 1024;
+					const candidates = buildCoreDocCandidates();
+
+					const docs: CloudBackupCoreDoc[] = [];
+					let totalBytes = 0;
+					const mdFiles = this.plugin.app.vault.getMarkdownFiles();
+					for (const file of mdFiles) {
+						if (docs.length >= maxDocs || totalBytes >= maxTotalBytes) break;
+						if (!shouldIncludeInCloudBackupCoreDocs(
+							file.path,
+							file.basename,
+							this.plugin.cacheManager.isFileInWorkspace(file),
+							candidates
+						)) continue;
+						const estimatedSize = file.stat?.size ?? 0;
+						if (estimatedSize > maxDocBytes) continue;
+						if (totalBytes + estimatedSize > maxTotalBytes) continue;
+						try {
+							const content = await this.plugin.app.vault.read(file);
+							const contentBytes = estimatedSize || content.length * 3;
+							if (totalBytes + contentBytes > maxTotalBytes) break;
+							docs.push({ path: file.path, content });
+							totalBytes += contentBytes;
+						} catch (err) {
+							Logger.warn(`[CloudDataBackupService] Failed to read core doc ${file.path}:`, err);
+						}
+					}
+					return docs;
+				},
+				collectOtherDocs: async (): Promise<CloudBackupCoreDoc[]> => {
+					const maxDocs = 500;
+					const maxDocBytes = 512 * 1024;
+					const maxTotalBytes = 10 * 1024 * 1024;
+					const candidates = buildCoreDocCandidates();
+					const homepagePath = this.plugin.homepageManager?.getHomepageFilePath?.() ?? null;
+					const configDir = this.plugin.app.vault.configDir;
+
+					const docs: CloudBackupCoreDoc[] = [];
+					let totalBytes = 0;
+					const mdFiles = this.plugin.app.vault.getMarkdownFiles();
+					for (const file of mdFiles) {
+						if (docs.length >= maxDocs || totalBytes >= maxTotalBytes) break;
+						const isInWorkspace = this.plugin.cacheManager.isFileInWorkspace(file);
+						const isChapterDoc = this.plugin.cacheManager.isEligibleForChapterList(file);
+						const isCoreDoc = shouldIncludeInCloudBackupCoreDocs(
+							file.path,
+							file.basename,
+							isInWorkspace,
+							candidates
+						);
+						if (!shouldIncludeInCloudBackupOtherDocs(file.path, file.basename, {
+							isInWorkspace,
+							isChapterDoc,
+							isCoreDoc,
+							homepagePath,
+							configDir,
+						})) continue;
+						const estimatedSize = file.stat?.size ?? 0;
+						if (estimatedSize > maxDocBytes) continue;
+						if (totalBytes + estimatedSize > maxTotalBytes) continue;
+						try {
+							const content = await this.plugin.app.vault.read(file);
+							const contentBytes = estimatedSize || content.length * 3;
+							if (totalBytes + contentBytes > maxTotalBytes) break;
+							docs.push({ path: file.path, content });
+							totalBytes += contentBytes;
+						} catch (err) {
+							Logger.warn(`[CloudDataBackupService] Failed to read other doc ${file.path}:`, err);
+						}
+					}
+					return docs;
+				},
+			});
+			service.setBeforeAutoBackupHook(() => this.services.get('CloudDataSyncService').prepareForAutoBackup());
+			service.setOnBackupUploadedHook((info) => this.services.get('CloudDataSyncService').recordLocalBackupUploaded(info));
+			service.setOnBackupRestoredHook((info) => this.services.get('CloudDataSyncService').recordLocalRestoreCompleted(info));
+			return service;
+		});
+		this.services.registerLazy('CloudDataSyncService', () => new CloudDataSyncService({
+			app: this.plugin.app,
+			cloudSnapshotService: this.services.get('CloudSnapshotService'),
+			cloudDataBackupService: this.services.get('CloudDataBackupService'),
+			getSnapshotSettings: () => this.plugin.settings?.snapshot,
+			getSettings: () => this.plugin.settings,
+			isSettingsHealthy: () => this.plugin.settingsManager.isHealthy(),
+			writeLocalRescueBackup: (tag?: string) => this.plugin.settingsManager.writeLocalRescueBackup(tag),
+			applySyncedData: async (patch) => {
+				if (patch.historyData !== undefined) {
+					this.plugin.settings.historyData = patch.historyData;
+					this.plugin.historyManager.reloadFromSettings();
+				}
+				if (patch.notesData !== undefined) {
+					this.plugin.settings.notesData = patch.notesData;
+					this.plugin.stickyNoteManager.reloadFromSettings();
+				}
+				await this.plugin.settingsManager.saveSettings();
+				await this.plugin.settingsManager.flush();
+			},
+		}));
+		this.services.registerLazy('NativeSnapshotService', () => new NativeSnapshotService(
 			this.plugin.app,
-			() => this.plugin.settings?.snapshot
-		);
-		this.services.register('NativeSnapshotService', nativeSnapshotService);
+			() => this.plugin.settings?.snapshot,
+			undefined,
+			this.services.get('CloudSnapshotService'),
+			this.services.get('LocalCredentialStore')
+		));
 		this.services.register('WritingJourneyService', new WritingJourneyService(this.plugin.app, this.plugin));
-		this.services.register('ChapterSnapshotManager', new ChapterSnapshotManager(this.plugin.app, nativeSnapshotService));
+		this.services.registerLazy('ChapterSnapshotManager', () => new ChapterSnapshotManager(this.plugin.app, this.services.get('NativeSnapshotService')));
+	}
+
+	/**
+	 * 注册云端快照/接力/备份同步的事件监听器（在 loadSettings 完成后调用，避免构造期副作用）
+	 */
+	private registerCloudEventListeners(): void {
+		// 监听打开/切换与修改事件，驱动云端快照自动节流存档
+		let lastOpenedMarkdownFile: TFile | null = null;
+		if (typeof this.plugin.app.workspace?.on === 'function') {
+			this.plugin.registerEvent(
+				this.plugin.app.workspace.on('file-open', (file) => {
+					if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					const cloudSnapshotService = this.services.get('CloudSnapshotService');
+					if (lastOpenedMarkdownFile && lastOpenedMarkdownFile.path !== file?.path) {
+						cloudSnapshotService.notifyChapterSwitch(lastOpenedMarkdownFile);
+					}
+					if (file instanceof TFile && file.extension === 'md') {
+						lastOpenedMarkdownFile = file;
+						void this.plugin.app.vault.read(file).then(content => {
+							cloudSnapshotService.notifyFileOpened(file, content);
+						}).catch(err => {
+							Logger.warn(`[CloudSnapshotService] Failed to read opened file ${file.path}:`, err);
+						});
+					} else {
+						lastOpenedMarkdownFile = null;
+					}
+				})
+			);
+		}
+		if (typeof this.plugin.app.vault?.on === 'function') {
+			this.plugin.registerEvent(
+				this.plugin.app.vault.on('create', (file) => {
+					if (!this.plugin.app.workspace?.layoutReady) return;
+					if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					if (file instanceof TFile && file.extension === 'md') {
+						const cloudSnapshotService = this.services.get('CloudSnapshotService');
+						void this.plugin.app.vault.read(file).then(content => {
+							cloudSnapshotService.notifyFileCreated(file, content);
+						}).catch(err => {
+							Logger.warn(`[CloudSnapshotService] Failed to read created file ${file.path}:`, err);
+						});
+					}
+				})
+			);
+			this.plugin.registerEvent(
+				this.plugin.app.vault.on('rename', (file, oldPath) => {
+					if (!this.plugin.app.workspace?.layoutReady) return;
+					if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					if (file instanceof TFile && file.extension === 'md') {
+						this.services.get('CloudSnapshotService').notifyFileRenamed(file, oldPath);
+					}
+				})
+			);
+			this.plugin.registerEvent(
+				this.plugin.app.vault.on('modify', (file) => {
+					if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					if (file instanceof TFile && file.extension === 'md') {
+						const cloudSnapshotService = this.services.get('CloudSnapshotService');
+						void this.plugin.app.vault.read(file).then(content => {
+							cloudSnapshotService.notifyFileModified(file, content);
+						}).catch(err => {
+							Logger.warn(`[CloudSnapshotService] Failed to read modified file ${file.path}:`, err);
+						});
+					}
+				})
+			);
+
+			let activeRelayModal: CloudLatestChapterSyncModal | null = null;
+			const handleAutoRelayResult = (res: { autoApplied: unknown[]; conflicts: unknown[] }) => {
+				if (this.plugin.isUnloading) return;
+				if (res.conflicts.length > 0) {
+					showWarningNotice(t('notice.cloud-relay-conflicts-found', { count: res.conflicts.length }));
+					if (!activeRelayModal) {
+						const modal = new CloudLatestChapterSyncModal(
+							this.plugin.app,
+							this.services.get('CloudSnapshotService'),
+							this.services.get('CloudChapterRelayService')
+						);
+						const origOnClose = modal.onClose.bind(modal);
+						modal.onClose = () => {
+							origOnClose();
+							if (activeRelayModal === modal) {
+								activeRelayModal = null;
+							}
+						};
+						activeRelayModal = modal;
+						modal.open();
+					}
+				} else if (res.autoApplied.length > 0) {
+					showPluginNotice(t('notice.cloud-relay-auto-synced', { count: res.autoApplied.length }));
+				}
+			};
+
+			let activeDataSyncModal: CloudDataSyncModal | null = null;
+			const handleAutoDataSyncResult = (res: CloudDataSyncResult) => {
+				if (this.plugin.isUnloading) return;
+				if (res.conflicts.length > 0) {
+					showWarningNotice(t('notice.cloud-data-sync-conflicts-found', { count: res.conflicts.length }));
+					if (!activeDataSyncModal) {
+						const modal = new CloudDataSyncModal(
+							this.plugin.app,
+							this.services.get('CloudDataSyncService'),
+							res
+						);
+						const origOnClose = modal.onClose.bind(modal);
+						modal.onClose = () => {
+							origOnClose();
+							if (activeDataSyncModal === modal) {
+								activeDataSyncModal = null;
+							}
+						};
+						activeDataSyncModal = modal;
+						modal.open();
+					}
+				} else {
+					const notesChanged = res.notesAdded + res.notesUpdated + res.notesDeleted;
+					const docsChanged = res.docsCreated + res.docsUpdated;
+					if (res.historyDaysMerged > 0 || notesChanged > 0 || docsChanged > 0) {
+						showPluginNotice(t('notice.cloud-data-sync-done', {
+							history: res.historyDaysMerged,
+							notes: notesChanged,
+							docs: docsChanged,
+						}));
+					}
+				}
+			};
+
+			this.plugin.app.workspace.onLayoutReady(() => {
+				if (this.plugin.isUnloading) return;
+				const relayTimer = window.setTimeout(() => {
+					if (this.plugin.isUnloading || this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					void this.services.get('CloudChapterRelayService').maybeRunAutoSync({ onResult: handleAutoRelayResult });
+				}, 2500);
+				const dataSyncTimer = window.setTimeout(() => {
+					if (this.plugin.isUnloading || this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					void this.services.get('CloudDataSyncService').maybeRunAutoSync({ onResult: handleAutoDataSyncResult });
+				}, 3500);
+				this.plugin.register(() => {
+					window.clearTimeout(relayTimer);
+					window.clearTimeout(dataSyncTimer);
+				});
+			});
+
+			if (typeof this.plugin.registerDomEvent === 'function') {
+				this.plugin.registerDomEvent(window, 'focus', () => {
+					if (this.plugin.isUnloading || this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					void this.services.get('CloudChapterRelayService').maybeRunAutoSync({ onResult: handleAutoRelayResult });
+					void this.services.get('CloudDataSyncService').maybeRunAutoSync({ onResult: handleAutoDataSyncResult });
+				});
+
+				this.plugin.registerDomEvent(window, 'blur', () => {
+					if (this.plugin.isUnloading || this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					void this.services.get('CloudDataBackupService').maybeBackupOnBackground();
+				});
+
+				const mainDoc = this.plugin.app.workspace?.containerEl?.ownerDocument
+					?? (typeof activeDocument !== 'undefined' ? activeDocument : null);
+				if (mainDoc) {
+					this.plugin.registerDomEvent(mainDoc, 'visibilitychange', () => {
+						if (this.plugin.isUnloading || this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+						if (mainDoc.visibilityState === 'hidden') {
+							void this.services.get('CloudDataBackupService').maybeBackupOnBackground();
+						}
+					});
+				}
+			}
+		}
 	}
 
 	/**
@@ -400,11 +878,11 @@ export class PluginBootstrapper {
 	 * 对应原 main.ts setupCoreFeatures 第二批次 (ForeshadowingManager, TaskManager, TimelineManager, RelationGraphManager, TypographyManager)
 	 */
 	registerFeatureServices(): void {
-		this.services.register('ForeshadowingManager', new ForeshadowingManager(this.plugin.app, this.plugin));
-		this.services.register('TaskManager', new TaskManager(this.plugin.app, this.plugin));
-		this.services.register('TimelineManager', new TimelineManager(this.plugin.app, this.plugin));
-		this.services.register('ChapterReferenceService', new ChapterReferenceService(this.plugin.app, this.plugin));
-		this.services.register('RelationGraphManager', new RelationGraphManager(this.plugin.app, this.plugin));
+		this.services.registerLazy('ForeshadowingManager', () => new ForeshadowingManager(this.plugin.app, this.plugin));
+		this.services.registerLazy('TaskManager', () => new TaskManager(this.plugin.app, this.plugin));
+		this.services.registerLazy('TimelineManager', () => new TimelineManager(this.plugin.app, this.plugin));
+		this.services.registerLazy('ChapterReferenceService', () => new ChapterReferenceService(this.plugin.app, this.plugin));
+		this.services.registerLazy('RelationGraphManager', () => new RelationGraphManager(this.plugin.app, this.plugin));
 		this.services.register('TypographyManager', new TypographyManager(this.plugin.app, this.plugin));
 		this.services.register('ProofreadingManager', new ProofreadingManager(this.plugin.app, this.plugin));
 	}
@@ -533,12 +1011,15 @@ export class PluginBootstrapper {
 			return this.shutdownPromise;
 		}
 
-		// 1. 同步设置卸载状态并立即执行所有视觉与 DOM 清理（确保在首个 await 之前执行完毕，界面立刻响应）
+		// 1. 同步设置卸载状态、立即停产（Worker/防抖/定时备份）并执行视觉与 DOM 清理
 		this.plugin.isUnloading = true;
 		this.releaseNotices?.();
 		this.releaseNotices = null;
-		this.services.getOptional('ImmersiveModeManager')?.prepareShutdownCleanup?.();
-		this.services.getOptional('TypographyManager')?.destroy();
+		this.services.getIfInstantiated('WorkerManager')?.terminate?.();
+		this.services.getIfInstantiated('AdaptiveDebounceManager')?.cancelAll?.();
+		this.services.getIfInstantiated('CloudDataBackupService')?.stopAutoBackupScheduler?.();
+		this.services.getIfInstantiated('ImmersiveModeManager')?.prepareShutdownCleanup?.();
+		this.services.getIfInstantiated('TypographyManager')?.destroy();
 		LoreHoverPopover.closeAll();
 		LoreCardPreview.closeAll();
 		SingleSelectDropdown.closeAll();
@@ -547,22 +1028,27 @@ export class PluginBootstrapper {
 		GraphRenderer.cleanupColorProbes();
 		LoreCardRenderer.clearLoreBodyCache();
 
-		// 1.1 立即移除全局样式类
-		if (typeof activeDocument !== 'undefined' && activeDocument.body?.classList) {
-			activeDocument.body.classList.remove(
-				'webnovel-notes-hidden',
-				'webnovel-custom-dragging',
-				'webnovel-eye-care-enabled',
-				'wn-immersive-mode-active',
-				'wn-immersive-mobile-active',
-				'wn-immersive-hide-properties'
-			);
-		}
+		// 1.1 & 1.2 立即移除主窗口及当前活动独立窗口的全局样式类与浮动便签 DOM 元素
+		const docsToClean = new Set<Document>();
+		const mainDoc = this.plugin.app.workspace?.containerEl?.ownerDocument;
+		if (mainDoc) docsToClean.add(mainDoc);
+		if (typeof activeDocument !== 'undefined' && activeDocument) docsToClean.add(activeDocument);
 
-		// 1.2 立即移除浮动便签 DOM 元素
-		if (typeof activeDocument !== 'undefined' && activeDocument.body?.getElementsByClassName) {
-			for (const el of Array.from(activeDocument.body.getElementsByClassName('wn-my-floating-sticky-note'))) {
-				el.remove();
+		for (const doc of docsToClean) {
+			if (doc.body?.classList) {
+				doc.body.classList.remove(
+					'webnovel-notes-hidden',
+					'webnovel-custom-dragging',
+					'webnovel-eye-care-enabled',
+					'wn-immersive-mode-active',
+					'wn-immersive-mobile-active',
+					'wn-immersive-hide-properties'
+				);
+			}
+			if (doc.body?.getElementsByClassName) {
+				for (const el of Array.from(doc.body.getElementsByClassName('wn-my-floating-sticky-note'))) {
+					el.remove();
+				}
 			}
 		}
 
@@ -586,10 +1072,10 @@ export class PluginBootstrapper {
 		}
 
 		// 1.5 清理主页管理器状态与定时器
-		this.services.getOptional('HomepageManager')?.cleanup();
+		this.services.getIfInstantiated('HomepageManager')?.cleanup();
 
 		// 1.6 同步彻底销毁文件浏览器补丁并移除字数 DOM / 监听器 / 挂钩（避免等待异步持久化期间残留目录字数或被异步刷新重建）
-		this.services.getOptional('FileExplorerPatcher')?.destroy();
+		this.services.getIfInstantiated('FileExplorerPatcher')?.destroy();
 
 		// 1.7 提取 OBS 服务引用并置空宿主引用，避免重复停止
 		const obsServer = this.plugin.obsServer;
@@ -624,7 +1110,7 @@ export class PluginBootstrapper {
 
 			const flushSettings = async () => {
 				try {
-					await this.services.getOptional('ImmersiveManuscriptManager')?.flush();
+					await this.services.getIfInstantiated('ImmersiveManuscriptManager')?.flush();
 					await this.plugin.settingsManager.flush();
 				} catch (e) {
 					Logger.error('[WebNovel Assistant] 卸载时数据刷新失败:', e);
@@ -650,7 +1136,10 @@ export class PluginBootstrapper {
 
 			const flushChapterMerge = async () => {
 				try {
-					await this.plugin.chapterMergeManager.flush();
+					const chapterMerge = this.services.has('ChapterMergeManager')
+						? this.services.getIfInstantiated('ChapterMergeManager')
+						: this.plugin.chapterMergeManager;
+					await chapterMerge?.flush();
 				} catch (e) {
 					Logger.error('[WebNovel Assistant] 卸载时数据刷新失败:', e);
 				}
@@ -669,6 +1158,15 @@ export class PluginBootstrapper {
 					);
 				}
 				await Promise.allSettled(tasks);
+
+				// 2.5 若 history/sticky 等子持久化在首轮 flush 后再次标记 settings 脏状态，补做一次最终落盘
+				if (!isRollback && (this.plugin.settingsManager.isDirty?.() || this.plugin.settingsManager.getIsWriting?.())) {
+					try {
+						await this.plugin.settingsManager.flush();
+					} catch (e) {
+						Logger.error('[WebNovel Assistant] 卸载时最终设置落盘失败:', e);
+					}
+				}
 
 				// 3. 在所有持久化任务完成后，统一调用 ServiceRegistry 异步逆序清理所有 Manager
 				try {

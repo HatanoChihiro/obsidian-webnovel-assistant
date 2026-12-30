@@ -6745,13 +6745,15 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
             (tab as unknown as { displayGeneralSettings: (c: unknown) => void }).displayGeneralSettings(generalContainer);
             expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(false);
+            expect(MockSetting.instances.some(s => s._name === t('setting.debug-mode'))).toBe(true);
             expect(generalContainer.findByClass('wn-settings-warning')).toBeNull();
 
-            const dataContainer = makeEl('div', 'data');
+            const wordCountContainer = makeEl('div', 'wordcount');
+            (h.mockPlugin.settings as unknown as { defaultGoal: number }).defaultGoal = 3000;
             MockSetting.instances = [];
-            (tab as unknown as { displayDataSettings: (c: unknown) => void }).displayDataSettings(dataContainer);
+            (tab as unknown as { displayWordCountSettings: (c: unknown) => void }).displayWordCountSettings(wordCountContainer);
 
-            // Threshold and floating stats moved to Data Output settings on mobile
+            // Threshold and floating stats live in Word Count settings on mobile
             const idleSetting = MockSetting.instances.find(s => s._name === t('setting.idle-threshold'));
             expect(idleSetting).toBeDefined();
             expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(true);
@@ -6761,12 +6763,27 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
             await idleSlider.onChange!(120);
             expect((h.mockPlugin.settings as unknown as { idleTimeoutThreshold: number }).idleTimeoutThreshold).toBe(120000);
 
+            const dataContainer = makeEl('div', 'data');
+            MockSetting.instances = [];
+            (tab as unknown as { displayDataSettings: (c: unknown) => void }).displayDataSettings(dataContainer);
+            expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(false);
+            expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(false);
+
             const settingsContainer = makeEl('div', 'settings');
             MockSetting.instances = [];
             (tab as unknown as { displayImmersiveModeSettings: (c: unknown) => void }).displayImmersiveModeSettings(settingsContainer);
 
             expect(MockSetting.instances.some(s => s._name === t('setting.show-floating-stats'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('setting.idle-threshold'))).toBe(false);
+
+            // Shared top-level immersive settings must appear BEFORE mobile adaptation heading so they aren't swallowed into collapsible section
+            const hidePropsIdx = MockSetting.instances.findIndex(s => s._name === t('setting.immersive-hide-properties'));
+            const manuscriptIdx = MockSetting.instances.findIndex(s => s._name === t('setting.immersive-manuscript-mode'));
+            const mobileHeadingIdx = MockSetting.instances.findIndex(s => s._name === t('setting.immersive-mobile-aux-title'));
+            expect(hidePropsIdx).toBeGreaterThanOrEqual(0);
+            expect(manuscriptIdx).toBeGreaterThanOrEqual(0);
+            expect(mobileHeadingIdx).toBeGreaterThan(hidePropsIdx);
+            expect(mobileHeadingIdx).toBeGreaterThan(manuscriptIdx);
 
             // Desktop-only layout builder and desktop typewriter topbar toggle must not render on mobile
             expect(settingsContainer.children.some(c => String(c.className ?? '').includes('wn-layout-builder-container'))).toBe(false);
@@ -6807,11 +6824,16 @@ describe('ImmersiveModeManager - Mobile immersive follow-up regressions', () => 
             expect(MockSetting.instances.some(s => s._name === t('setting.immersive-mobile-aux-view'))).toBe(false);
             expect(MockSetting.instances.some(s => s._name === t('immersive.mobile-aux-lock'))).toBe(false);
 
-            // Pomodoro controls in mobile settings
+            // Pomodoro controls in mobile settings (interval slider folds when disabled)
             const pomoToggleSetting = MockSetting.instances.find(s => s._name === t('setting.immersive-pomodoro-enabled'));
-            const pomoSliderSetting = MockSetting.instances.find(s => s._name === t('setting.immersive-pomodoro-interval'));
             expect(pomoToggleSetting?._toggle).toBeDefined();
+            expect(MockSetting.instances.some(s => s._name === t('setting.immersive-pomodoro-interval'))).toBe(false);
+            h.mockPlugin.settings.immersive.pomodoroEnabled = true;
+            MockSetting.instances = [];
+            (tab as unknown as { displayImmersiveModeSettings: (c: unknown) => void }).displayImmersiveModeSettings(makeEl('div', 'settings-pomo'));
+            const pomoSliderSetting = MockSetting.instances.find(s => s._name === t('setting.immersive-pomodoro-interval'));
             expect(pomoSliderSetting?._slider).toMatchObject({ min: 20, max: 180, step: 5 });
+            h.mockPlugin.settings.immersive.pomodoroEnabled = false;
 
             // Enable outside immersive mode, restoring from minimized while preserving component/lock/size/desktop slots.
             await auxToggleSetting!._toggle!.onChange?.(true);

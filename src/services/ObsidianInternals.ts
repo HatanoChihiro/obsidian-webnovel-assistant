@@ -239,3 +239,64 @@ export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Documen
 		}
 	};
 }
+
+export interface FileRecoveryDisplayOptions {
+	intervalMinutes?: number;
+	historyDays?: number;
+}
+
+/**
+ * 安全只读提取 Obsidian 核心插件「文件恢复」的当前间隔与保留天数，不修改任何内部状态
+ */
+export function getFileRecoveryDisplayOptions(app: unknown): FileRecoveryDisplayOptions | null {
+	if (!app || typeof app !== 'object') return null;
+	const appAny = app as {
+		internalPlugins?: {
+			getEnabledPluginById?: (id: string) => unknown;
+		};
+	};
+	const plugin = appAny.internalPlugins?.getEnabledPluginById?.('file-recovery');
+	if (!plugin || typeof plugin !== 'object') return null;
+	const options = (plugin as { options?: unknown }).options;
+	if (!options || typeof options !== 'object') return null;
+
+	const raw = options as Record<string, unknown>;
+	const intervalMinutes = typeof raw.interval === 'number' && Number.isFinite(raw.interval) && raw.interval > 0
+		? raw.interval
+		: undefined;
+	const historyDays = typeof raw.historyLength === 'number' && Number.isFinite(raw.historyLength) && raw.historyLength > 0
+		? raw.historyLength
+		: undefined;
+
+	if (intervalMinutes === undefined && historyDays === undefined) {
+		return null;
+	}
+	return {
+		...(intervalMinutes !== undefined ? { intervalMinutes } : {}),
+		...(historyDays !== undefined ? { historyDays } : {}),
+	};
+}
+
+/**
+ * 在当前 Obsidian 设置窗口中跳转到指定内置设置页（仅导航，不修改任何开关或配置）
+ */
+export function openObsidianSettingsTab(app: unknown, tabId: 'file-recovery' | 'core-plugins'): boolean {
+	if (!app || typeof app !== 'object') return false;
+	const setting = (app as {
+		setting?: {
+			open?: () => void;
+			openTabById?: (id: string) => void;
+		};
+	}).setting;
+	if (!setting || typeof setting.openTabById !== 'function') {
+		return false;
+	}
+	try {
+		setting.open?.();
+		setting.openTabById(tabId);
+		return true;
+	} catch (err) {
+		Logger.warn(`[ObsidianInternals] 无法打开设置页 ${tabId}:`, err);
+		return false;
+	}
+}

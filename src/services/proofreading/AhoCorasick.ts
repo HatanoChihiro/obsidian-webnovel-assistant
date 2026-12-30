@@ -55,7 +55,8 @@ export class ACMatcher {
 	): void {
 		if (!word) return;
 		let node = this.root;
-		for (const char of word) {
+		for (let i = 0; i < word.length; i++) {
+			const char = word[i];
 			let next = node.children.get(char);
 			if (!next) {
 				next = this.createNode();
@@ -275,15 +276,27 @@ export function resolveOverlaps(diagnostics: ProofreadingDiagnostic[]): Proofrea
 		return a.from - b.from;
 	});
 
+	// Maintain `accepted` sorted by `from` using binary search for O(K log K) overlap checking
 	const accepted: ProofreadingDiagnostic[] = [];
 	for (const candidate of mergedCandidates) {
-		const hasOverlap = accepted.some(acc => candidate.from < acc.to && candidate.to > acc.from);
-		if (!hasOverlap) {
-			accepted.push(candidate);
+		let lo = 0;
+		let hi = accepted.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if (accepted[mid].from < candidate.from) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		const prev = lo > 0 ? accepted[lo - 1] : null;
+		const next = lo < accepted.length ? accepted[lo] : null;
+		const overlapsPrev = prev !== null && candidate.from < prev.to;
+		const overlapsNext = next !== null && candidate.to > next.from;
+		if (!overlapsPrev && !overlapsNext) {
+			accepted.splice(lo, 0, candidate);
 		}
 	}
 
-	// 最终按起始偏移量正序返回
-	accepted.sort((a, b) => a.from - b.from || a.to - b.to);
 	return accepted;
 }

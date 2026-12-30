@@ -1,7 +1,7 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { Logger } from '../utils/Logger';
-import type { App, WorkspaceLeaf, WorkspaceSplit, WorkspaceItem, EventRef, EditorPosition, EditorSelection } from 'obsidian';
-import { MarkdownView, View, ToggleComponent, setIcon, TFile } from 'obsidian';
+import type { App, WorkspaceLeaf, WorkspaceSplit, WorkspaceItem, EventRef } from 'obsidian';
+import { MarkdownView, type ToggleComponent, TFile } from 'obsidian';
 import { findBookRoot, type FindBookRootPlugin } from '../utils/path';
 import { t } from '../i18n';
 
@@ -20,36 +20,70 @@ import type { FileExplorerPatcher } from '../services/FileExplorerPatcher';
 import type { AdaptiveDebounceManager } from '../services/AdaptiveDebounceManager';
 import type { StatisticsManager } from '../services/StatisticsManager';
 import type { TaskManager } from '../services/TaskManager';
-import { ImmersivePomodoroModal } from './ImmersivePomodoroModal';
+import type { ImmersivePomodoroModal } from './ImmersivePomodoroModal';
 import type { ImmersiveReferenceManager } from '../services/ImmersiveReferenceManager';
 import type { ImmersiveManuscriptManager } from '../services/ImmersiveManuscriptManager';
 import type { CacheManager } from '../services/CacheManager';
-import { ImmersiveManuscriptController } from './ImmersiveManuscriptController';
-import { ImmersiveReferenceSearchModal } from './ImmersiveReferenceSearchModal';
-import { ImmersiveManuscriptQuickModal } from './ImmersiveManuscriptQuickModal';
-import { ImmersiveTypewriterQuickModal } from './ImmersiveTypewriterQuickModal';
+import type { ImmersiveManuscriptController } from './ImmersiveManuscriptController';
+import type { ImmersiveReferenceSearchModal } from './ImmersiveReferenceSearchModal';
+import type { ImmersiveManuscriptQuickModal } from './ImmersiveManuscriptQuickModal';
+import type { ImmersiveTypewriterQuickModal } from './ImmersiveTypewriterQuickModal';
 import { preserveTypewriterViewport } from '../editor/TypewriterExtension';
 import { VIEW_TYPES } from '../constants';
 import { isMobile } from '../utils/platform';
 import { MobileImmersiveController } from './MobileImmersiveController';
 import type { MobileFloatingStats } from './MobileFloatingStats';
-import { EditorView } from '@codemirror/view';
 import type { StateEffect } from '@codemirror/state';
-
-interface CaretRestoreOptions {
-	targetFilePath?: string;
-	cursor?: EditorPosition | null;
-	selections?: EditorSelection[] | null;
-}
-
-/** Obsidian 的内部 Tabs/Split 共享此结构；公开类型未暴露 Tabs.children。 */
-interface PreservedWorkspaceItem {
-	size?: number;
-	containerEl?: HTMLElement;
-	setDimension?(size: number): void;
-	parent?: PreservedWorkspaceItem;
-	children?: PreservedWorkspaceItem[];
-}
+import type { CaretRestoreOptions, PreservedWorkspaceItem } from './immersive/types';
+import {
+	captureEditorScrollEffectOp,
+	preserveNormalWorkspaceOp,
+	rememberBackgroundScrollPositionsOp,
+	restoreLogicalScrollOp,
+	restoreNormalWorkspaceOp,
+	type BackgroundScrollPosition,
+	type EntryScrollAnchor,
+	type ImmersiveScrollPreserveContext
+} from './immersive/ImmersiveScrollPreserveHelper';
+import {
+	closeManuscriptQuickModalOp,
+	closeTypewriterQuickModalOp,
+	createTopBarOp,
+	openManuscriptQuickModalOp,
+	openTypewriterQuickModalOp,
+	removeTopBarOp,
+	renderTopBarContentOp,
+	showPomodoroReminderOp,
+	updateManuscriptGearVisibilityOp,
+	updatePomodoroSettingsOp,
+	updateTypewriterGearVisibilityOp,
+	type ImmersiveTopBarContext,
+	type TopBarTaskCache
+} from './immersive/ImmersiveTopBarHelper';
+import {
+	attachReferenceToolbarOp,
+	invalidateReferenceLeafOp,
+	queueReferenceOpenOp,
+	updateLastReferenceFilePathOp,
+	type ImmersiveReferenceContext
+} from './immersive/ImmersiveReferenceHelper';
+import {
+	applyAuxiliaryRegionsVisibilityOp,
+	clearRegionControlsOp,
+	normalizeVisibleSplitProportionsOp,
+	resolveRegionBranchesOp,
+	saveCurrentPanelSizesOp,
+	type ImmersiveRegionContext
+} from './immersive/ImmersiveRegionHelper';
+import {
+	handleManuscriptModeSettingChangedOp,
+	mountManuscriptControllerOp,
+	navigateManuscriptChapterOp,
+	reconcileMainManuscriptStateOp,
+	refreshImmersiveChapterListViewsOp,
+	refreshImmersiveChapterStatusViewsOp,
+	type ImmersiveManuscriptContext
+} from './immersive/ImmersiveManuscriptHelper';
 
 export type ImmersiveModeManagerStickyNoteManager = Pick<
 	StickyNoteDataManager,
@@ -139,22 +173,13 @@ export class ImmersiveModeManager {
 	private savedFolderCollapsedState: Record<string, boolean> = {};
 	private preservedMainLeaf: WorkspaceLeaf | null = null;
 	private immersiveDocument: Document | null = null;
-	private entryScrollAnchor: {
-		view: EditorView; doc: EditorView['state']['doc']; position: number;
-		yMargin: number; effect: StateEffect<unknown>;
-	} | null = null;
+	private entryScrollAnchor: EntryScrollAnchor | null = null;
 	private preservedBranches = new Set<HTMLElement>();
 	private preservedDimensions = new Map<PreservedWorkspaceItem, {
 		size: number | undefined;
 		styles?: Record<string, string>;
 	}>();
-	private backgroundScrollPositions = new Map<WorkspaceLeaf, {
-		view: MarkdownView;
-		filePath: string;
-		scroll: number;
-		ownerDocument: Document;
-		cleanup?: () => void;
-	}>();
+	private backgroundScrollPositions = new Map<WorkspaceLeaf, BackgroundScrollPosition>();
 	private backgroundScrollLeafRef: EventRef | null = null;
 	private backgroundScrollLayoutRef: EventRef | null = null;
 	private backgroundScrollFrame: { leaf: WorkspaceLeaf; ownerWindow: Window; id: number; timer?: number } | null = null;
@@ -192,6 +217,7 @@ export class ImmersiveModeManager {
 	private fullscreenChangeHandler: ((evt: Event) => void) | null = null;
 	private fullscreenDocument: Document | null = null;
 	private postExitFullscreenTimer: { win: Window; id: number } | null = null;
+	private postExitExplorerRestoreTimer: { win: Window; id: number } | null = null;
 	private resizePointerDownHandler: ((evt: Event) => void) | null = null;
 	private resizePointerUpHandler: ((evt: Event) => void) | null = null;
 	private isResizingSplit: boolean = false;
@@ -253,6 +279,213 @@ export class ImmersiveModeManager {
 	private fileOpenEventRef: EventRef | null = null;
 	private referenceRenameEventRef: EventRef | null = null;
 	private lastReferenceLeaf: WorkspaceLeaf | null = null;
+
+	private getScrollPreserveContext(): ImmersiveScrollPreserveContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps private fields synced with tests
+		const self = this;
+		return {
+			app: this.app,
+			get isImmersiveActive() { return self.isImmersiveActive; },
+			get isTransitioning() { return self.isTransitioning; },
+			get entryScrollAnchor() { return self.entryScrollAnchor; },
+			set entryScrollAnchor(v: EntryScrollAnchor | null) { self.entryScrollAnchor = v; },
+			get preservedMainLeaf() { return self.preservedMainLeaf; },
+			set preservedMainLeaf(v: WorkspaceLeaf | null) { self.preservedMainLeaf = v; },
+			preservedBranches: this.preservedBranches,
+			preservedDimensions: this.preservedDimensions,
+			backgroundScrollPositions: this.backgroundScrollPositions,
+			get backgroundScrollLeafRef() { return self.backgroundScrollLeafRef; },
+			set backgroundScrollLeafRef(v: EventRef | null) { self.backgroundScrollLeafRef = v; },
+			get backgroundScrollLayoutRef() { return self.backgroundScrollLayoutRef; },
+			set backgroundScrollLayoutRef(v: EventRef | null) { self.backgroundScrollLayoutRef = v; },
+			get backgroundScrollFrame() { return self.backgroundScrollFrame; },
+			set backgroundScrollFrame(v) { self.backgroundScrollFrame = v; },
+			createdImmersiveLeaves: this.createdImmersiveLeaves,
+			discardBackgroundScroll: (leaf) => this.discardBackgroundScroll(leaf),
+			pruneBackgroundScrollPositions: () => this.pruneBackgroundScrollPositions(),
+			cancelBackgroundScrollFrame: (leaf) => this.cancelBackgroundScrollFrame(leaf)
+		};
+	}
+
+	private getTopBarContext(): ImmersiveTopBarContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps private fields synced with tests
+		const self = this;
+		return {
+			app: this.app,
+			plugin: this.plugin,
+			get sessionDocument() { return self.sessionDocument; },
+			get sessionMode() { return self.sessionMode; },
+			get immersiveNovelTitle() { return self.immersiveNovelTitle; },
+			get isImmersiveActive() { return self.isImmersiveActive; },
+			get isExiting() { return self.isExiting; },
+			get isShuttingDownOrDestroyed() { return self.isShuttingDownOrDestroyed; },
+			get topBarEl() { return self.topBarEl; },
+			set topBarEl(v) { self.topBarEl = v; },
+			get topBarStatsEls() { return self.topBarStatsEls; },
+			set topBarStatsEls(v) { self.topBarStatsEls = v; },
+			get topBarStatStates() { return self.topBarStatStates; },
+			set topBarStatStates(v) { self.topBarStatStates = v; },
+			get lastManuscriptControlShown() { return self.lastManuscriptControlShown; },
+			set lastManuscriptControlShown(v) { self.lastManuscriptControlShown = v; },
+			get lastTypewriterControlsShown() { return self.lastTypewriterControlsShown; },
+			set lastTypewriterControlsShown(v) { self.lastTypewriterControlsShown = v; },
+			get taskProgressCache() { return self.taskProgressCache; },
+			set taskProgressCache(v: TopBarTaskCache | null) { self.taskProgressCache = v; },
+			get taskProgressLoadPromise() { return self.taskProgressLoadPromise; },
+			set taskProgressLoadPromise(v) { self.taskProgressLoadPromise = v; },
+			get taskProgressLoadFolder() { return self.taskProgressLoadFolder; },
+			set taskProgressLoadFolder(v) { self.taskProgressLoadFolder = v; },
+			get manuscriptControlsEl() { return self.manuscriptControlsEl; },
+			set manuscriptControlsEl(v) { self.manuscriptControlsEl = v; },
+			get manuscriptToggle() { return self.manuscriptToggle; },
+			set manuscriptToggle(v) { self.manuscriptToggle = v; },
+			get manuscriptGearBtn() { return self.manuscriptGearBtn; },
+			set manuscriptGearBtn(v) { self.manuscriptGearBtn = v; },
+			get activeManuscriptQuickModal() { return self.activeManuscriptQuickModal; },
+			set activeManuscriptQuickModal(v) { self.activeManuscriptQuickModal = v; },
+			get typewriterControlsEl() { return self.typewriterControlsEl; },
+			set typewriterControlsEl(v) { self.typewriterControlsEl = v; },
+			get typewriterToggle() { return self.typewriterToggle; },
+			set typewriterToggle(v) { self.typewriterToggle = v; },
+			get typewriterGearBtn() { return self.typewriterGearBtn; },
+			set typewriterGearBtn(v) { self.typewriterGearBtn = v; },
+			get activeTypewriterQuickModal() { return self.activeTypewriterQuickModal; },
+			set activeTypewriterQuickModal(v) { self.activeTypewriterQuickModal = v; },
+			get lastTypewriterEnabled() { return self.lastTypewriterEnabled; },
+			set lastTypewriterEnabled(v) { self.lastTypewriterEnabled = v; },
+			get updateInterval() { return self.updateInterval; },
+			set updateInterval(v) { self.updateInterval = v; },
+			get updateIntervalWindow() { return self.updateIntervalWindow; },
+			set updateIntervalWindow(v) { self.updateIntervalWindow = v; },
+			get pomodoroDeadline() { return self.pomodoroDeadline; },
+			set pomodoroDeadline(v) { self.pomodoroDeadline = v; },
+			get isPomodoroDismissed() { return self.isPomodoroDismissed; },
+			set isPomodoroDismissed(v) { self.isPomodoroDismissed = v; },
+			get activePomodoroModal() { return self.activePomodoroModal; },
+			set activePomodoroModal(v) { self.activePomodoroModal = v; },
+			isImmersiveSessionActive: () => this.isImmersiveSessionActive(),
+			exitImmersiveMode: () => this.exitImmersiveMode(),
+			handleManuscriptModeSettingChanged: (enabled) => this.handleManuscriptModeSettingChanged(enabled),
+			handleManuscriptVisibleStatusesChanged: () => this.handleManuscriptVisibleStatusesChanged(),
+			formatCurrentTime: () => this.formatCurrentTime(),
+			startPomodoroRound: () => this.startPomodoroRound(),
+			resetPomodoro: () => this.resetPomodoro(),
+			checkPomodoroReminder: () => this.checkPomodoroReminder(),
+			startMobilePomodoroCheckTimer: (doc) => this.startMobilePomodoroCheckTimer(doc),
+			stopMobilePomodoroCheckTimer: () => this.stopMobilePomodoroCheckTimer(),
+			restoreMainEditorFocus: () => this.restoreMainEditorFocus(),
+			renderTopBarContent: (cached) => this.renderTopBarContent(cached)
+		};
+	}
+
+	private getReferenceContext(): ImmersiveReferenceContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps private fields synced with tests
+		const self = this;
+		return {
+			app: this.app,
+			getVaultMarkdownFiles: this.plugin.getVaultMarkdownFiles ? () => this.plugin.getVaultMarkdownFiles!() : undefined,
+			referenceManager: this.referenceManager,
+			get mobileController() { return self.mobileController; },
+			get sessionMode() { return self.sessionMode; },
+			get isImmersiveActive() { return self.isImmersiveActive; },
+			get isExiting() { return self.isExiting; },
+			get layoutGeneration() { return self.layoutGeneration; },
+			get currentMainWorkPath() { return self.currentMainWorkPath; },
+			get referenceSwitchSeq() { return self.referenceSwitchSeq; },
+			get activeSearchModal() { return self.activeSearchModal; },
+			set activeSearchModal(v) { self.activeSearchModal = v; },
+			get activeSearchModalLeaf() { return self.activeSearchModalLeaf; },
+			set activeSearchModalLeaf(v) { self.activeSearchModalLeaf = v; },
+			get lastReferenceLeaf() { return self.lastReferenceLeaf; },
+			set lastReferenceLeaf(v) { self.lastReferenceLeaf = v; },
+			leafOperationQueues: this.leafOperationQueues,
+			leafSwitchSeqs: this.leafSwitchSeqs,
+			programmaticReferenceLeaves: this.programmaticReferenceLeaves,
+			refToolbarCleanups: this.refToolbarCleanups,
+			isReferenceSessionCurrent: (gen) => this.isReferenceSessionCurrent(gen),
+			isOwnedReferenceLeaf: (leaf) => this.isOwnedReferenceLeaf(leaf),
+			getMainEditorLeaf: () => this.getMainEditorLeaf(),
+			getMainEditorFile: () => this.getMainEditorFile(),
+			getReferenceLeaves: () => this.getReferenceLeaves(),
+			restoreMainEditorFocus: (caret) => this.restoreMainEditorFocus(caret)
+		};
+	}
+
+	private getRegionContext(): ImmersiveRegionContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps private fields synced with tests
+		const self = this;
+		return {
+			app: this.app,
+			immersive: this.plugin.settings.immersive,
+			get sessionDocument() { return self.sessionDocument; },
+			get activeTopLeaf() { return self.activeTopLeaf; },
+			get activeBottomLeaf() { return self.activeBottomLeaf; },
+			get activeLeftLeaf() { return self.activeLeftLeaf; },
+			get activeRightLeaf() { return self.activeRightLeaf; },
+			get searchSourceLeaf() { return self.searchSourceLeaf; },
+			set searchSourceLeaf(v) { self.searchSourceLeaf = v; },
+			regionBranches: this.regionBranches,
+			regionCollapseBtns: this.regionCollapseBtns,
+			regionRestoreBtns: this.regionRestoreBtns,
+			getParentSplit: (leaf, dir) => this.getParentSplit(leaf, dir),
+			getImmersiveSplitChildren: (split) => this.getImmersiveSplitChildren(split),
+			getMainEditorLeaf: () => this.getMainEditorLeaf(),
+			restoreMainEditorFocus: () => this.restoreMainEditorFocus(),
+			updateLastReferenceFilePath: () => this.updateLastReferenceFilePath(),
+			isRegionConfigured: (r) => this.isRegionConfigured(r),
+			isRegionVisible: (r) => this.isRegionVisible(r),
+			getCollapsedRegions: () => this.getCollapsedRegions(),
+			getAllRegionsHidden: () => this.getAllRegionsHidden(),
+			collapseRegion: (r) => this.collapseRegion(r),
+			restoreRegion: (r) => this.restoreRegion(r)
+		};
+	}
+
+	private getManuscriptContext(): ImmersiveManuscriptContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps private fields synced with tests
+		const self = this;
+		return {
+			app: this.app,
+			immersive: this.plugin.settings.immersive,
+			cacheManager: this.plugin.cacheManager,
+			referenceManager: this.referenceManager,
+			manuscriptManager: this.manuscriptManager,
+			get manuscriptController() { return self.manuscriptController; },
+			set manuscriptController(v) { self.manuscriptController = v; },
+			get mobileController() { return self.mobileController; },
+			get sessionMode() { return self.sessionMode; },
+			get isShuttingDownOrDestroyed() { return self.isShuttingDownOrDestroyed; },
+			get isImmersiveActive() { return self.isImmersiveActive; },
+			get isExiting() { return self.isExiting; },
+			get layoutGeneration() { return self.layoutGeneration; },
+			get currentMainWorkPath() { return self.currentMainWorkPath; },
+			set currentMainWorkPath(v) { self.currentMainWorkPath = v; },
+			get referenceSwitchSeq() { return self.referenceSwitchSeq; },
+			set referenceSwitchSeq(v) { self.referenceSwitchSeq = v; },
+			get isProgrammaticMainOpen() { return self.isProgrammaticMainOpen; },
+			set isProgrammaticMainOpen(v) { self.isProgrammaticMainOpen = v; },
+			get mainReconcilePromise() { return self.mainReconcilePromise; },
+			set mainReconcilePromise(v) { self.mainReconcilePromise = v; },
+			get manuscriptSettingGeneration() { return self.manuscriptSettingGeneration; },
+			set manuscriptSettingGeneration(v) { self.manuscriptSettingGeneration = v; },
+			get manuscriptSettingPromise() { return self.manuscriptSettingPromise; },
+			set manuscriptSettingPromise(v) { self.manuscriptSettingPromise = v; },
+			get pendingMainOpenPromise() { return self.pendingMainOpenPromise; },
+			set pendingMainOpenPromise(v) { self.pendingMainOpenPromise = v; },
+			createdImmersiveLeaves: this.createdImmersiveLeaves,
+			isManuscriptModeActive: () => this.isManuscriptModeActive(),
+			isReferenceSessionCurrent: (gen) => this.isReferenceSessionCurrent(gen),
+			getMainEditorLeaf: () => this.getMainEditorLeaf(),
+			getMainEditorFile: () => this.getMainEditorFile(),
+			saveSettings: () => this.plugin.saveSettings(),
+			updateImmersiveNovelTitle: (file) => this.updateImmersiveNovelTitle(file),
+			switchWorkReference: (workPath) => this.switchWorkReference(workPath),
+			scheduleManuscriptReconcile: (gen) => this.scheduleManuscriptReconcile(gen),
+			triggerManuscriptExitAsync: (gen) => this.triggerManuscriptExitAsync(gen),
+			refreshImmersiveChapterListViews: () => this.refreshImmersiveChapterListViews(),
+			refreshImmersiveChapterStatusViews: () => this.refreshImmersiveChapterStatusViews()
+		};
+	}
 
 	constructor(app: App, plugin: ImmersiveModeManagerPlugin) {
 		this.app = app;
@@ -723,6 +956,7 @@ export class ImmersiveModeManager {
 		this.stopMobilePomodoroCheckTimer();
 		this.cancelEntryFailureRaf();
 		this.clearPostExitFullscreenTimer();
+		this.clearPostExitExplorerRestoreTimer();
 		this.resetPomodoro();
 		this.unregisterImmersiveEventListeners();
 	}
@@ -751,6 +985,8 @@ export class ImmersiveModeManager {
 			Logger.warn('[ImmersiveModeManager] 销毁移动端沉浸控制器失败:', err);
 		}) : null;
 		this.mobileController = null;
+		this.clearPostExitFullscreenTimer();
+		this.clearPostExitExplorerRestoreTimer();
 		this.cleanup();
 		for (const leaf of Array.from(this.backgroundScrollPositions.keys())) {
 			this.discardBackgroundScroll(leaf);
@@ -843,6 +1079,7 @@ export class ImmersiveModeManager {
 		}
 		this.isTransitioning = true;
 		this.clearPostExitFullscreenTimer();
+		this.clearPostExitExplorerRestoreTimer();
 
 		const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
 		const wantsManuscript = Boolean(this.plugin.settings.immersive?.manuscriptModeEnabled && this.manuscriptManager);
@@ -859,13 +1096,13 @@ export class ImmersiveModeManager {
 			entryFile = resolved.file;
 			manuscriptRestorePos = resolved.position;
 		} else if (!activeView || !activeView.file) {
-			showPluginNotice(t('immersive.please-open-chapter'));
+			showWarningNotice(t('immersive.please-open-chapter'));
 			this.isTransitioning = false;
 			return;
 		}
 
 		if (!entryFile) {
-			showPluginNotice(t('immersive.please-open-chapter'));
+			showWarningNotice(t('immersive.please-open-chapter'));
 			this.isTransitioning = false;
 			return;
 		}
@@ -1110,7 +1347,7 @@ export class ImmersiveModeManager {
 				}
 			});
 			this.entryFailureRaf = { ownerWindow: rafWin, id: rafId };
-			showPluginNotice(t('immersive.enter-failed'));
+			showWarningNotice(t('immersive.enter-failed'));
 		} finally {
 			this.isTransitioning = false;
 		}
@@ -1123,6 +1360,15 @@ export class ImmersiveModeManager {
 		if (!this.postExitFullscreenTimer) return;
 		const { win, id } = this.postExitFullscreenTimer;
 		this.postExitFullscreenTimer = null;
+		if (typeof win.clearTimeout === 'function') {
+			win.clearTimeout(id);
+		}
+	}
+
+	private clearPostExitExplorerRestoreTimer(): void {
+		if (!this.postExitExplorerRestoreTimer) return;
+		const { win, id } = this.postExitExplorerRestoreTimer;
+		this.postExitExplorerRestoreTimer = null;
 		if (typeof win.clearTimeout === 'function') {
 			win.clearTimeout(id);
 		}
@@ -1184,13 +1430,23 @@ export class ImmersiveModeManager {
 
 		// 深入检测所有 DOM 节点，拔除残存的沉浸布局标记
 		if (ownerDocument.body && typeof ownerDocument.body.getElementsByClassName === 'function') {
-			Array.from(ownerDocument.body.getElementsByClassName('wn-immersive-main-editor')).forEach(el => el.classList.remove('wn-immersive-main-editor'));
-			Array.from(ownerDocument.body.getElementsByClassName('wn-immersive-reference-view')).forEach(el => el.classList.remove('wn-immersive-reference-view'));
-			Array.from(ownerDocument.body.getElementsByClassName('is-immersive-slot-pending')).forEach(el => el.classList.remove('is-immersive-slot-pending'));
-			Array.from(ownerDocument.body.getElementsByClassName('wn-immersive-region-collapsed')).forEach(el => el.classList.remove('wn-immersive-region-collapsed'));
-			Array.from(ownerDocument.body.getElementsByClassName('wn-immersive-handle-hidden')).forEach(el => el.classList.remove('wn-immersive-handle-hidden'));
-			Array.from(ownerDocument.body.getElementsByClassName('wn-immersive-restore-btn')).forEach(el => el.remove());
-			Array.from(ownerDocument.body.getElementsByClassName('wn-immersive-collapse-btn')).forEach(el => el.remove());
+			const stripClass = (cls: string) => {
+				const found = ownerDocument.body.getElementsByClassName(cls);
+				if (found.length === 0) return;
+				Array.from(found).forEach(el => el.classList.remove(cls));
+			};
+			const removeByClass = (cls: string) => {
+				const found = ownerDocument.body.getElementsByClassName(cls);
+				if (found.length === 0) return;
+				Array.from(found).forEach(el => el.remove());
+			};
+			stripClass('wn-immersive-main-editor');
+			stripClass('wn-immersive-reference-view');
+			stripClass('is-immersive-slot-pending');
+			stripClass('wn-immersive-region-collapsed');
+			stripClass('wn-immersive-handle-hidden');
+			removeByClass('wn-immersive-restore-btn');
+			removeByClass('wn-immersive-collapse-btn');
 		}
 
 		if (detachedAny) {
@@ -1213,6 +1469,7 @@ export class ImmersiveModeManager {
 		this.isTransitioning = true;
 		this.isExiting = true;
 		this.clearPostExitFullscreenTimer();
+		this.clearPostExitExplorerRestoreTimer();
 		this.layoutGeneration++;
 		this.stopMobilePomodoroCheckTimer();
 
@@ -1243,7 +1500,7 @@ export class ImmersiveModeManager {
 				this.plugin.stickyNoteManager.syncFloatingNotes();
 			} catch (error) {
 				Logger.error('[ImmersiveModeManager] 退出移动端沉浸模式时发生错误:', error);
-				showPluginNotice(t('immersive.exit-warning'));
+				showWarningNotice(t('immersive.exit-warning'));
 			} finally {
 				this.plugin.stopTracking();
 				await this.plugin.saveSettings().catch(() => {});
@@ -1292,6 +1549,8 @@ export class ImmersiveModeManager {
 			mainView?.editor?.cm?.dispatch({ effects: preserveTypewriterViewport.of(null) });
 		}
 		let restoredLeaf: WorkspaceLeaf | null = null;
+		let pendingExplorerRestoreFolders: Record<string, boolean> | null = null;
+		let shouldRestoreExplorerAfterCleanup = false;
 
 		try {
 			// 1. 记录参考文档区状态（普通退出不测量或覆盖面板尺寸，避免累积漂移）
@@ -1334,32 +1593,9 @@ export class ImmersiveModeManager {
 					await ws.setLayout(layoutToRestore);
 				}
 
-				this.setTimeout(() => {
-					const leaves = this.app.workspace.getLeavesOfType('file-explorer');
-					leaves.forEach(leaf => {
-						const view = leaf.view as unknown as {
-							refresh?: () => void | Promise<void>;
-							fileItems?: Record<string, { setCollapsed?: (collapsed: boolean) => Promise<void>; collapsed?: boolean }>;
-						};
-						if (view.fileItems && Object.keys(this.savedFolderCollapsedState).length > 0) {
-							for (const [path, targetCollapsed] of Object.entries(this.savedFolderCollapsedState)) {
-								const item = view.fileItems[path];
-								if (item && item.setCollapsed && item.collapsed !== targetCollapsed) {
-									void item.setCollapsed(targetCollapsed);
-								}
-							}
-							Logger.info('[ImmersiveModeManager] 退出沉浸模式，已还原文件夹展开状态');
-						}
-
-						if (view && typeof view.refresh === 'function') {
-							void Promise.resolve().then(() => view.refresh?.()).catch(() => {});
-						}
-					});
-
-					if (this.plugin.fileExplorerPatcher) {
-						this.plugin.fileExplorerPatcher.refreshAllExplorers();
-					}
-				}, 150);
+				// 延后到 finally -> this.cleanup() 之后再调度，避免被 cleanup() 误取消
+				pendingExplorerRestoreFolders = { ...this.savedFolderCollapsedState };
+				shouldRestoreExplorerAfterCleanup = true;
 			} else if (!reuseWorkspace) {
 				Logger.warn('[ImmersiveModeManager] 退出时未找到保存的有效普通布局，跳过布局还原');
 			}
@@ -1389,7 +1625,7 @@ export class ImmersiveModeManager {
 
 		} catch (error) {
 			Logger.error('[ImmersiveModeManager] 退出沉浸模式时发生错误:', error);
-			showPluginNotice(t('immersive.exit-warning'));
+			showWarningNotice(t('immersive.exit-warning'));
 		} finally {
 			this.plugin.settings._savedImmersiveLayout = null;
 			await this.plugin.saveSettings().catch(() => {});
@@ -1409,6 +1645,39 @@ export class ImmersiveModeManager {
 				this.app.commands.executeCommandById('app:toggle-full-screen');
 			}
 			this.cleanup();
+			if (shouldRestoreExplorerAfterCleanup && !this.isShuttingDownOrDestroyed && typeof ownerWindow.setTimeout === 'function') {
+				const foldersToRestore = pendingExplorerRestoreFolders ?? {};
+				this.clearPostExitExplorerRestoreTimer();
+				const id = ownerWindow.setTimeout(() => {
+					this.postExitExplorerRestoreTimer = null;
+					if (this.isShuttingDownOrDestroyed || this.isImmersiveActive) return;
+					const leaves = this.app.workspace.getLeavesOfType('file-explorer');
+					leaves.forEach(leaf => {
+						const view = leaf.view as unknown as {
+							refresh?: () => void | Promise<void>;
+							fileItems?: Record<string, { setCollapsed?: (collapsed: boolean) => Promise<void>; collapsed?: boolean }>;
+						};
+						if (view.fileItems && Object.keys(foldersToRestore).length > 0) {
+							for (const [path, targetCollapsed] of Object.entries(foldersToRestore)) {
+								const item = view.fileItems[path];
+								if (item && item.setCollapsed && item.collapsed !== targetCollapsed) {
+									void item.setCollapsed(targetCollapsed);
+								}
+							}
+							Logger.info('[ImmersiveModeManager] 退出沉浸模式，已还原文件夹展开状态');
+						}
+
+						if (view && typeof view.refresh === 'function') {
+							void Promise.resolve().then(() => view.refresh?.()).catch(() => {});
+						}
+					});
+
+					if (this.plugin.fileExplorerPatcher) {
+						this.plugin.fileExplorerPatcher.refreshAllExplorers();
+					}
+				}, 150);
+				this.postExitExplorerRestoreTimer = { win: ownerWindow, id };
+			}
 			const wsReq = this.app.workspace as unknown as { requestSaveLayout?: { run?: () => void } | (() => void) };
 			if (typeof wsReq.requestSaveLayout === 'object' && wsReq.requestSaveLayout && typeof wsReq.requestSaveLayout.run === 'function') {
 				wsReq.requestSaveLayout.run();
@@ -1473,62 +1742,11 @@ export class ImmersiveModeManager {
 
 	/** 用屏幕上真实可见的文字和偏移量作锚点，避免留白变化或旧进度缓存带来累计偏移。 */
 	private captureEditorScrollEffect(view: MarkdownView | undefined): StateEffect<unknown> | undefined {
-		const cm = view?.editor?.cm;
-		if (!this.isImmersiveActive) this.entryScrollAnchor = null;
-		if (!cm) return undefined;
-		if (cm.scrollDOM?.clientHeight && cm.scrollDOM.scrollTop > 0 && cm.posAtCoords && cm.coordsAtPos && cm.contentDOM) {
-			const viewport = cm.scrollDOM.getBoundingClientRect();
-			const entry = this.entryScrollAnchor;
-			// 宽度变化可能把同一字符重排到更早的行首；未滚动或编辑时沿用原字符，避免往返累积偏移。
-			if (this.isImmersiveActive && entry?.view === cm && cm.state?.doc === entry.doc) {
-				const coords = cm.coordsAtPos(entry.position);
-				if (coords && Math.abs(coords.top - viewport.top - entry.yMargin) <= 1) return entry.effect;
-			}
-			const position = cm.posAtCoords({
-				x: Math.max(viewport.left, cm.contentDOM.getBoundingClientRect().left) + 2,
-				y: viewport.top + Math.min(cm.defaultLineHeight || 24, cm.scrollDOM.clientHeight / 2)
-			});
-			const coords = position === null ? null : cm.coordsAtPos(position);
-			if (position !== null && coords) {
-				const yMargin = Math.max(0, coords.top - viewport.top);
-				const effect = EditorView.scrollIntoView(position, { y: 'start', yMargin });
-				if (!this.isImmersiveActive && cm.state?.doc) {
-					this.entryScrollAnchor = { view: cm, doc: cm.state.doc, position, yMargin, effect };
-				}
-				return effect;
-			}
-		}
-		return cm.scrollSnapshot?.();
+		return captureEditorScrollEffectOp(this.getScrollPreserveContext(), view);
 	}
 
-	/** 等 Banner 等异步内容排版稳定后，按正文位置恢复，避免首次测量的像素偏差。 */
 	private async restoreLogicalScroll(view: MarkdownView, logicalScroll: number, left: number): Promise<void> {
-		const cm = view.editor?.cm;
-		if (!cm?.scrollDOM) return;
-		const ownerWindow = cm.dom.ownerDocument?.defaultView || window;
-		const filePath = view.file?.path;
-		const doc = cm.state?.doc;
-		let cancelled = false;
-		const cancel = () => { cancelled = true; };
-		const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-		for (const event of events) cm.dom.addEventListener(event, cancel, { capture: true, passive: true });
-		try {
-			let previousGeometry = '';
-			let stableSamples = 0;
-			// 连续 150ms 几何稳定再恢复；持续加载时最多等 1 秒，避免无限等待。
-			for (let attempt = 0; attempt < 20 && stableSamples < 3; attempt++) {
-				await new Promise<void>(resolve => ownerWindow.setTimeout(resolve, 50));
-				if (cancelled || view.file?.path !== filePath || cm.state?.doc !== doc) return;
-				const geometry = [cm.contentHeight, cm.scrollDOM.scrollHeight, cm.scrollDOM.clientWidth,
-					cm.scrollDOM.clientHeight, cm.documentPadding.top, cm.documentPadding.bottom].join(',');
-				stableSamples = geometry === previousGeometry ? stableSamples + 1 : 0;
-				previousGeometry = geometry;
-			}
-			view.setEphemeralState({ scroll: logicalScroll });
-			view.editor.scrollTo(left, null);
-		} finally {
-			for (const event of events) cm.dom.removeEventListener(event, cancel, true);
-		}
+		return restoreLogicalScrollOp(view, logicalScroll, left);
 	}
 
 	private isRetainedPreservedLeaf(leaf: WorkspaceLeaf): boolean {
@@ -1542,48 +1760,11 @@ export class ImmersiveModeManager {
 
 	/** 暂时隐藏主编辑器之外的普通分支，沿用原 Leaf、编辑器和第三方插件 DOM。 */
 	private preserveNormalWorkspace(mainLeaf: WorkspaceLeaf): void {
-		this.restoreNormalWorkspace();
-		this.rememberBackgroundScrollPositions(mainLeaf);
-		this.preservedMainLeaf = mainLeaf;
-		let item = mainLeaf as unknown as PreservedWorkspaceItem;
-		let parent = item.parent;
-		while (parent?.children) {
-			for (const child of parent.children) {
-				if (!this.preservedDimensions.has(child)) {
-					const style = child.containerEl?.style;
-					this.preservedDimensions.set(child, {
-						size: child.size,
-						styles: style ? { width: style.width || '', height: style.height || '', flex: style.flex || '',
-							'flex-grow': style.flexGrow || '', 'flex-basis': style.flexBasis || '' } : undefined
-					});
-				}
-				if (child !== item && child.containerEl) {
-					child.containerEl.classList.add('wn-immersive-preserved-branch');
-					this.preservedBranches.add(child.containerEl);
-					for (const handle of [child.containerEl.previousElementSibling, child.containerEl.nextElementSibling]) {
-						if (handle?.classList.contains('workspace-leaf-resize-handle')) {
-							handle.classList.add('wn-immersive-preserved-branch');
-							this.preservedBranches.add(handle as HTMLElement);
-						}
-					}
-				}
-			}
-			if (parent === (this.app.workspace.rootSplit as unknown as PreservedWorkspaceItem)) break;
-			item = parent;
-			parent = parent.parent;
-		}
+		preserveNormalWorkspaceOp(this.getScrollPreserveContext(), mainLeaf);
 	}
 
 	private restoreNormalWorkspace(): void {
-		for (const element of this.preservedBranches) element.classList.remove('wn-immersive-preserved-branch');
-		this.preservedBranches.clear();
-		for (const [item, state] of this.preservedDimensions) {
-			item.size = state.size;
-			if (typeof state.size === 'number') item.setDimension?.(state.size);
-			if (state.styles) item.containerEl?.setCssProps(state.styles);
-		}
-		this.preservedDimensions.clear();
-		this.preservedMainLeaf = null;
+		restoreNormalWorkspaceOp(this.getScrollPreserveContext());
 	}
 
 	private getImmersiveSplitChildren(split: WorkspaceSplit): WorkspaceItem[] {
@@ -1592,72 +1773,7 @@ export class ImmersiveModeManager {
 
 	/** 隐藏编辑器的 scrollTop 是 0，必须使用视图保存的正文位置，并保留到标签重新显示。 */
 	private rememberBackgroundScrollPositions(mainLeaf: WorkspaceLeaf): void {
-		const ownerDocument = mainLeaf.containerEl?.ownerDocument;
-		for (const leaf of this.backgroundScrollPositions.keys()) {
-			if (leaf.containerEl?.ownerDocument !== ownerDocument) this.discardBackgroundScroll(leaf);
-		}
-		this.pruneBackgroundScrollPositions();
-		this.discardBackgroundScroll(mainLeaf);
-		for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
-			if (leaf === mainLeaf || this.createdImmersiveLeaves.has(leaf) || this.backgroundScrollPositions.has(leaf)) continue;
-			if (leaf.containerEl?.ownerDocument !== ownerDocument) continue;
-			const view = leaf.view as MarkdownView;
-			const scroll = view.getEphemeralState?.().scroll;
-			if (view.file && typeof scroll === 'number' && Number.isFinite(scroll)) {
-				const target = leaf.containerEl;
-				const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-				const onUserIntent = () => {
-					if (this.isImmersiveActive || this.isTransitioning) return;
-					this.discardBackgroundScroll(leaf);
-				};
-				let cleanup: (() => void) | undefined;
-				if (target && typeof target.addEventListener === 'function') {
-					for (const event of events) target.addEventListener(event, onUserIntent, { capture: true, passive: true });
-					cleanup = () => {
-						for (const event of events) target.removeEventListener(event, onUserIntent, true);
-					};
-				}
-				this.backgroundScrollPositions.set(leaf, { view, filePath: view.file.path, scroll, ownerDocument, cleanup });
-			}
-		}
-		if (this.backgroundScrollPositions.size && !this.backgroundScrollLeafRef) {
-			this.backgroundScrollLeafRef = this.app.workspace.on('active-leaf-change', leaf => {
-				this.cancelBackgroundScrollFrame();
-				if (!leaf || this.isImmersiveActive || this.isTransitioning) return;
-				this.pruneBackgroundScrollPositions();
-				const position = this.backgroundScrollPositions.get(leaf);
-				if (!position) return;
-				const ownerWindow = leaf.containerEl?.ownerDocument?.defaultView || window;
-				const id = ownerWindow.requestAnimationFrame(() => {
-					this.backgroundScrollFrame = null;
-					if (this.isImmersiveActive || this.isTransitioning || this.app.workspace.getActiveViewOfType(MarkdownView) !== position.view) return;
-					if (this.backgroundScrollPositions.get(leaf) !== position || leaf.view !== position.view || position.view.file?.path !== position.filePath) return;
-					if (leaf.containerEl?.ownerDocument !== position.ownerDocument) {
-						this.discardBackgroundScroll(leaf);
-						return;
-					}
-					// 在原生标签切换和聚焦完成后恢复滚动，不改光标、不重新抢焦点。
-					position.view.setEphemeralState({ scroll: position.scroll });
-					// 阅读进度插件还可能延迟恢复旧值，短暂确认一次；用户操作立即放弃自动恢复。
-					const timer = ownerWindow.setTimeout(() => {
-						this.backgroundScrollFrame = null;
-						if (this.isImmersiveActive || this.isTransitioning || this.app.workspace.getActiveViewOfType(MarkdownView) !== position.view) return;
-						if (this.backgroundScrollPositions.get(leaf) !== position || leaf.view !== position.view || position.view.file?.path !== position.filePath) return;
-						if (leaf.containerEl?.ownerDocument !== position.ownerDocument) {
-							this.discardBackgroundScroll(leaf);
-							return;
-						}
-						position.view.setEphemeralState({ scroll: position.scroll });
-						this.discardBackgroundScroll(leaf);
-					}, 60);
-					this.backgroundScrollFrame = { leaf, ownerWindow, id: 0, timer };
-				});
-				this.backgroundScrollFrame = { leaf, ownerWindow, id };
-			});
-			this.backgroundScrollLayoutRef = this.app.workspace.on('layout-change', () => {
-				if (!this.isTransitioning) this.pruneBackgroundScrollPositions();
-			});
-		}
+		rememberBackgroundScrollPositionsOp(this.getScrollPreserveContext(), mainLeaf);
 	}
 
 	private discardBackgroundScroll(leaf: WorkspaceLeaf): void {
@@ -2064,408 +2180,41 @@ export class ImmersiveModeManager {
 	 * 创建顶部仪表盘
 	 */
 	private createTopBar(): void {
-		if (this.topBarEl) return;
-
-		this.topBarEl = createDiv();
-		this.topBarEl.id = 'immersive-top-bar';
-		this.topBarEl.className = 'wn-immersive-top-bar';
-
-		const leftDiv = this.topBarEl.createDiv({ cls: 'wn-immersive-top-bar-left' });
-		leftDiv.createSpan({ cls: 'wn-novel-title', text: this.immersiveNovelTitle });
-
-		const centerDiv = this.topBarEl.createDiv({ cls: 'wn-immersive-top-bar-center' });
-
-		const rightDiv = this.topBarEl.createDiv({ cls: 'wn-immersive-top-bar-right' });
-		const exitBtn = rightDiv.createEl('button', { cls: 'wn-immersive-exit-btn', text: t('immersive.exit-btn') });
-		exitBtn.addEventListener('click', () => { void this.exitImmersiveMode(); });
-
-		this.topBarStatsEls = {
-			totalTime: centerDiv.createSpan({ cls: 'wn-stat-item' }),
-			focusTime: centerDiv.createSpan({ cls: 'wn-stat-item focus' }),
-			slackTime: centerDiv.createSpan({ cls: 'wn-stat-item slack' }),
-			chapterProgress: centerDiv.createSpan({ cls: 'wn-stat-item' }),
-			dailyProgress: centerDiv.createSpan({ cls: 'wn-stat-item' }),
-			taskProgress: centerDiv.createSpan({ cls: 'wn-stat-item' }),
-			sessionWords: centerDiv.createSpan({ cls: 'wn-stat-item' }),
-			sessionSpeed: centerDiv.createSpan({ cls: 'wn-stat-item' }),
-			currentTime: centerDiv.createSpan({ cls: 'wn-stat-item' })
-		};
-
-		this.topBarStatStates = {};
-		for (const [key, el] of Object.entries(this.topBarStatsEls)) {
-			el.hide();
-			this.topBarStatStates[key] = { shown: false, text: '' };
-		}
-		this.lastManuscriptControlShown = true;
-		this.lastTypewriterControlsShown = true;
-
-		const manuscriptWrapper = centerDiv.createDiv({ cls: 'wn-stat-item wn-immersive-manuscript-toggle' });
-		const manuscriptLabel = t('immersive.manuscript-toggle-label');
-		manuscriptWrapper.createSpan({ cls: 'wn-immersive-manuscript-toggle-label', text: manuscriptLabel });
-		const manuscriptToggle = new ToggleComponent(manuscriptWrapper);
-		manuscriptToggle.toggleEl.setAttribute('aria-label', manuscriptLabel);
-		this.manuscriptControlsEl = manuscriptWrapper;
-		this.manuscriptToggle = manuscriptToggle
-			.setValue(Boolean(this.plugin.settings.immersive.manuscriptModeEnabled))
-			.onChange(async (value) => {
-				if (this.manuscriptToggle !== manuscriptToggle || !this.isImmersiveSessionActive()) return;
-				manuscriptToggle.setDisabled(true);
-				this.plugin.settings.immersive.manuscriptModeEnabled = value;
-				try {
-					await this.handleManuscriptModeSettingChanged(value);
-					await this.plugin.saveSettings();
-					if (!this.plugin.settings.immersive.manuscriptModeEnabled) {
-						this.closeManuscriptQuickModal();
-					}
-				} catch (error) {
-					Logger.error('[ImmersiveModeManager] Failed to change manuscript mode:', error);
-				} finally {
-					if (this.manuscriptToggle === manuscriptToggle) {
-						manuscriptToggle.setValue(Boolean(this.plugin.settings.immersive.manuscriptModeEnabled));
-						manuscriptToggle.setDisabled(false);
-					}
-					this.updateManuscriptGearVisibility();
-				}
-			});
-
-		const manuscriptGearBtn = manuscriptWrapper.createEl('button', {
-			cls: 'clickable-icon wn-immersive-manuscript-settings-btn',
-			type: 'button',
-			attr: {
-				'aria-label': t('immersive.manuscript-settings-tooltip')
-			}
-		});
-		setIcon(manuscriptGearBtn, 'settings');
-		manuscriptGearBtn.addEventListener('click', (e) => {
-			e.stopPropagation();
-			this.openManuscriptQuickModal();
-		});
-		this.manuscriptGearBtn = manuscriptGearBtn;
-		this.updateManuscriptGearVisibility();
-
-		// 在中间数据栏的最右侧嵌入打字机原生 Toggle 开关与设置齿轮
-		const typewriterWrapper = centerDiv.createDiv({ cls: 'wn-stat-item wn-typewriter-toggle-container' });
-		this.typewriterControlsEl = typewriterWrapper;
-		typewriterWrapper.createSpan({ cls: 'wn-typewriter-toggle-label', text: t('setting.immersive-typewriter-title') });
-
-		this.typewriterToggle = new ToggleComponent(typewriterWrapper)
-			.setValue(this.plugin.settings.immersive.typewriterEnabled)
-			.setTooltip(t('immersive.typewriter-toggle-tooltip'))
-			.onChange(async (value) => {
-				this.plugin.settings.immersive.typewriterEnabled = value;
-				this.lastTypewriterEnabled = value;
-				const doc = typewriterWrapper.ownerDocument;
-				if (value) {
-					doc.body.classList.add('wn-typewriter-active');
-					doc.body.setCssProps({ '--wn-typewriter-opacity': String(this.plugin.settings.immersive.typewriterUnfocusedOpacity ?? 0.4) });
-				} else {
-					doc.body.classList.remove('wn-typewriter-active');
-					this.closeTypewriterQuickModal();
-				}
-				this.updateTypewriterGearVisibility();
-				this.app.workspace.updateOptions();
-				try {
-					await this.plugin.saveSettings();
-				} catch (error) {
-					Logger.error('[ImmersiveModeManager] Failed to save typewriter settings:', error);
-				}
-			});
-
-		const gearBtn = typewriterWrapper.createEl('button', {
-			cls: 'clickable-icon wn-immersive-typewriter-settings-btn',
-			type: 'button',
-			attr: {
-				'aria-label': t('immersive.typewriter-settings-tooltip')
-			}
-		});
-		setIcon(gearBtn, 'settings');
-		gearBtn.addEventListener('click', (e) => {
-			e.stopPropagation();
-			this.openTypewriterQuickModal();
-		});
-		this.typewriterGearBtn = gearBtn;
-		this.lastTypewriterEnabled = this.plugin.settings.immersive.typewriterEnabled;
-		this.updateTypewriterGearVisibility();
-
-		this.sessionDocument.body.appendChild(this.topBarEl);
-		void this.renderTopBarContent();
-
-		const ownerWin = this.sessionDocument.defaultView ?? window;
-		this.updateIntervalWindow = ownerWin;
-		this.updateInterval = ownerWin.setInterval(() => {
-			void this.renderTopBarContent(true);
-		}, 1000);
+		createTopBarOp(this.getTopBarContext());
 	}
 
 	private removeTopBar(): void {
-		this.closeManuscriptQuickModal();
-		this.closeTypewriterQuickModal();
-		if (this.updateInterval !== null) {
-			const intervalWin = this.updateIntervalWindow ?? this.sessionDocument.defaultView ?? window;
-			intervalWin.clearInterval(this.updateInterval);
-			this.updateInterval = null;
-			this.updateIntervalWindow = null;
-		}
-		if (this.topBarEl) {
-			this.topBarEl.remove();
-			this.topBarEl = null;
-		}
-		this.topBarStatsEls = {};
-		this.topBarStatStates = {};
-		this.lastManuscriptControlShown = null;
-		this.lastTypewriterControlsShown = null;
-		this.taskProgressCache = null;
-		this.taskProgressLoadPromise = null;
-		this.taskProgressLoadFolder = null;
-		this.manuscriptControlsEl = null;
-		this.manuscriptToggle = null;
-		this.manuscriptGearBtn = null;
-		this.typewriterControlsEl = null;
-		this.typewriterToggle = null;
-		this.typewriterGearBtn = null;
-		this.lastTypewriterEnabled = null;
+		removeTopBarOp(this.getTopBarContext());
 	}
 
 	private async renderTopBarContent(useCachedWordCount: boolean = false): Promise<void> {
-		if (!this.topBarEl) return;
-		const immersive = this.plugin.settings.immersive;
-		const showManuscriptControl = immersive.immersiveShowManuscriptControl !== false;
-		if (this.manuscriptControlsEl && this.lastManuscriptControlShown !== showManuscriptControl) {
-			this.lastManuscriptControlShown = showManuscriptControl;
-			if (showManuscriptControl) this.manuscriptControlsEl.show();
-			else this.manuscriptControlsEl.hide();
-		}
-		const manuscriptEnabled = Boolean(immersive.manuscriptModeEnabled);
-		if (this.manuscriptToggle && this.manuscriptToggle.getValue() !== manuscriptEnabled) {
-			this.manuscriptToggle.setValue(manuscriptEnabled);
-		}
-		this.updateManuscriptGearVisibility();
-		if (!showManuscriptControl || !manuscriptEnabled) {
-			this.closeManuscriptQuickModal();
-		}
-
-		const showTypewriterControls = immersive.immersiveShowTypewriterControls !== false;
-		const controls = this.typewriterControlsEl;
-		if (controls && this.lastTypewriterControlsShown !== showTypewriterControls) {
-			this.lastTypewriterControlsShown = showTypewriterControls;
-			if (showTypewriterControls) controls.show();
-			else controls.hide();
-		}
-		const typewriterEnabled = !!immersive.typewriterEnabled;
-		if (this.typewriterToggle && this.lastTypewriterEnabled !== typewriterEnabled) {
-			this.typewriterToggle.setValue(typewriterEnabled);
-			this.lastTypewriterEnabled = typewriterEnabled;
-		}
-		this.updateTypewriterGearVisibility();
-		if (!showTypewriterControls || !typewriterEnabled) {
-			this.closeTypewriterQuickModal();
-		}
-
-		this.checkPomodoroReminder();
-
-		try {
-			const activeFile = useCachedWordCount
-				? (this.plugin.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? null)
-				: null;
-			const stats = (
-				useCachedWordCount
-				&& activeFile
-				&& activeFile.path === this.plugin.lastFilePath
-				&& typeof this.plugin.lastFileWords === 'number'
-				&& typeof this.plugin.statisticsManager.withKnownChapterWords === 'function'
-			)
-				? this.plugin.statisticsManager.withKnownChapterWords(
-					activeFile.path,
-					this.plugin.lastFileWords,
-					() => this.plugin.statisticsManager.getCoreStats()
-				)
-				: this.plugin.statisticsManager.getCoreStats();
-			
-			let taskWords = 0;
-			let taskGoal = 0;
-			if (immersive.immersiveShowTaskProgress) {
-				let taskFolder = '';
-				const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
-				if (view?.file) {
-					taskFolder = findBookRoot(this.plugin.app, this.plugin, view.file) || '';
-					this.plugin.lastTaskFolder = taskFolder;
-				} else if (this.plugin.lastTaskFolder) {
-					taskFolder = this.plugin.lastTaskFolder;
-				}
-				if (taskFolder && this.plugin.taskManager) {
-					try {
-						const TASK_CACHE_TTL_MS = 5000;
-						const now = Date.now();
-						let entries: Awaited<ReturnType<TaskManager['loadEntries']>> | null = null;
-						if (
-							this.taskProgressCache &&
-							this.taskProgressCache.folder === taskFolder &&
-							now - this.taskProgressCache.fetchedAt < TASK_CACHE_TTL_MS
-						) {
-							entries = this.taskProgressCache.entries;
-						} else if (this.taskProgressLoadPromise && this.taskProgressLoadFolder === taskFolder) {
-							entries = this.taskProgressCache?.folder === taskFolder ? this.taskProgressCache.entries : null;
-						} else {
-							const folderAtStart = taskFolder;
-							const loadTask = this.plugin.taskManager.loadEntries(folderAtStart);
-							this.taskProgressLoadPromise = loadTask;
-							this.taskProgressLoadFolder = folderAtStart;
-							try {
-								entries = await loadTask;
-								if (this.topBarEl) {
-									this.taskProgressCache = {
-										folder: folderAtStart,
-										entries,
-										fetchedAt: Date.now()
-									};
-								}
-							} finally {
-								if (this.taskProgressLoadPromise === loadTask) {
-									this.taskProgressLoadPromise = null;
-									this.taskProgressLoadFolder = null;
-								}
-							}
-						}
-						if (!this.topBarEl) return;
-						if (entries) {
-							const active = this.plugin.taskManager.getActiveTask(entries);
-							if (active) {
-								taskWords = this.plugin.taskManager.calcProgress(active, taskFolder);
-								taskGoal = active.wordTarget;
-							}
-						}
-					} catch {
-						// Ignored to allow topbar to render
-					}
-				}
-			}
-
-			if (!this.topBarEl) return;
-
-			const updateStatEl = (key: string, show: boolean, text: string) => {
-				const el = this.topBarStatsEls[key];
-				if (!el) return;
-				let state = this.topBarStatStates[key];
-				if (!state) {
-					state = { shown: false, text: '' };
-					this.topBarStatStates[key] = state;
-				}
-				if (show) {
-					if (!state.shown) {
-						el.show();
-						state.shown = true;
-					}
-					if (state.text !== text) {
-						el.textContent = text;
-						state.text = text;
-					}
-				} else if (state.shown) {
-					el.hide();
-					state.shown = false;
-				}
-			};
-
-			updateStatEl('totalTime', !!immersive.immersiveShowTotalTime, `${t('immersive.total-time')} (${stats.totalTime})`);
-			updateStatEl('focusTime', !!immersive.immersiveShowFocusTime, `${t('immersive.focus-time')} (${stats.focusTime})`);
-			updateStatEl('slackTime', !!immersive.immersiveShowSlackTime, `${t('immersive.slack-time')} (${stats.slackTime})`);
-			updateStatEl('chapterProgress', !!immersive.immersiveShowChapterProgress, `${t('immersive.chapter-progress')} (${stats.todayWords}/${stats.goal})`);
-			updateStatEl('dailyProgress', !!immersive.immersiveShowDailyProgress, `${t('immersive.daily-progress')} (${stats.dailyWords}/${stats.dailyGoal})`);
-			updateStatEl('taskProgress', !!immersive.immersiveShowTaskProgress, `${t('immersive.task-progress')} (${taskWords}/${taskGoal})`);
-			updateStatEl('sessionWords', !!immersive.immersiveShowSessionWords, `${t('immersive.session-words')} (${stats.sessionWords})`);
-			updateStatEl('sessionSpeed', !!immersive.immersiveShowSessionSpeed, `${t('immersive.session-speed')} (${stats.sessionSpeed} ${t('common.words-per-hour-unit')})`);
-
-			const showCurrentTime = !!immersive.immersiveShowCurrentTime;
-			updateStatEl('currentTime', showCurrentTime, showCurrentTime ? this.formatCurrentTime() : '');
-		} catch (e) {
-			Logger.error('[ImmersiveModeManager] renderTopBarContent failed:', e);
-		}
+		return renderTopBarContentOp(this.getTopBarContext(), useCachedWordCount);
 	}
 
 	private updateManuscriptGearVisibility(): void {
-		if (!this.manuscriptGearBtn) return;
-		const isEnabled = Boolean(this.plugin.settings.immersive.manuscriptModeEnabled);
-		if (isEnabled) {
-			this.manuscriptGearBtn.classList.remove('is-hidden');
-		} else {
-			this.manuscriptGearBtn.classList.add('is-hidden');
-		}
+		updateManuscriptGearVisibilityOp(this.getTopBarContext());
 	}
 
 	private openManuscriptQuickModal(): void {
-		const immersive = this.plugin.settings.immersive;
-		if (
-			!this.topBarEl ||
-			immersive.immersiveShowManuscriptControl === false ||
-			!immersive.manuscriptModeEnabled ||
-			this.activeManuscriptQuickModal
-		) {
-			return;
-		}
-
-		const modal = new ImmersiveManuscriptQuickModal(this.app, this.plugin, {
-			onFilterChanged: () => {
-				this.handleManuscriptVisibleStatusesChanged();
-			},
-			onClose: () => {
-				if (this.activeManuscriptQuickModal === modal) {
-					this.activeManuscriptQuickModal = null;
-				}
-			}
-		});
-
-		this.activeManuscriptQuickModal = modal;
-		modal.open();
+		openManuscriptQuickModalOp(this.getTopBarContext());
 	}
 
 	private closeManuscriptQuickModal(): void {
-		if (this.activeManuscriptQuickModal) {
-			const modal = this.activeManuscriptQuickModal;
-			this.activeManuscriptQuickModal = null;
-			try {
-				modal.close();
-			} catch { /* ignored */ }
-		}
+		closeManuscriptQuickModalOp(this.getTopBarContext());
 	}
 
 	private updateTypewriterGearVisibility(): void {
-		if (!this.typewriterGearBtn) return;
-		const isEnabled = !!this.plugin.settings.immersive.typewriterEnabled;
-		if (isEnabled) {
-			this.typewriterGearBtn.classList.remove('is-hidden');
-		} else {
-			this.typewriterGearBtn.classList.add('is-hidden');
-		}
+		updateTypewriterGearVisibilityOp(this.getTopBarContext());
 	}
 
 	private openTypewriterQuickModal(): void {
-		const immersive = this.plugin.settings.immersive;
-		if (!this.topBarEl || immersive.immersiveShowTypewriterControls === false || !immersive.typewriterEnabled || this.activeTypewriterQuickModal) return;
-
-		const modal = new ImmersiveTypewriterQuickModal(this.app, this.plugin, {
-			onClose: () => {
-				if (this.activeTypewriterQuickModal === modal) {
-					this.activeTypewriterQuickModal = null;
-				}
-			}
-		});
-
-		this.activeTypewriterQuickModal = modal;
-		modal.open();
+		openTypewriterQuickModalOp(this.getTopBarContext());
 	}
 
 	private closeTypewriterQuickModal(): void {
-		if (this.activeTypewriterQuickModal) {
-			const modal = this.activeTypewriterQuickModal;
-			this.activeTypewriterQuickModal = null;
-			try {
-				modal.close();
-			} catch { /* ignored */ }
-		}
+		closeTypewriterQuickModalOp(this.getTopBarContext());
 	}
 
-	/**
-	 * 格式化当前本地时间为紧凑的时分秒格式
-	 */
 	private formatCurrentTime(date: Date = new Date()): string {
 		return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 	}
@@ -2509,39 +2258,9 @@ export class ImmersiveModeManager {
 	}
 
 	public async updatePomodoroSettings(patch: { pomodoroEnabled?: boolean; pomodoroInterval?: number }): Promise<void> {
-		const immersive = this.plugin.settings.immersive;
-		const prevEnabled = Boolean(immersive.pomodoroEnabled);
-		const prevInterval = immersive.pomodoroInterval ?? 30;
-		const nextEnabled = patch.pomodoroEnabled !== undefined ? Boolean(patch.pomodoroEnabled) : prevEnabled;
-		const nextInterval = patch.pomodoroInterval !== undefined && Number.isFinite(patch.pomodoroInterval)
-			? Math.min(180, Math.max(20, Math.round(patch.pomodoroInterval)))
-			: prevInterval;
-
-		const enabledChanged = nextEnabled !== prevEnabled;
-		const intervalChanged = nextInterval !== prevInterval;
-
-		immersive.pomodoroEnabled = nextEnabled;
-		immersive.pomodoroInterval = nextInterval;
-
-		if (!this.isShuttingDownOrDestroyed && this.isImmersiveActive && !this.isExiting) {
-			if (!nextEnabled) {
-				this.stopMobilePomodoroCheckTimer();
-				this.resetPomodoro();
-			} else if (enabledChanged || intervalChanged) {
-				this.resetPomodoro();
-				this.startPomodoroRound();
-				if (this.sessionMode === 'mobile') {
-					this.startMobilePomodoroCheckTimer(this.sessionDocument);
-				}
-			}
-		}
-
-		await this.plugin.saveSettings();
+		return updatePomodoroSettingsOp(this.getTopBarContext(), patch);
 	}
 
-	/**
-	 * 重置番茄钟状态并静默关闭活跃弹窗
-	 */
 	private resetPomodoro(): void {
 		this.pomodoroDeadline = null;
 		this.isPomodoroDismissed = false;
@@ -2572,32 +2291,9 @@ export class ImmersiveModeManager {
 	 * 弹出番茄钟到期提醒弹窗
 	 */
 	private showPomodoroReminder(): void {
-		if (this.activePomodoroModal) return;
-
-		const modal = new ImmersivePomodoroModal(this.app, {
-			onNextRound: () => {
-				this.startPomodoroRound();
-				this.plugin.startTracking();
-			},
-			onDismiss: () => {
-				if (this.isImmersiveActive && !this.isExiting) {
-					this.isPomodoroDismissed = true;
-				}
-				this.pomodoroDeadline = null;
-			},
-			onClose: () => {
-				if (this.activePomodoroModal === modal) {
-					this.activePomodoroModal = null;
-				}
-				this.restoreMainEditorFocus();
-			}
-		});
-
-		this.activePomodoroModal = modal;
-		modal.open();
+		showPomodoroReminderOp(this.getTopBarContext());
 	}
 
-	/** 弹窗关闭后恢复主编辑器，只有文件未切换时才恢复原选区。 */
 	private restoreMainEditorFocus(caretRestore?: CaretRestoreOptions): void {
 		if (!this.isImmersiveActive || this.isExiting) return;
 		try {
@@ -2692,118 +2388,15 @@ export class ImmersiveModeManager {
 	 * 立即失效并清理指定参考叶子的序列号、搜索弹窗与工具栏监听，并返回其尚未结束的原生打开队列。
 	 */
 	public invalidateReferenceLeaf(leaf: WorkspaceLeaf): Promise<void> {
-		this.leafSwitchSeqs.set(leaf, (this.leafSwitchSeqs.get(leaf) ?? 0) + 1);
-		const existingToolbar = this.refToolbarCleanups.get(leaf);
-		if (existingToolbar) {
-			try {
-				existingToolbar.cleanup();
-			} catch { /* ignored */ }
-			this.refToolbarCleanups.delete(leaf);
-		}
-		if (this.activeSearchModal && this.activeSearchModalLeaf === leaf) {
-			const modal = this.activeSearchModal;
-			this.activeSearchModal = null;
-			this.activeSearchModalLeaf = null;
-			try {
-				modal.close();
-			} catch { /* ignored */ }
-		}
-		if (this.lastReferenceLeaf === leaf) {
-			this.lastReferenceLeaf = null;
-		}
-		const pending = this.leafOperationQueues.get(leaf);
-		return pending ? pending.catch(() => {}) : Promise.resolve();
+		return invalidateReferenceLeafOp(this.getReferenceContext(), leaf);
 	}
 
 	public attachReferenceToolbar(leaf: WorkspaceLeaf): void {
-		if (!leaf?.containerEl || !this.isImmersiveActive || this.isExiting) return;
-		if (this.sessionMode === 'mobile' && !this.isOwnedReferenceLeaf(leaf)) return;
-		if (!leaf.containerEl.classList?.contains('wn-immersive-reference-view')) return;
-
-		const ownerDoc = leaf.containerEl.ownerDocument;
-		if (!ownerDoc) return;
-
-		const hostEl = leaf.containerEl.querySelector('.workspace-leaf-content') ?? leaf.containerEl;
-		if (typeof hostEl.createDiv !== 'function') return;
-
-		const existingToolbar = this.refToolbarCleanups.get(leaf);
-		// 切换活动叶子可能在按下与点击之间触发 file-open，保留仍在当前宿主中的按钮。
-		if (existingToolbar?.toolbarEl.parentElement === hostEl) return;
-		if (existingToolbar) {
-			existingToolbar.cleanup();
-			this.refToolbarCleanups.delete(leaf);
-		}
-
-		const toolbarEl = hostEl.createDiv({ cls: 'wn-immersive-ref-toolbar' });
-
-		const searchBtn = toolbarEl.createEl('button', {
-			cls: 'clickable-icon',
-			attr: {
-				'aria-label': t('immersive.search-reference-tooltip'),
-				type: 'button'
-			}
-		});
-		setIcon(searchBtn, 'search');
-
-		const openSearch = (evt: Event) => {
-			evt.preventDefault();
-			evt.stopPropagation();
-
-			if (!this.isImmersiveActive || this.isExiting) return;
-
-			const mainLeaf = this.getMainEditorLeaf();
-			const mdView = mainLeaf?.view instanceof MarkdownView ? mainLeaf.view : null;
-			const editor = mdView?.editor;
-			const cursor = editor ? editor.getCursor() : null;
-			const selections = editor ? editor.listSelections() : null;
-
-			const generation = this.layoutGeneration;
-			const caret = { cursor, selections, targetFilePath: mdView?.file?.path };
-			const onCancel = () => {
-				if (this.activeSearchModal !== modal) return;
-				this.activeSearchModal = null;
-				this.activeSearchModalLeaf = null;
-				if (this.isReferenceSessionCurrent(generation) && this.sessionMode !== 'mobile') {
-					this.restoreMainEditorFocus(caret);
-				}
-			};
-
-			const onChoose = (file: TFile) => {
-				if (this.activeSearchModal === modal) {
-					this.activeSearchModal = null;
-					this.activeSearchModalLeaf = null;
-				}
-				if (this.isReferenceSessionCurrent(generation) && this.isOwnedReferenceLeaf(leaf)) {
-					void this.openReferenceFile(file, leaf, caret);
-				}
-			};
-
-			const modal = new ImmersiveReferenceSearchModal(
-				this.app,
-				{
-					getVaultMarkdownFiles: () =>
-						typeof this.plugin.getVaultMarkdownFiles === 'function'
-							? this.plugin.getVaultMarkdownFiles()
-							: []
-				},
-				onChoose,
-				onCancel
-			);
-			const previousModal = this.activeSearchModal;
-			this.activeSearchModal = modal;
-			this.activeSearchModalLeaf = leaf;
-			previousModal?.close();
-			modal.open();
-		};
-
-		searchBtn.addEventListener('click', openSearch);
-
-		const cleanup = () => {
-			searchBtn.removeEventListener('click', openSearch);
-			toolbarEl.remove();
-		};
-
-		this.refToolbarCleanups.set(leaf, { toolbarEl, cleanup });
+		attachReferenceToolbarOp(
+			this.getReferenceContext(),
+			leaf,
+			(file, target, caret) => this.openReferenceFile(file, target, caret)
+		);
 	}
 
 	public async openReferenceFile(
@@ -2814,7 +2407,7 @@ export class ImmersiveModeManager {
 		if (!this.isReferenceSessionCurrent(this.layoutGeneration)) return;
 		const vaultFile = this.app.vault.getAbstractFileByPath(file.path);
 		if (!(vaultFile instanceof TFile) || vaultFile.extension !== 'md') {
-			showPluginNotice(t('immersive.reference-file-invalid'));
+			showWarningNotice(t('immersive.reference-file-invalid'));
 			return;
 		}
 		const targetLeaf = leaf ?? this.getReferenceLeaves()[0];
@@ -2831,62 +2424,15 @@ export class ImmersiveModeManager {
 		persist: boolean,
 		caretRestore?: CaretRestoreOptions
 	): Promise<void> {
-		const generation = this.layoutGeneration;
-		const workSequence = this.referenceSwitchSeq;
-		const sequence = (this.leafSwitchSeqs.get(leaf) ?? 0) + 1;
-		this.leafSwitchSeqs.set(leaf, sequence);
-		const isCurrent = () => this.isReferenceSessionCurrent(generation)
-			&& workSequence === this.referenceSwitchSeq
-			&& sequence === this.leafSwitchSeqs.get(leaf)
-			&& this.isOwnedReferenceLeaf(leaf);
-		const previous = this.leafOperationQueues.get(leaf) ?? Promise.resolve();
-		const operation = previous.catch(() => {}).then(async () => {
-			if (!isCurrent()) return;
-			this.programmaticReferenceLeaves.add(leaf);
-			try {
-				if (file) {
-					const currentFile = this.app.vault.getAbstractFileByPath(file.path);
-					if (!(currentFile instanceof TFile) || currentFile.extension !== 'md') {
-						showPluginNotice(t('immersive.reference-file-invalid'));
-						return;
-					}
-					await leaf.openFile(currentFile, { active: false, state: { mode: 'preview' } });
-				} else {
-					await leaf.setViewState({ type: 'empty' });
-				}
-				await leaf.loadIfDeferred?.();
-				if (!isCurrent()) return;
-				leaf.containerEl.classList.add('wn-immersive-reference-view');
-				if (this.sessionMode === 'mobile') {
-					this.mobileController?.handleReferenceOpened(file, leaf);
-				}
-				this.attachReferenceToolbar(leaf);
-				if (persist && file) {
-					this.lastReferenceLeaf = leaf;
-					if (this.sessionMode !== 'mobile') {
-						this.restoreMainEditorFocus(caretRestore);
-					}
-					await this.referenceManager.setReferenceFilePath(workPath, file.path);
-				}
-				if (isCurrent()) {
-					this.app.workspace.trigger('webnovel:immersive-reference-ready');
-				}
-			} catch (error) {
-				Logger.warn('[ImmersiveModeManager] 打开参考文档失败:', error);
-				if (isCurrent()) {
-					showPluginNotice(t('immersive.reference-open-failed'));
-					if (this.sessionMode !== 'mobile') {
-						this.restoreMainEditorFocus(caretRestore);
-					}
-				}
-			} finally {
-				this.programmaticReferenceLeaves.delete(leaf);
-			}
-		});
-		this.leafOperationQueues.set(leaf, operation);
-		return operation.finally(() => {
-			if (this.leafOperationQueues.get(leaf) === operation) this.leafOperationQueues.delete(leaf);
-		});
+		return queueReferenceOpenOp(
+			this.getReferenceContext(),
+			leaf,
+			file,
+			workPath,
+			persist,
+			(target) => this.attachReferenceToolbar(target),
+			caretRestore
+		);
 	}
 
 	private async switchWorkReference(workPath: string): Promise<void> {
@@ -2898,88 +2444,13 @@ export class ImmersiveModeManager {
 
 	/** 仅在参考叶子稳定且仍属于当前作品上下文时补存退出状态。 */
 	private updateLastReferenceFilePath(): void {
-		const workPath = this.referenceManager.getWorkPath(this.getMainEditorFile());
-		if (workPath !== this.currentMainWorkPath) return;
-		const leaves = this.getReferenceLeaves();
-		const leaf = this.lastReferenceLeaf && leaves.includes(this.lastReferenceLeaf) ? this.lastReferenceLeaf : leaves[0];
-		if (!leaf || this.leafOperationQueues.has(leaf)) return;
-		const file = (leaf.view as MarkdownView).file;
-		if (file instanceof TFile && file.extension === 'md') {
-			if (this.sessionMode === 'mobile' && file.path !== this.mobileController?.getExpectedReferencePath()) {
-				return;
-			}
-			void this.referenceManager.setReferenceFilePath(workPath, file.path);
-		}
+		updateLastReferenceFilePathOp(this.getReferenceContext());
 	}
 
-	/**
-	 * 保存当前面板比例
-	 */
 	private saveCurrentPanelSizes(): void {
-		const immersive = this.plugin.settings.immersive;
-
-		const saveSize = (
-			leaf: WorkspaceLeaf | null,
-			direction: 'horizontal' | 'vertical',
-			setter: (size: number) => void,
-			internalSetter: (sizes: number[]) => void,
-			slotCount: number,
-			siblingRegion?: ImmersiveAuxiliaryRegion
-		) => {
-			if (leaf && leaf.containerEl && leaf.containerEl.offsetParent) {
-				const split = this.getParentSplit(leaf, direction);
-				if (split && split.direction === direction && split.containerEl && split.children) {
-					const totalSize = direction === 'horizontal' ? split.containerEl.offsetHeight : split.containerEl.offsetWidth;
-					if (totalSize > 0) {
-						const child = split.children.find((c: WorkspaceItem) => c.containerEl && c.containerEl.contains(leaf.containerEl));
-						if (child) {
-							const size = direction === 'horizontal' ? child.containerEl!.offsetHeight : child.containerEl!.offsetWidth;
-							const measuredPct = Math.round((size / totalSize) * 100);
-							let siblingCollapsedShare = 0;
-							if (siblingRegion && this.isRegionConfigured(siblingRegion) && !this.isRegionVisible(siblingRegion)) {
-								if (siblingRegion === 'top') siblingCollapsedShare = immersive.immersiveTopSize ?? 0;
-								else if (siblingRegion === 'bottom') siblingCollapsedShare = immersive.immersiveBottomSize ?? 0;
-								else if (siblingRegion === 'left') siblingCollapsedShare = immersive.immersiveLeftSize ?? 0;
-								else if (siblingRegion === 'right') siblingCollapsedShare = immersive.immersiveRightSize ?? 0;
-							}
-							const expandedFraction = Math.max(1, 100 - siblingCollapsedShare) / 100;
-							const pct = Math.round(measuredPct * expandedFraction);
-							if (pct > 0 && pct < 100) {
-								setter(pct);
-							}
-						}
-					}
-				}
-
-				if (slotCount > 1) {
-					const internalDir = direction === 'vertical' ? 'horizontal' : 'vertical';
-					const internalSplit = this.getParentSplit(leaf, internalDir);
-					if (internalSplit && internalSplit.direction === internalDir && internalSplit.containerEl && internalSplit.children) {
-						const totalIntSize = internalDir === 'horizontal' ? internalSplit.containerEl.offsetHeight : internalSplit.containerEl.offsetWidth;
-						if (totalIntSize > 0 && internalSplit.children.length === slotCount) {
-							const newSizes: number[] = [];
-							for (const c of internalSplit.children) {
-								const s = internalDir === 'horizontal' ? c.containerEl?.offsetHeight || 0 : c.containerEl?.offsetWidth || 0;
-								newSizes.push(Math.round((s / totalIntSize) * 100));
-							}
-							internalSetter(newSizes);
-						}
-					}
-				}
-			}
-		};
-
-		this.updateLastReferenceFilePath();
-
-		saveSize(this.activeTopLeaf, 'horizontal', s => immersive.immersiveTopSize = s, s => immersive.immersiveTopInternalSizes = s, (immersive.immersiveTopSlots || []).length, 'bottom');
-		saveSize(this.activeBottomLeaf, 'horizontal', s => immersive.immersiveBottomSize = s, s => immersive.immersiveBottomInternalSizes = s, (immersive.immersiveBottomSlots || []).length, 'top');
-		saveSize(this.activeLeftLeaf, 'vertical', s => immersive.immersiveLeftSize = s, s => immersive.immersiveLeftInternalSizes = s, (immersive.immersiveLeftSlots || []).length, 'right');
-		saveSize(this.activeRightLeaf, 'vertical', s => immersive.immersiveRightSize = s, s => immersive.immersiveRightInternalSizes = s, (immersive.immersiveRightSlots || []).length, 'left');
+		saveCurrentPanelSizesOp(this.getRegionContext());
 	}
 
-	/**
-	 * 检查当前是否允许切换辅助区域折叠/显示
-	 */
 	public canToggleAuxiliaryRegions(): boolean {
 		return (
 			this.isImmersiveActive &&
@@ -3077,299 +2548,19 @@ export class ImmersiveModeManager {
 	}
 
 	private resolveRegionBranches(): void {
-		this.regionBranches.clear();
-		const resolve = (
-			region: ImmersiveAuxiliaryRegion,
-			firstLeaf: WorkspaceLeaf | null,
-			direction: 'horizontal' | 'vertical'
-		) => {
-			if (!firstLeaf || !this.isRegionConfigured(region)) return;
-			const parentSplit = this.getParentSplit(firstLeaf, direction);
-			if (!parentSplit || !parentSplit.children) return;
-
-			let current: WorkspaceItem | null = firstLeaf as unknown as WorkspaceItem;
-			while (current && current.parent && (current.parent as unknown as WorkspaceSplit) !== parentSplit) {
-				current = current.parent;
-			}
-			const branchItem = (current && (current.parent as unknown as WorkspaceSplit) === parentSplit && parentSplit.children.includes(current))
-				? current
-				: null;
-			if (!branchItem || !branchItem.containerEl) return;
-			this.regionBranches.set(region, { region, branchItem, parentSplit, firstLeaf });
-		};
-
-		resolve('top', this.activeTopLeaf, 'horizontal');
-		resolve('bottom', this.activeBottomLeaf, 'horizontal');
-		resolve('left', this.activeLeftLeaf, 'vertical');
-		resolve('right', this.activeRightLeaf, 'vertical');
-	}
-
-	private isItemInsideBranch(item: WorkspaceItem | WorkspaceLeaf | null | undefined, branchItem: WorkspaceItem): boolean {
-		if (!item) return false;
-		let current: WorkspaceItem | null = item as unknown as WorkspaceItem;
-		while (current) {
-			if (current === branchItem) return true;
-			if (!current.parent) break;
-			current = current.parent;
-		}
-		if (item.containerEl && branchItem.containerEl && branchItem.containerEl.contains(item.containerEl)) {
-			return true;
-		}
-		return false;
-	}
-
-	private getRegionResizeHandle(region: ImmersiveAuxiliaryRegion, branchEl: HTMLElement): HTMLElement | null {
-		let sibling: HTMLElement | null = null;
-		if (region === 'top' || region === 'left') {
-			sibling = branchEl.nextElementSibling as HTMLElement | null;
-		} else {
-			sibling = branchEl.previousElementSibling as HTMLElement | null;
-		}
-		if (sibling?.classList?.contains('workspace-leaf-resize-handle')) {
-			return sibling;
-		}
-		return null;
+		resolveRegionBranchesOp(this.getRegionContext());
 	}
 
 	private applyAuxiliaryRegionsVisibility(): void {
-		const regions: ImmersiveAuxiliaryRegion[] = ['top', 'bottom', 'left', 'right'];
-		const mainLeaf = this.getMainEditorLeaf();
-		const isAllHidden = this.getAllRegionsHidden();
-		const collapsedMap = this.getCollapsedRegions();
-
-		let focusNeedsRestoration = false;
-		const activeEl = this.sessionDocument.activeElement;
-		const activeLeaf = this.app.workspace.getActiveViewOfType(View)?.leaf;
-
-		// 1. 检查焦点是否在即将被折叠的区域内
-		for (const region of regions) {
-			const info = this.regionBranches.get(region);
-			if (!info?.branchItem.containerEl) continue;
-			const willBeVisible = this.isRegionVisible(region);
-			const disappearingButton = willBeVisible ? this.regionRestoreBtns.get(region) : this.regionCollapseBtns.get(region);
-			if (activeEl && disappearingButton?.contains(activeEl)) {
-				focusNeedsRestoration = true;
-			}
-			const isCurrentlyCollapsed = info.branchItem.containerEl.classList.contains('wn-immersive-region-collapsed');
-			if (!willBeVisible && !isCurrentlyCollapsed) {
-				const branchEl = info.branchItem.containerEl;
-				if (
-					(activeEl && branchEl.contains(activeEl)) ||
-					this.isItemInsideBranch(activeLeaf, info.branchItem) ||
-					this.isItemInsideBranch(this.searchSourceLeaf, info.branchItem)
-				) {
-					focusNeedsRestoration = true;
-				}
-			}
-		}
-
-		// 2. 更新各区域的 DOM 类名与控制手柄
-		for (const region of regions) {
-			const info = this.regionBranches.get(region);
-			if (!this.isRegionConfigured(region) || !info) {
-				const colBtn = this.regionCollapseBtns.get(region);
-				if (colBtn) {
-					colBtn.remove();
-					this.regionCollapseBtns.delete(region);
-				}
-				const resBtn = this.regionRestoreBtns.get(region);
-				if (resBtn) {
-					resBtn.remove();
-					this.regionRestoreBtns.delete(region);
-				}
-				continue;
-			}
-
-			const visible = this.isRegionVisible(region);
-			const branchEl = info.branchItem.containerEl;
-			if (!branchEl) continue;
-			const handle = this.getRegionResizeHandle(region, branchEl);
-
-			if (visible) {
-				branchEl.classList.remove('wn-immersive-region-collapsed');
-				if (handle) {
-					handle.classList.remove('wn-immersive-handle-hidden');
-				}
-				const resBtn = this.regionRestoreBtns.get(region);
-				if (resBtn) {
-					resBtn.remove();
-					this.regionRestoreBtns.delete(region);
-				}
-				if (mainLeaf?.containerEl) {
-					this.createRegionCollapseButton(region, mainLeaf.containerEl);
-				}
-			} else {
-				branchEl.classList.add('wn-immersive-region-collapsed');
-				if (handle) {
-					handle.classList.add('wn-immersive-handle-hidden');
-				}
-				const colBtn = this.regionCollapseBtns.get(region);
-				if (colBtn) {
-					colBtn.remove();
-					this.regionCollapseBtns.delete(region);
-				}
-				if (!isAllHidden && collapsedMap[region] && mainLeaf?.containerEl) {
-					this.createRegionRestoreButton(region, mainLeaf.containerEl);
-				} else {
-					const resBtn = this.regionRestoreBtns.get(region);
-					if (resBtn) {
-						resBtn.remove();
-						this.regionRestoreBtns.delete(region);
-					}
-				}
-			}
-		}
-
-		// 3. 焦点回退保护
-		if (focusNeedsRestoration && mainLeaf) {
-			this.restoreMainEditorFocus();
-			this.searchSourceLeaf = mainLeaf;
-		}
-
-		// 4. 规范化可见分屏比例（保持各轴内部比例与配置尺寸）
-		this.normalizeVisibleSplitProportions();
-
-		// 5. 触发工作区重排
-		const ws = this.app.workspace as unknown as { onResize?: () => void };
-		if (typeof ws.onResize === 'function') {
-			ws.onResize();
-		}
+		applyAuxiliaryRegionsVisibilityOp(this.getRegionContext());
 	}
 
 	private normalizeVisibleSplitProportions(): void {
-		const immersive = this.plugin.settings.immersive;
-
-		// 水平切分轴（上下）
-		const infoTop = this.regionBranches.get('top');
-		const infoBottom = this.regionBranches.get('bottom');
-		const hSplit = infoTop?.parentSplit || infoBottom?.parentSplit;
-		if (hSplit?.children && hSplit.children.length > 0) {
-			const topItem = infoTop?.branchItem;
-			const bottomItem = infoBottom?.branchItem;
-			const centerItem = this.getImmersiveSplitChildren(hSplit).find(c => c !== topItem && c !== bottomItem);
-
-			const topStored = immersive.immersiveTopSize ?? 20;
-			const bottomStored = immersive.immersiveBottomSize ?? 20;
-			const centerStored = 100 - (infoTop ? topStored : 0) - (infoBottom ? bottomStored : 0);
-
-			const topVis = this.isRegionVisible('top');
-			const bottomVis = this.isRegionVisible('bottom');
-			const totalVisible = (topVis ? topStored : 0) + centerStored + (bottomVis ? bottomStored : 0);
-
-			if (totalVisible > 0) {
-				if (topVis && topItem && typeof topItem.setDimension === 'function') {
-					topItem.setDimension((topStored / totalVisible) * 100);
-				}
-				if (centerItem && typeof centerItem.setDimension === 'function') {
-					centerItem.setDimension((centerStored / totalVisible) * 100);
-				}
-				if (bottomVis && bottomItem && typeof bottomItem.setDimension === 'function') {
-					bottomItem.setDimension((bottomStored / totalVisible) * 100);
-				}
-			}
-		}
-
-		// 垂直切分轴（左右）
-		const infoLeft = this.regionBranches.get('left');
-		const infoRight = this.regionBranches.get('right');
-		const vSplit = infoLeft?.parentSplit || infoRight?.parentSplit;
-		if (vSplit?.children && vSplit.children.length > 0) {
-			const leftItem = infoLeft?.branchItem;
-			const rightItem = infoRight?.branchItem;
-			const mainItem = this.getImmersiveSplitChildren(vSplit).find(c => c !== leftItem && c !== rightItem);
-
-			const leftStored = immersive.immersiveLeftSize ?? 20;
-			const rightStored = immersive.immersiveRightSize ?? 20;
-			const mainStored = 100 - (infoLeft ? leftStored : 0) - (infoRight ? rightStored : 0);
-
-			const leftVis = this.isRegionVisible('left');
-			const rightVis = this.isRegionVisible('right');
-			const totalVisible = (leftVis ? leftStored : 0) + mainStored + (rightVis ? rightStored : 0);
-
-			if (totalVisible > 0) {
-				if (leftVis && leftItem && typeof leftItem.setDimension === 'function') {
-					leftItem.setDimension((leftStored / totalVisible) * 100);
-				}
-				if (mainItem && typeof mainItem.setDimension === 'function') {
-					mainItem.setDimension((mainStored / totalVisible) * 100);
-				}
-				if (rightVis && rightItem && typeof rightItem.setDimension === 'function') {
-					rightItem.setDimension((rightStored / totalVisible) * 100);
-				}
-			}
-		}
-	}
-
-	private createRegionCollapseButton(region: ImmersiveAuxiliaryRegion, mainEl: HTMLElement): void {
-		if (this.regionCollapseBtns.has(region)) return;
-		const icons: Record<ImmersiveAuxiliaryRegion, string> = {
-			top: 'chevron-up',
-			bottom: 'chevron-down',
-			left: 'chevron-left',
-			right: 'chevron-right'
-		};
-		const label = t(`immersive.collapse-${region}`);
-		const btn = mainEl.createEl('button', {
-			cls: `clickable-icon wn-immersive-collapse-btn wn-immersive-collapse-btn-${region}`,
-			type: 'button',
-			attr: {
-				'aria-label': label
-			}
-		});
-		setIcon(btn, icons[region]);
-		btn.addEventListener('click', (e) => {
-			e.stopPropagation();
-			void this.collapseRegion(region);
-		});
-		this.regionCollapseBtns.set(region, btn);
-	}
-
-	private createRegionRestoreButton(region: ImmersiveAuxiliaryRegion, mainEl: HTMLElement): void {
-		if (this.regionRestoreBtns.has(region)) return;
-		const icons: Record<ImmersiveAuxiliaryRegion, string> = {
-			top: 'chevron-down',
-			bottom: 'chevron-up',
-			left: 'chevron-right',
-			right: 'chevron-left'
-		};
-		const label = t(`immersive.restore-${region}`);
-		const btn = mainEl.createEl('button', {
-			cls: `clickable-icon wn-immersive-restore-btn wn-immersive-restore-btn-${region}`,
-			type: 'button',
-			attr: {
-				'aria-label': label
-			}
-		});
-		setIcon(btn, icons[region]);
-		btn.addEventListener('click', (e) => {
-			e.stopPropagation();
-			void this.restoreRegion(region);
-		});
-		this.regionRestoreBtns.set(region, btn);
+		normalizeVisibleSplitProportionsOp(this.getRegionContext());
 	}
 
 	private clearRegionControls(): void {
-		for (const btn of this.regionCollapseBtns.values()) {
-			btn.remove();
-		}
-		this.regionCollapseBtns.clear();
-
-		for (const btn of this.regionRestoreBtns.values()) {
-			btn.remove();
-		}
-		this.regionRestoreBtns.clear();
-
-		for (const info of this.regionBranches.values()) {
-			const el = info.branchItem.containerEl;
-			if (el) {
-				el.classList.remove('wn-immersive-region-collapsed');
-				const handle = this.getRegionResizeHandle(info.region, el);
-				if (handle) {
-					handle.classList.remove('wn-immersive-handle-hidden');
-				}
-			}
-		}
-		this.regionBranches.clear();
+		clearRegionControlsOp(this.getRegionContext());
 	}
 
 	private updateImmersiveNovelTitle(file: TFile): void {
@@ -3392,88 +2583,11 @@ export class ImmersiveModeManager {
 		activeFile: TFile,
 		restorePosition?: PersistedManuscriptPosition
 	): boolean {
-		if (this.isShuttingDownOrDestroyed || !this.manuscriptManager) return false;
-		if (this.manuscriptController) {
-			this.manuscriptController.unmountSync();
-			this.manuscriptController = null;
-		}
-		const controller = new ImmersiveManuscriptController({
-			app: this.app,
-			manuscriptManager: this.manuscriptManager,
-			cacheManager: this.plugin.cacheManager,
-			onProgrammaticOpenStart: () => {
-				this.isProgrammaticMainOpen = true;
-			},
-			onProgrammaticOpenEnd: () => {
-				this.isProgrammaticMainOpen = false;
-			},
-			onActiveChapterChanged: (file, workChanged) => {
-				this.updateImmersiveNovelTitle(file);
-				if (this.sessionMode === 'mobile') {
-					if (workChanged) {
-						const workPath = this.referenceManager.getWorkPath(file);
-						if (workPath !== this.currentMainWorkPath) {
-							this.currentMainWorkPath = workPath;
-							this.referenceSwitchSeq++;
-						}
-					}
-					void this.mobileController?.notifyMainChapterChanged(file, workChanged);
-				} else if (workChanged) {
-					const workPath = this.referenceManager.getWorkPath(file);
-					if (workPath !== this.currentMainWorkPath) {
-						this.currentMainWorkPath = workPath;
-						this.referenceSwitchSeq++;
-						void this.switchWorkReference(workPath);
-					}
-				}
-				this.refreshImmersiveChapterListViews();
-				this.refreshImmersiveChapterStatusViews();
-			},
-			onMainChapterInvalidated: () => {
-				if (!this.isShuttingDownOrDestroyed && this.isManuscriptModeActive()) {
-					this.scheduleManuscriptReconcile(this.layoutGeneration);
-				}
-			}
-		});
-		const mounted = controller.mount(mainLeaf, activeFile, restorePosition);
-		if (!mounted) {
-			return false;
-		}
-		this.manuscriptController = controller;
-		return true;
+		return mountManuscriptControllerOp(this.getManuscriptContext(), mainLeaf, activeFile, restorePosition);
 	}
 
 	public async navigateManuscriptChapter(file: TFile): Promise<void> {
-		if (this.isShuttingDownOrDestroyed || !this.isManuscriptModeActive() || this.isExiting || !this.manuscriptManager) return;
-		if (!this.manuscriptManager.isEligibleManuscriptChapter(file)) {
-			showPluginNotice(t('immersive.manuscript-nonchapter-blocked'));
-			return;
-		}
-		if (!this.manuscriptController) {
-			const mainLeaf = this.getMainEditorLeaf();
-			if (!mainLeaf) return;
-			this.isProgrammaticMainOpen = true;
-			const openOp = (async () => {
-				await mainLeaf.openFile(file, { active: true, state: { mode: 'source' } });
-			})();
-			this.pendingMainOpenPromise = openOp;
-			try {
-				await openOp;
-			} finally {
-				if (this.pendingMainOpenPromise === openOp) {
-					this.pendingMainOpenPromise = null;
-				}
-				this.isProgrammaticMainOpen = false;
-			}
-			if (this.isShuttingDownOrDestroyed || !this.isManuscriptModeActive() || this.isExiting) return;
-			this.mountManuscriptController(mainLeaf, file);
-			this.refreshImmersiveChapterListViews();
-			return;
-		}
-		await this.manuscriptController.requestChapterSwitch({
-			file,
-			scrollMode: 'chapter-start'
-		});
+		return navigateManuscriptChapterOp(this.getManuscriptContext(), file);
 	}
 
 	public handleManuscriptVisibleStatusesChanged(): void {
@@ -3495,124 +2609,7 @@ export class ImmersiveModeManager {
 	}
 
 	public handleManuscriptModeSettingChanged(enabled: boolean): Promise<boolean> {
-		if (this.isShuttingDownOrDestroyed) {
-			return Promise.resolve(false);
-		}
-		const requestGen = ++this.manuscriptSettingGeneration;
-		const run = this.manuscriptSettingPromise.catch(() => {}).then(async (): Promise<boolean> => {
-			if (this.isShuttingDownOrDestroyed || requestGen !== this.manuscriptSettingGeneration) {
-				return Boolean(this.plugin.settings.immersive?.manuscriptModeEnabled);
-			}
-			if (!this.isImmersiveActive || this.isExiting) {
-				return Boolean(enabled && this.plugin.settings.immersive?.manuscriptModeEnabled);
-			}
-
-			await Promise.allSettled([this.mainReconcilePromise]);
-			if (this.isShuttingDownOrDestroyed || !this.isImmersiveActive || this.isExiting || requestGen !== this.manuscriptSettingGeneration) {
-				return Boolean(this.plugin.settings.immersive?.manuscriptModeEnabled);
-			}
-
-			if (!enabled) {
-				if (this.manuscriptController) {
-					await this.manuscriptController.teardownAsync();
-					if (requestGen === this.manuscriptSettingGeneration) {
-						this.manuscriptController = null;
-					}
-				}
-				this.plugin.settings.immersive.manuscriptModeEnabled = false;
-				this.refreshImmersiveChapterListViews();
-				return false;
-			}
-
-			if (!this.manuscriptManager) {
-				this.plugin.settings.immersive.manuscriptModeEnabled = false;
-				await this.plugin.saveSettings();
-				return false;
-			}
-
-			const mainLeaf = this.getMainEditorLeaf();
-			if (!mainLeaf) {
-				this.plugin.settings.immersive.manuscriptModeEnabled = false;
-				await this.plugin.saveSettings();
-				return false;
-			}
-
-			const currentFile = this.getMainEditorFile();
-			const target = this.manuscriptManager.resolveEntryTarget(currentFile);
-			if (!target) {
-				if (requestGen === this.manuscriptSettingGeneration) {
-					this.plugin.settings.immersive.manuscriptModeEnabled = false;
-					await this.plugin.saveSettings();
-					showPluginNotice(t('immersive.manuscript-no-valid-chapter'));
-				}
-				return false;
-			}
-
-			const previousFile = currentFile;
-			const needsFileOpen = !currentFile || currentFile.path !== target.file.path || mainLeaf.view?.getViewType?.() !== 'markdown';
-			if (needsFileOpen) {
-				this.isProgrammaticMainOpen = true;
-				const openOp = (async () => {
-					await mainLeaf.openFile(target.file, { active: true, state: { mode: 'source' } });
-				})();
-				this.pendingMainOpenPromise = openOp;
-				try {
-					await openOp;
-				} catch (openError) {
-					Logger.error('[ImmersiveModeManager] 开启原稿模式打开目标章节失败:', openError);
-					if (requestGen === this.manuscriptSettingGeneration && !this.isShuttingDownOrDestroyed) {
-						this.plugin.settings.immersive.manuscriptModeEnabled = false;
-						await this.plugin.saveSettings();
-						showPluginNotice(t('immersive.manuscript-open-failed'));
-						this.refreshImmersiveChapterListViews();
-					}
-					return false;
-				} finally {
-					if (this.pendingMainOpenPromise === openOp) {
-						this.pendingMainOpenPromise = null;
-					}
-					this.isProgrammaticMainOpen = false;
-				}
-			}
-
-			if (
-				this.isShuttingDownOrDestroyed ||
-				!this.isImmersiveActive ||
-				this.isExiting ||
-				requestGen !== this.manuscriptSettingGeneration ||
-				!this.plugin.settings.immersive?.manuscriptModeEnabled
-			) {
-				return Boolean(this.plugin.settings.immersive?.manuscriptModeEnabled);
-			}
-
-			this.updateImmersiveNovelTitle(target.file);
-			const mounted = this.mountManuscriptController(mainLeaf, target.file, target.position);
-			if (!mounted) {
-				if (requestGen === this.manuscriptSettingGeneration && !this.isShuttingDownOrDestroyed) {
-					this.plugin.settings.immersive.manuscriptModeEnabled = false;
-					await this.plugin.saveSettings();
-					if (needsFileOpen && previousFile && (mainLeaf.view as MarkdownView | undefined)?.file?.path !== previousFile.path) {
-						this.isProgrammaticMainOpen = true;
-						try {
-							await mainLeaf.openFile(previousFile, { active: true, state: { mode: 'source' } });
-							this.updateImmersiveNovelTitle(previousFile);
-						} catch (restoreErr) {
-							Logger.warn('[ImmersiveModeManager] 挂载失败后恢复原非章节视图失败:', restoreErr);
-						} finally {
-							this.isProgrammaticMainOpen = false;
-						}
-					}
-					showPluginNotice(t('immersive.manuscript-mount-failed'));
-					this.refreshImmersiveChapterListViews();
-				}
-				return false;
-			}
-
-			this.refreshImmersiveChapterListViews();
-			return true;
-		});
-		this.manuscriptSettingPromise = run.then(() => undefined, () => undefined);
-		return run;
+		return handleManuscriptModeSettingChangedOp(this.getManuscriptContext(), enabled);
 	}
 
 	private triggerManuscriptExitAsync(generation: number): void {
@@ -3656,167 +2653,16 @@ export class ImmersiveModeManager {
 		this.mainReconcilePromise = next;
 	}
 
+
 	private async reconcileMainManuscriptState(generation: number): Promise<void> {
-		if (this.isShuttingDownOrDestroyed || !this.isReferenceSessionCurrent(generation) || !this.isManuscriptModeActive() || !this.manuscriptManager) {
-			return;
-		}
-		const mainLeaf = this.getMainEditorLeaf();
-		if (!mainLeaf) return;
-
-		// 检查主叶子是否仍在工作区（若被切为非 markdown 视图，恢复/回退）
-		let mainLeafAttached = true;
-		if (typeof this.app.workspace.iterateAllLeaves === 'function') {
-			mainLeafAttached = false;
-			this.app.workspace.iterateAllLeaves(leaf => {
-				if (leaf === mainLeaf) mainLeafAttached = true;
-			});
-		}
-
-		const viewType = mainLeaf.view?.getViewType?.();
-		if (!mainLeafAttached || viewType !== 'markdown') {
-			this.manuscriptController?.unmountSync();
-			this.manuscriptController = null;
-			if (!mainLeafAttached) return;
-
-			const fallback = this.manuscriptManager.resolveNonChapterFallback(this.currentMainWorkPath);
-			if (!fallback) {
-				showPluginNotice(t('immersive.manuscript-no-valid-chapter'));
-				this.triggerManuscriptExitAsync(generation);
-				return;
-			}
-			showPluginNotice(t('immersive.manuscript-nonchapter-blocked'));
-			this.isProgrammaticMainOpen = true;
-			const openOp = (async () => {
-				await mainLeaf.setViewState({
-					type: 'markdown',
-					state: { file: fallback.file.path, mode: 'source' },
-					active: true
-				});
-			})();
-			this.pendingMainOpenPromise = openOp;
-			try {
-				await openOp;
-			} catch (err) {
-				Logger.error('[ImmersiveModeManager] 恢复主编辑器 Markdown 视图失败:', err);
-				showPluginNotice(t('immersive.manuscript-open-failed'));
-				return;
-			} finally {
-				if (this.pendingMainOpenPromise === openOp) {
-					this.pendingMainOpenPromise = null;
-				}
-				this.isProgrammaticMainOpen = false;
-			}
-			if (this.isShuttingDownOrDestroyed || !this.isReferenceSessionCurrent(generation)) return;
-			this.updateImmersiveNovelTitle(fallback.file);
-			this.mountManuscriptController(mainLeaf, fallback.file, fallback.position);
-			this.refreshImmersiveChapterListViews();
-			return;
-		}
-
-		const mainFile = (mainLeaf.view as MarkdownView).file;
-		if (!this.manuscriptManager.isEligibleManuscriptChapter(mainFile)) {
-			mainLeaf.containerEl?.classList?.add('wn-manuscript-redirecting');
-			showPluginNotice(t('immersive.manuscript-nonchapter-blocked'));
-			try {
-				if (this.manuscriptController && this.manuscriptController.isMounted()) {
-					const restored = await this.manuscriptController.restoreLastValidChapter();
-					if (restored) return;
-				}
-				if (this.isShuttingDownOrDestroyed || !this.isReferenceSessionCurrent(generation)) return;
-				const fallback = this.manuscriptManager.resolveNonChapterFallback(this.currentMainWorkPath);
-				if (fallback) {
-					this.isProgrammaticMainOpen = true;
-					const openOp = (async () => {
-						await mainLeaf.openFile(fallback.file, { active: true, state: { mode: 'source' } });
-					})();
-					this.pendingMainOpenPromise = openOp;
-					try {
-						await openOp;
-					} catch (err) {
-						Logger.error('[ImmersiveModeManager] 恢复原稿章节失败:', err);
-						showPluginNotice(t('immersive.manuscript-open-failed'));
-						return;
-					} finally {
-						if (this.pendingMainOpenPromise === openOp) {
-							this.pendingMainOpenPromise = null;
-						}
-						this.isProgrammaticMainOpen = false;
-					}
-					if (this.isShuttingDownOrDestroyed || !this.isReferenceSessionCurrent(generation)) return;
-					this.updateImmersiveNovelTitle(fallback.file);
-					this.mountManuscriptController(mainLeaf, fallback.file, fallback.position);
-					this.refreshImmersiveChapterListViews();
-					this.refreshImmersiveChapterStatusViews();
-				} else {
-					showPluginNotice(t('immersive.manuscript-no-valid-chapter'));
-					this.manuscriptController?.unmountSync();
-					this.manuscriptController = null;
-					this.triggerManuscriptExitAsync(generation);
-				}
-			} finally {
-				mainLeaf.containerEl?.classList?.remove('wn-manuscript-redirecting');
-			}
-			return;
-		}
-
-		if (mainFile && mainFile.path !== this.manuscriptController?.getActiveFilePath()) {
-			this.updateImmersiveNovelTitle(mainFile);
-			if (this.manuscriptController && this.manuscriptController.isMounted()) {
-				await this.manuscriptController.syncWithActiveChapter(mainFile);
-			} else {
-				this.mountManuscriptController(mainLeaf, mainFile);
-			}
-			this.refreshImmersiveChapterListViews();
-			this.refreshImmersiveChapterStatusViews();
-		}
+		return reconcileMainManuscriptStateOp(this.getManuscriptContext(), generation);
 	}
 
 	private refreshImmersiveChapterListViews(): number {
-		const seenLeaves = new Set<WorkspaceLeaf>();
-		const views = new Set<{ refresh?: () => Promise<void> | void }>();
-		let deferredScheduled = 0;
-		const collectLeaf = (leaf: WorkspaceLeaf | null | undefined) => {
-			if (!leaf || seenLeaves.has(leaf)) return;
-			seenLeaves.add(leaf);
-			const view = leaf.view as { refresh?: () => Promise<void> | void; getViewType?: () => string } | undefined;
-			if (typeof view?.refresh === 'function') {
-				views.add(view);
-			} else if (typeof leaf.loadIfDeferred === 'function') {
-				deferredScheduled++;
-				void leaf.loadIfDeferred().then(() => {
-					const loadedView = leaf.view as { refresh?: () => Promise<void> | void } | undefined;
-					if (typeof loadedView?.refresh === 'function') {
-						void loadedView.refresh();
-					}
-				}).catch(() => { /* ignored */ });
-			}
-		};
-
-		const leaves = this.app.workspace.getLeavesOfType?.(VIEW_TYPES.IMMERSIVE_CHAPTER_LIST) ?? [];
-		for (const leaf of leaves) {
-			collectLeaf(leaf);
-		}
-		for (const leaf of this.createdImmersiveLeaves) {
-			const viewType = leaf.view?.getViewType?.() ?? leaf.getViewState?.()?.type;
-			if (viewType === VIEW_TYPES.IMMERSIVE_CHAPTER_LIST) {
-				collectLeaf(leaf);
-			}
-		}
-		collectLeaf(this.mobileController?.getDirectoryLeaf());
-
-		for (const view of views) {
-			void view.refresh?.();
-		}
-		return views.size + deferredScheduled;
+		return refreshImmersiveChapterListViewsOp(this.getManuscriptContext());
 	}
 
 	private refreshImmersiveChapterStatusViews(): void {
-		const leaves = this.app.workspace.getLeavesOfType?.(VIEW_TYPES.IMMERSIVE_CHAPTER_STATUS) ?? [];
-		for (const leaf of leaves) {
-			const view = leaf.view as { updateData?: (immediate?: boolean, force?: boolean) => Promise<void> | void } | undefined;
-			if (typeof view?.updateData === 'function') {
-				void view.updateData(true);
-			}
-		}
+		refreshImmersiveChapterStatusViewsOp(this.getManuscriptContext());
 	}
 }

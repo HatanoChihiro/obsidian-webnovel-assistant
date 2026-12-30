@@ -1,4 +1,5 @@
 import { requestUrl, type App, type RequestUrlParam, type RequestUrlResponse } from 'obsidian';
+import { cloudHttpRequest, type CloudHttpRetryOptions } from './cloud/cloudHttpRequest';
 import type { FastNoteSyncSnapshotSettings } from '../types/settings';
 import { Logger } from '../utils/Logger';
 
@@ -57,11 +58,12 @@ export function normalizeFastNoteSyncServerUrl(rawUrl: string): string | null {
  */
 export function resolveFastNoteSyncConfig(
 	settings: FastNoteSyncSnapshotSettings | undefined,
-	defaultVaultName: string
+	defaultVaultName: string,
+	secretApiToken?: string
 ): FastNoteSyncResolvedConfig | null {
 	if (!settings) return null;
 	const serverUrl = normalizeFastNoteSyncServerUrl(settings.serverUrl ?? '');
-	const apiToken = (settings.apiToken ?? '').trim();
+	const apiToken = (secretApiToken ?? '').trim() || (settings.apiToken ?? '').trim();
 	const vaultName = (settings.vaultName ?? '').trim() || defaultVaultName.trim();
 	if (!serverUrl || !apiToken || !vaultName) {
 		return null;
@@ -219,10 +221,19 @@ function parseEnvelope(response: Pick<RequestUrlResponse, 'status' | 'text' | 'j
 
 export class FastNoteSyncSnapshotClient {
 	private requester: FastNoteSyncRequester;
+	private retryOptions: Pick<CloudHttpRetryOptions, 'timeoutMs' | 'maxRetries' | 'baseDelayMs'>;
 	private contentCache = new Map<string, string>();
 
-	constructor(requester?: FastNoteSyncRequester) {
+	constructor(
+		requester?: FastNoteSyncRequester,
+		retryOptions?: Pick<CloudHttpRetryOptions, 'timeoutMs' | 'maxRetries' | 'baseDelayMs'>
+	) {
 		this.requester = requester ?? ((params) => requestUrl(params));
+		this.retryOptions = {
+			timeoutMs: retryOptions?.timeoutMs,
+			maxRetries: retryOptions?.maxRetries ?? (requester ? 0 : 2),
+			baseDelayMs: retryOptions?.baseDelayMs,
+		};
 	}
 
 	public clearCache(): void {
@@ -275,12 +286,12 @@ export class FastNoteSyncSnapshotClient {
 				pageSize: String(pageSize)
 			});
 			const url = `${config.serverUrl}/api/note/histories?${query.toString()}`;
-			const response = await this.requester({
+			const response = await cloudHttpRequest(this.requester, {
 				url,
 				method: 'GET',
 				headers: this.getHeaders(config),
 				throw: false
-			});
+			}, this.retryOptions);
 
 			let data: unknown;
 			try {
@@ -401,12 +412,12 @@ export class FastNoteSyncSnapshotClient {
 			vault: config.vaultName
 		});
 		const url = `${config.serverUrl}/api/note/history?${query.toString()}`;
-		const response = await this.requester({
+		const response = await cloudHttpRequest(this.requester, {
 			url,
 			method: 'GET',
 			headers: this.getHeaders(config),
 			throw: false
-		});
+		}, this.retryOptions);
 
 		const { data } = parseEnvelope(response);
 		if (typeof data === 'string') {
@@ -442,12 +453,12 @@ export class FastNoteSyncSnapshotClient {
 				pageSize: '1'
 			});
 			const url = `${config.serverUrl}/api/note/histories?${query.toString()}`;
-			const response = await this.requester({
+			const response = await cloudHttpRequest(this.requester, {
 				url,
 				method: 'GET',
 				headers: this.getHeaders(config),
 				throw: false
-			});
+			}, this.retryOptions);
 			parseEnvelope(response);
 			return { ok: true };
 		} catch (err) {

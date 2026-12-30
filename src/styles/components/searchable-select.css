@@ -51,7 +51,7 @@ body.is-phone .setting-item-control > .wn-searchable-select {
 .wn-searchable-select.is-disabled .wn-searchable-select-input,
 .wn-searchable-select-input:disabled {
 	opacity: 0.55;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 .wn-searchable-select.is-compact .wn-searchable-select-input {
@@ -78,7 +78,7 @@ body.is-phone .setting-item-control > .wn-searchable-select {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	box-shadow: none;
 }
 
@@ -168,7 +168,7 @@ body.is-phone .setting-item-control > .wn-searchable-select {
 	font-size: 0.85em;
 	line-height: 1.35;
 	text-align: left;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	box-shadow: none;
 }
 

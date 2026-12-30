@@ -52,14 +52,14 @@
 }
 
 .wn-immersive-top-bar-right button.wn-immersive-exit-btn {
-	background: color-mix(in srgb, var(--text-on-accent) 10%, transparent);
+	background: color-mix(in srgb, var(--wn-immersive-topbar-color, var(--text-on-accent)) 10%, transparent);
 	box-shadow: none;
-	color: var(--text-on-accent);
-	border: 1px solid color-mix(in srgb, var(--text-on-accent) 30%, transparent);
+	color: var(--wn-immersive-topbar-color, var(--text-on-accent));
+	border: 1px solid color-mix(in srgb, var(--wn-immersive-topbar-color, var(--text-on-accent)) 30%, transparent);
 	padding: 4px 12px;
 	height: auto;
 	border-radius: 6px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-size: 0.85em;
 	opacity: 0;
 	transition: all 0.3s ease;
@@ -67,8 +67,14 @@
 
 .wn-immersive-top-bar-right button.wn-immersive-exit-btn:hover {
 	opacity: 1;
-	background: color-mix(in srgb, var(--text-on-accent) 25%, transparent);
+	background: color-mix(in srgb, var(--wn-immersive-topbar-color, var(--text-on-accent)) 25%, transparent);
 	box-shadow: none;
+}
+
+.wn-immersive-top-bar-right button.wn-immersive-exit-btn:focus-visible {
+	opacity: 1;
+	outline: 2px solid var(--wn-immersive-topbar-color, var(--text-on-accent));
+	outline-offset: 1px;
 }
 
 /* Automatically show tooltip when mouse approaches right area */

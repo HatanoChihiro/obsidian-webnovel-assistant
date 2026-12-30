@@ -145,7 +145,7 @@ body.wn-immersive-mode-active .workspace-leaf.wn-immersive-reference-view .view-
 	color: var(--text-muted);
 	padding: 4px;
 	border-radius: var(--radius-s);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	display: flex;
 	align-items: center;
 	justify-content: center;

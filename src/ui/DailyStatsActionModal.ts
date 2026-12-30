@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import { Modal, Setting, type App } from 'obsidian';
 import { t } from '../i18n';
 import { applyDestructiveButtonStyle, getDestructiveButtonClass } from '../utils/ui';
@@ -102,12 +102,12 @@ export class DailyStatsActionModal extends Modal {
 	private submitCorrection(): void {
 		const value = this.correctedWords.trim();
 		if (!/^-?\d+$/.test(value)) {
-			showPluginNotice(t('notice.daily-stats-invalid-words'));
+			showWarningNotice(t('notice.daily-stats-invalid-words'));
 			return;
 		}
 		const words = Number(value);
 		if (!Number.isSafeInteger(words)) {
-			showPluginNotice(t('notice.daily-stats-invalid-words'));
+			showWarningNotice(t('notice.daily-stats-invalid-words'));
 			return;
 		}
 		this.submit({ type: 'correct-words', words });

@@ -330,6 +330,9 @@ export class MobileImmersiveController {
 	private viewportCleanup: (() => void) | null = null;
 	private lastViewportHeight = 0;
 	private lastViewportWidth = 0;
+	private lastViewportTop = -1;
+	private lastViewportLeft = -1;
+	private lastKeyboardInset = -1;
 	private lastTopBarHeight = 0;
 	private createdLeaves = new Set<WorkspaceLeaf>();
 	private pendingRetiredRefs: Array<{ leaf: WorkspaceLeaf; pendingOp: Promise<void> }> = [];
@@ -1593,10 +1596,15 @@ export class MobileImmersiveController {
 	// Viewport, Virtual Keyboard & Geometry Clamp
 	// ==========================================
 
+	private scheduleViewportMetricsSync(refreshEditor = true): void {
+		if (this.isDisposed || !this.isMounted) return;
+		this.syncViewportMetrics(refreshEditor);
+	}
+
 	private bindViewportListeners(): void {
 		this.unbindViewportListeners();
 		const onViewportChange = () => {
-			this.syncViewportMetrics(true);
+			this.scheduleViewportMetricsSync(true);
 		};
 		const vv = this.ownerWindow.visualViewport;
 		vv?.addEventListener('resize', onViewportChange);
@@ -1609,7 +1617,7 @@ export class MobileImmersiveController {
 		let topBarObserver: ResizeObserver | null = null;
 		if (RO && this.topBarEl) {
 			topBarObserver = new RO(() => {
-				this.syncViewportMetrics(true);
+				this.scheduleViewportMetricsSync(true);
 			});
 			topBarObserver.observe(this.topBarEl);
 		}
@@ -1686,8 +1694,8 @@ export class MobileImmersiveController {
 		return { left, top, width, height, keyboardInset };
 	}
 
-	private getTopBarHeight(): number {
-		const safeTop = this.readSafeAreaInsets().top;
+	private getTopBarHeight(precomputedInsets?: { top: number; right: number; bottom: number; left: number }): number {
+		const safeTop = (precomputedInsets ?? this.readSafeAreaInsets()).top;
 		const hasStatsRow = this.getSelectedDashboardItems().length > 0;
 		const row1Min = this.fullscreenHandle?.isNativeFullscreen
 			? Math.max(36, safeTop)
@@ -1706,10 +1714,14 @@ export class MobileImmersiveController {
 		return Math.max(minRequired, measured);
 	}
 
-	private getAuxViewportRect(): MobileAuxViewportRect {
-		const metrics = this.readViewportMetrics();
-		const topBarHeight = this.getTopBarHeight();
-		const insets = this.readSafeAreaInsets();
+	private getAuxViewportRect(precomputed?: {
+		metrics: ViewportMetrics;
+		insets: { top: number; right: number; bottom: number; left: number };
+		topBarHeight: number;
+	}): MobileAuxViewportRect {
+		const metrics = precomputed?.metrics ?? this.readViewportMetrics();
+		const insets = precomputed?.insets ?? this.readSafeAreaInsets();
+		const topBarHeight = precomputed?.topBarHeight ?? this.getTopBarHeight(insets);
 		const innerW = typeof this.ownerWindow.innerWidth === 'number' && this.ownerWindow.innerWidth > 0
 			? this.ownerWindow.innerWidth : metrics.left + metrics.width;
 		const innerH = typeof this.ownerWindow.innerHeight === 'number' && this.ownerWindow.innerHeight > 0
@@ -1741,9 +1753,10 @@ export class MobileImmersiveController {
 		return this.isTabletTier() && this.auxState.isDocked && this.auxState.isOpen && !this.auxState.isMinimized;
 	}
 
-	private computeClampedAuxRect(): MobileAuxPanelRect {
+	private computeClampedAuxRect(viewportOverride?: MobileAuxViewportRect): MobileAuxPanelRect {
+		const viewport = viewportOverride ?? this.getAuxViewportRect();
 		if (this.isAuxDocked()) {
-			return clampTabletDockedAuxPanelGeometry(this.auxState.width, this.getAuxViewportRect());
+			return clampTabletDockedAuxPanelGeometry(this.auxState.width, viewport);
 		}
 		return clampMobileAuxPanelGeometry(
 			{
@@ -1752,22 +1765,32 @@ export class MobileImmersiveController {
 				width: this.auxState.width,
 				height: this.auxState.height
 			},
-			this.getAuxViewportRect(),
+			viewport,
 			{ isMinimized: this.auxState.isMinimized }
 		);
 	}
 
 	private applyRectToAuxPanel(rect: MobileAuxPanelRect): void {
+		const prevRect = this.renderedAuxRect;
+		const rectUnchanged = Boolean(
+			prevRect &&
+			prevRect.x === rect.x &&
+			prevRect.y === rect.y &&
+			prevRect.width === rect.width &&
+			prevRect.height === rect.height
+		);
 		this.renderedAuxRect = rect;
 		const dockWidth = this.isAuxDocked()
 			? Math.max(rect.width, (this.ownerWindow.innerWidth || rect.x + rect.width) - rect.x)
 			: 0;
-		this.ownerDocument.body.setCssProps({ '--wn-immersive-mobile-dock-width': `${dockWidth}px` });
-		if (dockWidth !== this.lastDockWidth) {
-			this.lastDockWidth = dockWidth;
-			this.refreshMainEditorLayout(this.activeGesture?.mode !== 'resize');
+		if (prevRect === null || dockWidth !== this.lastDockWidth) {
+			this.ownerDocument.body.setCssProps({ '--wn-immersive-mobile-dock-width': `${dockWidth}px` });
+			if (dockWidth !== this.lastDockWidth) {
+				this.lastDockWidth = dockWidth;
+				this.refreshMainEditorLayout(this.activeGesture?.mode !== 'resize');
+			}
 		}
-		if (!this.auxPanelEl) return;
+		if (!this.auxPanelEl || rectUnchanged) return;
 		this.auxPanelEl.setCssStyles({
 			left: `${rect.x}px`,
 			top: `${rect.y}px`,
@@ -1776,8 +1799,8 @@ export class MobileImmersiveController {
 		});
 	}
 
-	private applyAuxPanelGeometry(): void {
-		const clamped = this.computeClampedAuxRect();
+	private applyAuxPanelGeometry(viewportOverride?: MobileAuxViewportRect): void {
+		const clamped = this.computeClampedAuxRect(viewportOverride);
 		// 仅更新实际渲染位置/尺寸，不修改 auxState 中的用户首选尺寸
 		this.applyRectToAuxPanel(clamped);
 	}
@@ -1785,28 +1808,43 @@ export class MobileImmersiveController {
 	public syncViewportMetrics(refreshEditor = true): void {
 		if (this.isDisposed || !this.isMounted) return;
 		const metrics = this.readViewportMetrics();
-		const topBarHeight = this.getTopBarHeight();
+		const insets = this.readSafeAreaInsets();
+		const topBarHeight = this.getTopBarHeight(insets);
+		const auxViewport = this.getAuxViewportRect({ metrics, insets, topBarHeight });
 
-		this.ownerDocument.body.setCssProps({
-			'--wn-immersive-mobile-viewport-top': `${metrics.top}px`,
-			'--wn-immersive-mobile-viewport-left': `${metrics.left}px`,
-			'--wn-immersive-mobile-viewport-width': `${metrics.width}px`,
-			'--wn-immersive-mobile-viewport-height': `${metrics.height}px`,
-			'--wn-immersive-mobile-keyboard-inset': `${metrics.keyboardInset}px`,
-			'--wn-immersive-mobile-topbar-height': `${topBarHeight}px`
-		});
+		const metricsChanged =
+			metrics.top !== this.lastViewportTop ||
+			metrics.left !== this.lastViewportLeft ||
+			metrics.width !== this.lastViewportWidth ||
+			metrics.height !== this.lastViewportHeight ||
+			metrics.keyboardInset !== this.lastKeyboardInset ||
+			topBarHeight !== this.lastTopBarHeight;
 
-		if (this.activeGesture?.viewport) this.activeGesture.viewport = this.getAuxViewportRect();
+		if (metricsChanged) {
+			this.ownerDocument.body.setCssProps({
+				'--wn-immersive-mobile-viewport-top': `${metrics.top}px`,
+				'--wn-immersive-mobile-viewport-left': `${metrics.left}px`,
+				'--wn-immersive-mobile-viewport-width': `${metrics.width}px`,
+				'--wn-immersive-mobile-viewport-height': `${metrics.height}px`,
+				'--wn-immersive-mobile-keyboard-inset': `${metrics.keyboardInset}px`,
+				'--wn-immersive-mobile-topbar-height': `${topBarHeight}px`
+			});
+		}
+
+		if (this.activeGesture?.viewport) this.activeGesture.viewport = auxViewport;
 
 		// 即使面板已锁定，旋转/缩放/软键盘弹出时也必须重新约束以确保控件可达且不覆盖首选尺寸
-		this.applyAuxPanelGeometry();
+		this.applyAuxPanelGeometry(auxViewport);
 
 		const dimensionsChanged =
 			metrics.height !== this.lastViewportHeight ||
 			metrics.width !== this.lastViewportWidth ||
 			topBarHeight !== this.lastTopBarHeight;
+		this.lastViewportTop = metrics.top;
+		this.lastViewportLeft = metrics.left;
 		this.lastViewportHeight = metrics.height;
 		this.lastViewportWidth = metrics.width;
+		this.lastKeyboardInset = metrics.keyboardInset;
 		this.lastTopBarHeight = topBarHeight;
 
 		if (refreshEditor && dimensionsChanged) {

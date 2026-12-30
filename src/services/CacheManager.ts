@@ -1,5 +1,5 @@
-import { showPluginNotice } from './PluginNoticeService';
-import type { TFile, Vault } from 'obsidian';
+import { showPluginNotice, showWarningNotice } from './PluginNoticeService';
+import type { TAbstractFile, TFile, Vault } from 'obsidian';
 import { ChapterSorter } from './ChapterSorter';
 import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 import { PLATFORM_DELAYS } from '../constants';
@@ -94,6 +94,7 @@ export class CacheManager {
 
 		try {
 			let cacheData: CacheData | undefined;
+			let preSerializedCache: string | undefined;
 			let shouldPersistMigration = false;
 			const adapter = this.plugin.app.vault.adapter;
 
@@ -106,6 +107,7 @@ export class CacheManager {
 				const parsed = JSON.parse(content) as Record<string, unknown>;
 				if (parsed && typeof parsed === 'object' && typeof parsed.version === 'number' && typeof parsed.timestamp === 'number' && Array.isArray(parsed.entries)) {
 					cacheData = parsed as unknown as CacheData;
+					preSerializedCache = content;
 				}
 			} else {
 				const data = await this.plugin.loadData() as { cacheData?: CacheData } | null;
@@ -133,7 +135,7 @@ export class CacheManager {
 			this.cacheEpoch++;
 			this.markAllActiveReadsStale();
 			this.cache = new Map(cacheData.entries);
-			this.store.markClean(cacheData);
+			this.store.markClean(cacheData, preSerializedCache);
 
 			if (shouldPersistMigration) {
 				this.markCacheDirty();
@@ -439,6 +441,24 @@ export class CacheManager {
 	}
 
 	/**
+	 * 移除指定文件夹及其所有子文件夹的缓存条目（仅移除 isFolder: true 条目）
+	 */
+	invalidateFolderEntries(folderPath: string): number {
+		const prefix = folderPath.endsWith('/') ? folderPath : `${folderPath}/`;
+		let removed = 0;
+		for (const [path, entry] of Array.from(this.cache.entries())) {
+			if (entry.isFolder && (path === folderPath || path.startsWith(prefix))) {
+				this.cache.delete(path);
+				removed++;
+			}
+		}
+		if (removed > 0) {
+			this.markCacheDirty();
+		}
+		return removed;
+	}
+
+	/**
 	 * 清空所有缓存
 	 */
 	clearCache(): void {
@@ -577,6 +597,31 @@ export class CacheManager {
 		return false;
 	}
 
+	public isFileInLoreFolder(file: TAbstractFile): boolean {
+		if (!this._loreCandidatesCache) {
+			this._loreCandidatesCache = new Set<string>();
+			this._loreCandidatesCache.add(this.plugin.settings.loreFolderName || getDefaultFileName("loreFolderName"));
+			for (const name of getDefaultFileNameCandidates("loreFolderName")) this._loreCandidatesCache.add(name);
+		}
+
+		const path = file.path || "";
+		if (!path) return false;
+		const segments = path.split("/");
+		const isFolder = !("extension" in file);
+
+		for (const lorePath of this._loreCandidatesCache) {
+			if (!lorePath) continue;
+			if (path.includes(`/${lorePath}/`) || path.startsWith(`${lorePath}/`)) {
+				return true;
+			}
+			if (isFolder && (path === lorePath || path.endsWith(`/${lorePath}`) || segments.includes(lorePath))) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	isEligibleForChapterList(file: TFile): boolean {
 		if (!this.isFileInWorkspace(file)) return false;
 		if (file.basename.includes("_合并章节")) return false;
@@ -589,16 +634,9 @@ export class CacheManager {
 			return false;
 		}
 
-		if (!this._loreCandidatesCache) {
-			this._loreCandidatesCache = new Set<string>();
-			this._loreCandidatesCache.add(this.plugin.settings.loreFolderName || getDefaultFileName("loreFolderName"));
-			for (const name of getDefaultFileNameCandidates("loreFolderName")) this._loreCandidatesCache.add(name);
-		}
-
-		for (const lorePath of this._loreCandidatesCache) {
-			if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
-				return false;
-			}
+		// 设定文件夹下的文件默认不认定为章节，除非用户主动设为例外
+		if (this.isFileInLoreFolder(file)) {
+			return this.isFileInStrictChapterException(file);
 		}
 
 		if (
@@ -720,7 +758,7 @@ export class CacheManager {
 			console.error("[Plugin] 缓存构建失败:", error);
 			this.plugin.settings.showExplorerCounts = false;
 			await this.plugin.saveSettings();
-			showPluginNotice(
+			showWarningNotice(
 				t("notice.explorer-cache-failed", { error: error instanceof Error ? error.message : String(error) }),
 				10000
 			);

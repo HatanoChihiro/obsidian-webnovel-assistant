@@ -30,7 +30,7 @@
 	border-radius: 6px;
 	border: 1px solid var(--background-modifier-border);
 	background-color: var(--background-secondary);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 

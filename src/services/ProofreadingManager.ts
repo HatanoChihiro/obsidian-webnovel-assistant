@@ -1,4 +1,4 @@
-import { TFile, TFolder, normalizePath, requestUrl, type App, type EventRef, type TAbstractFile } from 'obsidian';
+import { TFile, TFolder, normalizePath, type App, type EventRef, type TAbstractFile } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import type {
 	ProofreadingDiagnostic,
@@ -7,13 +7,38 @@ import type {
 	SensitiveWordEntry,
 	SynonymGroup,
 	BasicDictInfo,
-	DictUpdateResult,
-	DictValidationResult
+	DictUpdateResult
 } from '../types/proofreading';
 import { ACMatcher, resolveOverlaps } from './proofreading/AhoCorasick';
 import { extractMarkdownExclusions } from './proofreading/MarkdownExclusion';
 import { DeDiDeScanner } from './proofreading/DeDiDeRule';
 import { PunctuationScanner } from './proofreading/PunctuationRule';
+import {
+	resolveCategoryFileName,
+	validateBasicWrongWordsJson,
+	validateDeDiDeLexiconJson
+} from './proofreading/DictionaryValidators';
+import {
+	executeClearIgnoredOp,
+	executeIgnoreInstanceOp,
+	executeIgnoreWordOp,
+	executeUnignoreInstanceOp,
+	executeUnignoreWordOp,
+	getIgnoredInstancesOp,
+	isDiagnosticIgnoredOp,
+	syncIgnoredSetsOp,
+	type IgnoredRulesContext
+} from './proofreading/IgnoredRulesStore';
+import {
+	ensureDictDirOp,
+	executeUpdateBasicDictionaryOp,
+	executeUpdateDeDiDeLexiconOp,
+	loadBasicWrongWordsCacheOp,
+	loadDeDiDeLexiconCacheOp,
+	type RemoteDictUpdaterContext
+} from './proofreading/RemoteDictionaryUpdater';
+
+export { validateBasicWrongWordsJson, validateDeDiDeLexiconJson };
 import type { DeDiDeLexicon } from '../types/proofreading';
 import {
 	parseWrongWordsTable,
@@ -29,8 +54,7 @@ import {
 } from './proofreading/tableParser';
 import { Logger } from '../utils/Logger';
 import { getPluginDir } from '../utils/platform';
-import { BASIC_DICT_CONFIG, DEDIDE_DICT_CONFIG, DEFAULT_PROOFREADING_SETTINGS } from '../constants';
-import { computeDiagnosticContextFingerprint, isDiagnosticIgnored, type IgnoredContextDetails } from '../utils/proofreadingHelpers';
+import { computeDiagnosticContextFingerprint, type IgnoredContextDetails } from '../utils/proofreadingHelpers';
 import { getLocale, t } from '../i18n';
 
 export const DICT_FOLDER_NAME = '校对词典';
@@ -41,305 +65,6 @@ export const SYNONYMS_FILE = '近义词.md';
 export const SYNONYMS_FILE_EN = 'Synonyms.md';
 export const SENSITIVE_WORDS_FILE = '敏感词.md';
 export const SENSITIVE_WORDS_FILE_EN = 'Sensitive Words.md';
-
-/**
- * 严格校验基础错词库 JSON 格式与词条内容
- *
- * 校验规则：
- * 1. 结构必须为非数组对象；
- * 2. schemaVersion 必须为支持的版本（1）；
- * 3. dictionaryVersion 必须为非空字符串；
- * 4. updatedAt 必须为非空字符串；
- * 5. entries 必须为非空数组；
- * 6. 每条 entry 的 word、suggestion 必须为非空字符串且不超过 32 字符；
- * 7. word !== suggestion（禁止自映射）；
- * 8. description 必须为字符串且不超过 200 字符；
- * 9. 所有 word 必须唯一（禁止重复词条）；
- * 10. 计算 UTF-8 字节与条目数：超过阈值 (>1MB / >5000条) 时仅标记 isLarge 警告，绝不硬拒绝。
- */
-export function validateBasicWrongWordsJson(parsed: unknown, rawText?: string): DictValidationResult {
-	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-		return { valid: false, error: 'Dictionary data must be a JSON object' };
-	}
-
-	const obj = parsed as Record<string, unknown>;
-
-	if (typeof obj.schemaVersion !== 'number' || obj.schemaVersion !== BASIC_DICT_CONFIG.SUPPORTED_SCHEMA_VERSION) {
-		return { valid: false, error: `Unsupported schemaVersion: ${String(obj.schemaVersion)}` };
-	}
-
-	if (typeof obj.dictionaryVersion !== 'string' || obj.dictionaryVersion.trim() === '') {
-		return { valid: false, error: 'dictionaryVersion must be a non-empty string' };
-	}
-
-	if (typeof obj.updatedAt !== 'string' || obj.updatedAt.trim() === '') {
-		return { valid: false, error: 'updatedAt must be a non-empty string' };
-	}
-
-	if (obj.license !== undefined && typeof obj.license !== 'string') {
-		return { valid: false, error: 'license must be a string' };
-	}
-	if (obj.source !== undefined && typeof obj.source !== 'string') {
-		return { valid: false, error: 'source must be a string' };
-	}
-
-	if (!Array.isArray(obj.entries) || obj.entries.length === 0) {
-		return { valid: false, error: 'entries must be a non-empty array' };
-	}
-
-	const seenWords = new Set<string>();
-	const entries: WrongWordEntry[] = [];
-
-	const rawEntries: unknown[] = obj.entries;
-	for (let i = 0; i < rawEntries.length; i++) {
-		const item: unknown = rawEntries[i];
-		if (!item || typeof item !== 'object' || Array.isArray(item)) {
-			return { valid: false, error: `Entry at index ${i} must be an object` };
-		}
-
-		const e = item as Record<string, unknown>;
-
-		if (typeof e.word !== 'string' || e.word.trim() === '') {
-			return { valid: false, error: `Entry at index ${i} has empty or non-string word` };
-		}
-
-		if (e.word.length > BASIC_DICT_CONFIG.MAX_WORD_LENGTH) {
-			return { valid: false, error: `Entry "${e.word}" exceeds max word length of ${BASIC_DICT_CONFIG.MAX_WORD_LENGTH}` };
-		}
-
-		if (typeof e.suggestion !== 'string' || e.suggestion.trim() === '') {
-			return { valid: false, error: `Entry "${e.word}" has empty or non-string suggestion` };
-		}
-
-		if (e.suggestion.length > BASIC_DICT_CONFIG.MAX_WORD_LENGTH) {
-			return { valid: false, error: `Entry "${e.word}" suggestion exceeds max length of ${BASIC_DICT_CONFIG.MAX_WORD_LENGTH}` };
-		}
-
-		if (e.word === e.suggestion) {
-			return { valid: false, error: `Self-mapping entry detected for "${e.word}"` };
-		}
-
-		if (typeof e.description !== 'string') {
-			return { valid: false, error: `Entry "${e.word}" description must be a string` };
-		}
-
-		if (e.description.length > BASIC_DICT_CONFIG.MAX_DESCRIPTION_LENGTH) {
-			return { valid: false, error: `Entry "${e.word}" description exceeds max length of ${BASIC_DICT_CONFIG.MAX_DESCRIPTION_LENGTH}` };
-		}
-
-		if (seenWords.has(e.word)) {
-			return { valid: false, error: `Duplicate word detected: "${e.word}"` };
-		}
-
-		seenWords.add(e.word);
-		entries.push({
-			word: e.word,
-			suggestion: e.suggestion,
-			description: e.description
-		});
-	}
-
-	let byteSize = 0;
-	try {
-		const textToMeasure = rawText ?? JSON.stringify(parsed);
-		byteSize = new TextEncoder().encode(textToMeasure).length;
-	} catch {
-		byteSize = 0;
-	}
-
-	const isLarge = byteSize > BASIC_DICT_CONFIG.ADVISORY_BYTE_THRESHOLD || entries.length > BASIC_DICT_CONFIG.ADVISORY_COUNT_THRESHOLD;
-
-	return {
-		valid: true,
-		data: {
-			schemaVersion: obj.schemaVersion,
-			dictionaryVersion: obj.dictionaryVersion,
-			updatedAt: obj.updatedAt,
-			license: typeof obj.license === 'string' ? obj.license : undefined,
-			source: typeof obj.source === 'string' ? obj.source : undefined,
-			entries
-		},
-		isLarge,
-		byteSize,
-		count: entries.length
-	};
-}
-
-function validateStringArrayField(
-	rawVal: unknown,
-	key: string,
-	optional: boolean = false
-): { valid: true; list?: string[] } | { valid: false; error: string } {
-	if (rawVal === undefined && optional) {
-		return { valid: true, list: undefined };
-	}
-	if (!Array.isArray(rawVal)) {
-		return { valid: false, error: `Missing or invalid array: ${key}` };
-	}
-	const rawArray = rawVal as readonly unknown[];
-	const cleanList: string[] = [];
-	const seen = new Set<string>();
-	for (let i = 0; i < rawArray.length; i++) {
-		const item: unknown = rawArray[i];
-		if (typeof item !== 'string' || item.trim() === '') {
-			return { valid: false, error: `Array ${key} contains invalid empty or non-string element at index ${i}` };
-		}
-		const term = item.trim();
-		if (term.length > DEDIDE_DICT_CONFIG.MAX_TERM_LENGTH) {
-			return { valid: false, error: `Array ${key} contains an overlong term at index ${i}` };
-		}
-		if (seen.has(term)) {
-			return { valid: false, error: `Array ${key} contains duplicate term: ${term}` };
-		}
-		seen.add(term);
-		cleanList.push(term);
-	}
-	return { valid: true, list: cleanList };
-}
-
-/**
- * 严格校验的/地/得词典 JSON 格式与词条内容
- */
-export function validateDeDiDeLexiconJson(parsed: unknown, rawText?: string): DictValidationResult<DeDiDeLexicon> {
-	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-		return { valid: false, error: 'Lexicon data must be a JSON object' };
-	}
-
-	const obj = parsed as Record<string, unknown>;
-
-	if (typeof obj.schemaVersion !== 'number' || obj.schemaVersion !== DEDIDE_DICT_CONFIG.SUPPORTED_SCHEMA_VERSION) {
-		return { valid: false, error: `Unsupported schemaVersion: ${String(obj.schemaVersion)}` };
-	}
-
-	if (typeof obj.dictionaryVersion !== 'string' || obj.dictionaryVersion.trim() === '') {
-		return { valid: false, error: 'dictionaryVersion must be a non-empty string' };
-	}
-
-	if (typeof obj.updatedAt !== 'string' || obj.updatedAt.trim() === '') {
-		return { valid: false, error: 'updatedAt must be a non-empty string' };
-	}
-
-	if (obj.license !== undefined && typeof obj.license !== 'string') {
-		return { valid: false, error: 'license must be a string' };
-	}
-	if (obj.source !== undefined && typeof obj.source !== 'string') {
-		return { valid: false, error: 'source must be a string' };
-	}
-
-	const requiredArrays = [
-		'adverbialModifiers',
-		'actionVerbs',
-		'degreePredicates',
-		'degreeComplementPrefixes',
-		'degreeComplementAdjectives',
-		'degreeComplementPhrases',
-		'comparativeAdjectives',
-		'comparativeWords',
-		'nounLookaheadExclusions',
-		'attributiveAdjectives',
-		'attributiveNouns'
-	] as const;
-	const optionalArrays = [
-		'actionNominalFollowers'
-	] as const;
-	const allowedKeys = new Set<string>([
-		'schemaVersion',
-		'dictionaryVersion',
-		'updatedAt',
-		'license',
-		'source',
-		...requiredArrays,
-		...optionalArrays
-	]);
-	for (const key of Object.keys(obj)) {
-		if (!allowedKeys.has(key)) {
-			return { valid: false, error: `Unexpected field: ${key}` };
-		}
-	}
-
-	const sanitizedArrays: Record<string, string[]> = {};
-
-	for (const key of requiredArrays) {
-		const res = validateStringArrayField(obj[key], key, false);
-		if (!res.valid) {
-			return res;
-		}
-		if (res.list) {
-			sanitizedArrays[key] = res.list;
-		}
-	}
-
-	for (const key of optionalArrays) {
-		const res = validateStringArrayField(obj[key], key, true);
-		if (!res.valid) {
-			return res;
-		}
-		if (res.list) {
-			sanitizedArrays[key] = res.list;
-		}
-	}
-
-	let byteSize = 0;
-	try {
-		const textToMeasure = rawText ?? JSON.stringify(parsed);
-		byteSize = new TextEncoder().encode(textToMeasure).length;
-	} catch {
-		byteSize = 0;
-	}
-
-	const totalCount = requiredArrays.reduce((sum, k) => sum + (sanitizedArrays[k]?.length ?? 0), 0) +
-		(sanitizedArrays.actionNominalFollowers?.length ?? 0);
-	if (totalCount === 0) {
-		return { valid: false, error: 'Lexicon must contain at least one term' };
-	}
-	const allArrayLengths = [
-		...requiredArrays.map(k => sanitizedArrays[k]?.length ?? 0),
-		sanitizedArrays.actionNominalFollowers?.length ?? 0
-	];
-	const maxArrayLength = Math.max(...allArrayLengths);
-	const isLarge = byteSize > DEDIDE_DICT_CONFIG.ADVISORY_BYTE_THRESHOLD || maxArrayLength > DEDIDE_DICT_CONFIG.ADVISORY_COUNT_THRESHOLD;
-
-	const data: DeDiDeLexicon = {
-		schemaVersion: obj.schemaVersion,
-		dictionaryVersion: obj.dictionaryVersion,
-		updatedAt: obj.updatedAt,
-		license: typeof obj.license === 'string' ? obj.license : 'MIT',
-		source: typeof obj.source === 'string' ? obj.source : undefined,
-		adverbialModifiers: sanitizedArrays.adverbialModifiers || [],
-		actionVerbs: sanitizedArrays.actionVerbs || [],
-		actionNominalFollowers: sanitizedArrays.actionNominalFollowers,
-		degreePredicates: sanitizedArrays.degreePredicates || [],
-		degreeComplementPrefixes: sanitizedArrays.degreeComplementPrefixes || [],
-		degreeComplementAdjectives: sanitizedArrays.degreeComplementAdjectives || [],
-		degreeComplementPhrases: sanitizedArrays.degreeComplementPhrases || [],
-		comparativeAdjectives: sanitizedArrays.comparativeAdjectives || [],
-		comparativeWords: sanitizedArrays.comparativeWords || [],
-		nounLookaheadExclusions: sanitizedArrays.nounLookaheadExclusions || [],
-		attributiveAdjectives: sanitizedArrays.attributiveAdjectives || [],
-		attributiveNouns: sanitizedArrays.attributiveNouns || []
-	};
-
-	return {
-		valid: true,
-		data,
-		isLarge,
-		byteSize,
-		count: totalCount
-	};
-}
-
-function resolveCategoryFileName(
-	hasZh: boolean,
-	hasEn: boolean,
-	zhFile: string,
-	enFile: string,
-	establishedScheme: 'zh' | 'en'
-): string {
-	if (hasZh && !hasEn) return zhFile;
-	if (hasEn && !hasZh) return enFile;
-	if (hasZh && hasEn) return getLocale() === 'en' ? enFile : zhFile;
-	return establishedScheme === 'en' ? enFile : zhFile;
-}
 
 /**
  * 校对管理器 (ProofreadingManager)
@@ -480,166 +205,59 @@ export class ProofreadingManager {
 	/**
 	 * 同步设置中的已忽略词汇与上下文指纹至运行时内存 Set
 	 */
-	public syncIgnoredSets(): void {
-		if (this.isDisposed) return;
-		this.ignoredWordsSet.clear();
-		for (const w of this.plugin.settings.proofreading?.ignoredWords ?? []) {
-			if (w) this.ignoredWordsSet.add(w);
-		}
-
-		this.ignoredContextsSet.clear();
-		this.ignoredContextEntriesByOriginal.clear();
-		const contexts = this.plugin.settings.proofreading?.ignoredContexts;
-		if (contexts) {
-			for (const [key, entry] of Object.entries(contexts)) {
-				if (key) this.ignoredContextsSet.add(key);
-				if (entry && entry.original) {
-					let list = this.ignoredContextEntriesByOriginal.get(entry.original);
-					if (!list) {
-						list = [];
-						this.ignoredContextEntriesByOriginal.set(entry.original, list);
-					}
-					list.push({
-						original: entry.original,
-						ruleId: entry.ruleId,
-						prefix: entry.prefix,
-						suffix: entry.suffix
-					});
-				}
-			}
-		}
+	private getIgnoredRulesContext(): IgnoredRulesContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live facade keeps ignored rules state synced
+		const self = this;
+		return {
+			get isDisposed() { return self.isDisposed; },
+			ignoredWordsSet: this.ignoredWordsSet,
+			ignoredContextsSet: this.ignoredContextsSet,
+			ignoredContextEntriesByOriginal: this.ignoredContextEntriesByOriginal,
+			settings: this.plugin.settings,
+			saveSettings: () => this.plugin.saveSettings(),
+			notifyRefresh: () => this.notifyRefresh()
+		};
 	}
 
-	/**
-	 * 获取当前已忽略的词汇列表（副本）
-	 */
+	public syncIgnoredSets(): void {
+		syncIgnoredSetsOp(this.getIgnoredRulesContext());
+	}
+
 	public getIgnoredWords(): string[] {
 		return Array.from(this.ignoredWordsSet);
 	}
 
-	/**
-	 * 获取已忽略词汇数量
-	 */
 	public getIgnoredWordsCount(): number {
 		return this.ignoredWordsSet.size;
 	}
 
-	/**
-	 * 获取已忽略上下文语境数量
-	 */
 	public getIgnoredContextsCount(): number {
 		return this.ignoredContextsSet.size;
 	}
 
-	/**
-	 * 判断某项诊断是否已被忽略
-	 */
 	public isIgnored(
 		diag: ProofreadingDiagnostic,
 		contextFingerprint?: string,
 		contextDetails?: IgnoredContextDetails
 	): boolean {
-		const entries = this.ignoredContextEntriesByOriginal.get(diag.original);
-		return isDiagnosticIgnored(
-			diag.original,
-			contextFingerprint,
-			this.ignoredWordsSet,
-			this.ignoredContextsSet,
-			contextDetails,
-			entries
-		);
+		return isDiagnosticIgnoredOp(this.getIgnoredRulesContext(), diag, contextFingerprint, contextDetails);
 	}
 
-	/**
-	 * 将指定词汇加入全局忽略白名单（全书/全库永久生效）
-	 */
 	public async ignoreWord(word: string): Promise<void> {
 		if (this.isDisposed) return;
-		return this.trackPendingJob(this.executeIgnoreWord(word));
+		return this.trackPendingJob(executeIgnoreWordOp(this.getIgnoredRulesContext(), word));
 	}
 
-	private async executeIgnoreWord(word: string): Promise<void> {
-		if (!word || word.trim() === '') return;
-		const cleanWord = word.trim();
-		if (!this.plugin.settings.proofreading) {
-			this.plugin.settings.proofreading = { ...DEFAULT_PROOFREADING_SETTINGS };
-		}
-		if (!this.plugin.settings.proofreading.ignoredWords) {
-			this.plugin.settings.proofreading.ignoredWords = [];
-		}
-		if (!this.plugin.settings.proofreading.ignoredWords.includes(cleanWord)) {
-			this.plugin.settings.proofreading.ignoredWords.push(cleanWord);
-			this.syncIgnoredSets();
-			await this.plugin.saveSettings();
-			this.notifyRefresh();
-		}
-	}
-
-	/**
-	 * 从全局忽略白名单中移除词汇
-	 */
 	public async unignoreWord(word: string): Promise<void> {
 		if (this.isDisposed) return;
-		return this.trackPendingJob(this.executeUnignoreWord(word));
+		return this.trackPendingJob(executeUnignoreWordOp(this.getIgnoredRulesContext(), word));
 	}
 
-	private async executeUnignoreWord(word: string): Promise<void> {
-		if (!this.plugin.settings.proofreading?.ignoredWords) return;
-		const idx = this.plugin.settings.proofreading.ignoredWords.indexOf(word);
-		if (idx !== -1) {
-			this.plugin.settings.proofreading.ignoredWords.splice(idx, 1);
-			this.syncIgnoredSets();
-			await this.plugin.saveSettings();
-			this.notifyRefresh();
-		}
-	}
-
-	/**
-	 * 记录特定语境下的忽略实例（以指纹哈希为键，仅在该语境下生效）
-	 */
 	public async ignoreInstance(fingerprint: string, original: string, contextSnippet: string, details?: { ruleId?: string; prefix?: string; suffix?: string }): Promise<void> {
 		if (this.isDisposed) return;
-		return this.trackPendingJob(this.executeIgnoreInstance(fingerprint, original, contextSnippet, details));
+		return this.trackPendingJob(executeIgnoreInstanceOp(this.getIgnoredRulesContext(), fingerprint, original, contextSnippet, details));
 	}
 
-	private async executeIgnoreInstance(
-		fingerprint: string,
-		original: string,
-		contextSnippet: string,
-		details?: { ruleId?: string; prefix?: string; suffix?: string }
-	): Promise<void> {
-		if (!fingerprint) return;
-		if (!this.plugin.settings.proofreading) {
-			this.plugin.settings.proofreading = { ...DEFAULT_PROOFREADING_SETTINGS };
-		}
-		if (!this.plugin.settings.proofreading.ignoredContexts) {
-			this.plugin.settings.proofreading.ignoredContexts = {};
-		}
-
-		const contexts = this.plugin.settings.proofreading.ignoredContexts;
-		const keys = Object.keys(contexts);
-		if (keys.length >= 2000) {
-			const oldestKey = keys.sort((a, b) => (contexts[a]?.timestamp ?? 0) - (contexts[b]?.timestamp ?? 0))[0];
-			if (oldestKey) delete contexts[oldestKey];
-		}
-
-		contexts[fingerprint] = {
-			original,
-			context: contextSnippet,
-			timestamp: Date.now(),
-			ruleId: details?.ruleId,
-			prefix: details?.prefix,
-			suffix: details?.suffix
-		};
-
-		this.syncIgnoredSets();
-		await this.plugin.saveSettings();
-		this.notifyRefresh();
-	}
-
-	/**
-	 * 获取当前已忽略的特定上下文实例列表（按时间倒序）
-	 */
 	public getIgnoredInstances(): Array<{
 		fingerprint: string;
 		original: string;
@@ -647,59 +265,19 @@ export class ProofreadingManager {
 		timestamp: number;
 		ruleId?: string;
 	}> {
-		if (!this.plugin.settings.proofreading?.ignoredContexts) return [];
-		const contexts = this.plugin.settings.proofreading.ignoredContexts;
-		return Object.entries(contexts).map(([fingerprint, entry]) => ({
-			fingerprint,
-			original: entry.original,
-			context: entry.context,
-			timestamp: entry.timestamp,
-			ruleId: entry.ruleId
-		})).sort((a, b) => b.timestamp - a.timestamp);
+		return getIgnoredInstancesOp(this.getIgnoredRulesContext());
 	}
 
-	/**
-	 * 移除单条特定上下文忽略记录（恢复该处的校对检测）
-	 */
 	public async unignoreInstance(fingerprint: string): Promise<void> {
 		if (this.isDisposed) return;
-		return this.trackPendingJob(this.executeUnignoreInstance(fingerprint));
+		return this.trackPendingJob(executeUnignoreInstanceOp(this.getIgnoredRulesContext(), fingerprint));
 	}
 
-	private async executeUnignoreInstance(fingerprint: string): Promise<void> {
-		if (!this.plugin.settings.proofreading?.ignoredContexts) return;
-		if (this.plugin.settings.proofreading.ignoredContexts[fingerprint]) {
-			delete this.plugin.settings.proofreading.ignoredContexts[fingerprint];
-			this.syncIgnoredSets();
-			await this.plugin.saveSettings();
-			this.notifyRefresh();
-		}
-	}
-
-	/**
-	 * 清空已忽略的内容
-	 */
 	public async clearIgnored(scope: 'all' | 'words' | 'contexts' = 'all'): Promise<void> {
 		if (this.isDisposed) return;
-		return this.trackPendingJob(this.executeClearIgnored(scope));
+		return this.trackPendingJob(executeClearIgnoredOp(this.getIgnoredRulesContext(), scope));
 	}
 
-	private async executeClearIgnored(scope: 'all' | 'words' | 'contexts' = 'all'): Promise<void> {
-		if (!this.plugin.settings.proofreading) return;
-		if (scope === 'all' || scope === 'words') {
-			this.plugin.settings.proofreading.ignoredWords = [];
-		}
-		if (scope === 'all' || scope === 'contexts') {
-			this.plugin.settings.proofreading.ignoredContexts = {};
-		}
-		this.syncIgnoredSets();
-		await this.plugin.saveSettings();
-		this.notifyRefresh();
-	}
-
-	/**
-	 * 服务初始化：只读加载，启动绝不创建任何文件或文件夹
-	 */
 	public async initialize(): Promise<void> {
 		if (this.isDisposed || this.initialized) return;
 		if (!this.initializationPromise) {
@@ -1730,115 +1308,41 @@ export class ProofreadingManager {
 		return `${getPluginDir(this.plugin)}/dict`;
 	}
 
+	private getRemoteDictContext(): RemoteDictUpdaterContext {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- live getter/setter facade keeps ProofreadingManager fields synced
+		const self = this;
+		return {
+			app: this.app,
+			getDictDir: () => this.getDictDir(),
+			get isDisposed() { return self.isDisposed; },
+			get isUpdatingDict() { return self.isUpdatingDict; },
+			set isUpdatingDict(v) { self.isUpdatingDict = v; },
+			get isUpdatingDeDiDe() { return self.isUpdatingDeDiDe; },
+			set isUpdatingDeDiDe(v) { self.isUpdatingDeDiDe = v; },
+			dictData: this.dictData,
+			get acMatcher() { return self.acMatcher; },
+			set acMatcher(v) { self.acMatcher = v; },
+			get dedideScanner() { return self.dedideScanner; },
+			set dedideScanner(v) { self.dedideScanner = v; },
+			get basicDictInfo() { return self.basicDictInfo; },
+			set basicDictInfo(v) { self.basicDictInfo = v; },
+			get dedideDictInfo() { return self.dedideDictInfo; },
+			set dedideDictInfo(v) { self.dedideDictInfo = v; },
+			settings: this.plugin.settings,
+			saveSettings: () => this.plugin.saveSettings(),
+			updateCachedMaxPatternLength: () => this.updateCachedMaxPatternLength(),
+			notifyRefresh: () => this.notifyRefresh()
+		};
+	}
+
 	private async ensureDictDir(): Promise<void> {
-		const adapter = this.app.vault.adapter;
-		const dictDir = this.getDictDir();
-		if (!(await adapter.exists(dictDir))) {
-			await adapter.mkdir(dictDir);
-		}
+		return ensureDictDirOp(this.getRemoteDictContext());
 	}
 
-	private getBasicDictCachePath(): string {
-		return `${this.getDictDir()}/${BASIC_DICT_CONFIG.CACHE_FILENAME}`;
-	}
-
-	private getBasicDictBackupPath(): string {
-		return `${this.getDictDir()}/${BASIC_DICT_CONFIG.CACHE_FILENAME}.bak`;
-	}
-
-	private getBasicDictTempPath(): string {
-		return `${this.getDictDir()}/${BASIC_DICT_CONFIG.CACHE_FILENAME}.tmp`;
-	}
-
-	/**
-	 * 从本地插件 dict 目录缓存中只读加载基础错词库
-	 * 支持从 .bak 备份中自动恢复损坏的主缓存，彻底失败时返回 null
-	 */
 	private async loadBasicWrongWordsCache(): Promise<{ entries: Map<string, WrongWordEntry>; info: BasicDictInfo } | null> {
-		const adapter = this.app.vault.adapter;
-		const cachePath = this.getBasicDictCachePath();
-		const backupPath = this.getBasicDictBackupPath();
-
-		// 1. 尝试读取主缓存文件
-		try {
-			if (await adapter.exists(cachePath)) {
-				const content = await adapter.read(cachePath);
-				const parsed: unknown = JSON.parse(content);
-				const val = validateBasicWrongWordsJson(parsed, content);
-				if (val.valid && val.data) {
-					const map = new Map<string, WrongWordEntry>();
-					for (const entry of val.data.entries) {
-						map.set(entry.word, entry);
-					}
-					return {
-						entries: map,
-						info: {
-							source: 'online_cache',
-							version: val.data.dictionaryVersion,
-							count: val.data.entries.length,
-							updatedAt: val.data.updatedAt,
-							isLarge: val.isLarge
-						}
-					};
-				} else {
-					Logger.warn('[ProofreadingManager] 基础错词库缓存校验失败:', val.error);
-				}
-			}
-		} catch (err) {
-			Logger.error('[ProofreadingManager] 读取基础错词库主缓存失败:', err);
-		}
-
-		// 2. 主缓存缺失或损坏时，尝试从备份文件恢复
-		try {
-			if (await adapter.exists(backupPath)) {
-				const bakContent = await adapter.read(backupPath);
-				const bakParsed: unknown = JSON.parse(bakContent);
-				const bakVal = validateBasicWrongWordsJson(bakParsed, bakContent);
-				if (bakVal.valid && bakVal.data) {
-					Logger.info('[ProofreadingManager] 从备份文件恢复基础错词库缓存');
-					try {
-						if (this.isDisposed) return null;
-						await this.ensureDictDir();
-						if (this.isDisposed) return null;
-						await adapter.write(cachePath, bakContent);
-					} catch (writeErr) {
-						Logger.warn('[ProofreadingManager] 写回恢复的主缓存失败:', writeErr);
-					}
-					const map = new Map<string, WrongWordEntry>();
-					for (const entry of bakVal.data.entries) {
-						map.set(entry.word, entry);
-					}
-					return {
-						entries: map,
-						info: {
-							source: 'online_cache',
-							version: bakVal.data.dictionaryVersion,
-							count: bakVal.data.entries.length,
-							updatedAt: bakVal.data.updatedAt,
-							isLarge: bakVal.isLarge
-						}
-					};
-				}
-			}
-		} catch (bakErr) {
-			Logger.error('[ProofreadingManager] 读取基础错词库备份失败:', bakErr);
-		}
-
-		return null;
+		return loadBasicWrongWordsCacheOp(this.getRemoteDictContext());
 	}
 
-	/**
-	 * 手动更新基础错词库 API（供设置页面调用）
-	 *
-	 * 流程：
-	 * 1. 防重入锁检测；
-	 * 2. 通过 Obsidian requestUrl 发送网络请求；
-	 * 3. 严格全量 schema/内容校验，错误时保留原运行时与缓存并返回原因；
-	 * 4. 检查版本是否已为最新（already-current）；
-	 * 5. 构建完整候选 Map 与 ACMatcher 确保匹配机可用；
-	 * 6. 执行可恢复持久化（备份原缓存、校验 .tmp、覆盖主缓存、清理 .tmp）；
-	 * 7. 成功后无缝切换活动词典运行时并通知视图刷新。
-	 */
 	public async updateBasicDictionary(): Promise<DictUpdateResult> {
 		if (this.isDisposed) {
 			return {
@@ -1847,272 +1351,15 @@ export class ProofreadingManager {
 				errorMessage: t('common.operation-failed')
 			};
 		}
-		return this.trackPendingJob(this.executeUpdateBasicDictionary());
+		return this.trackPendingJob(executeUpdateBasicDictionaryOp(this.getRemoteDictContext()));
 	}
-
-	private async executeUpdateBasicDictionary(): Promise<DictUpdateResult> {
-		if (this.isUpdatingDict) {
-			return {
-				status: 'failed',
-				failureReason: 'concurrent_error',
-				errorMessage: 'Another update is already in progress'
-			};
-		}
-
-		this.isUpdatingDict = true;
-
-		try {
-			// 1. 发起网络请求获取远程字典
-			let response;
-			try {
-				response = await requestUrl({
-					url: BASIC_DICT_CONFIG.REMOTE_URL,
-					method: 'GET',
-					headers: { 'Accept': 'application/json' }
-				});
-			} catch (netErr) {
-				return {
-					status: 'failed',
-					failureReason: 'network_error',
-					errorMessage: netErr instanceof Error ? netErr.message : String(netErr)
-				};
-			}
-
-			if (this.isDisposed) {
-				return { status: 'failed', failureReason: 'concurrent_error', errorMessage: t('common.operation-failed') };
-			}
-
-			if (response.status !== 200) {
-				return {
-					status: 'failed',
-					failureReason: 'network_error',
-					errorMessage: `HTTP ${response.status}`
-				};
-			}
-
-			// 2. 解析 JSON
-			const jsonText = response.text;
-			let parsed: unknown;
-			try {
-				parsed = JSON.parse(jsonText);
-			} catch {
-				return {
-					status: 'failed',
-					failureReason: 'corrupt_data',
-					errorMessage: 'Failed to parse JSON response'
-				};
-			}
-
-			// 3. 严格校验格式与内容（整体验收/拒绝）
-			const validation = validateBasicWrongWordsJson(parsed, jsonText);
-			if (!validation.valid || !validation.data) {
-				return {
-					status: 'failed',
-					failureReason: 'validation_error',
-					errorMessage: validation.error || 'Invalid dictionary format'
-				};
-			}
-
-			const data = validation.data;
-
-			// 4. 检查是否已经是最新版本
-			if (this.basicDictInfo.source === 'online_cache' && this.basicDictInfo.version === data.dictionaryVersion) {
-				return {
-					status: 'already-current',
-					version: data.dictionaryVersion,
-					count: data.entries.length,
-					updatedAt: data.updatedAt,
-					isLarge: validation.isLarge
-				};
-			}
-
-			// 5. 构建候选 Map 与 候选 ACMatcher
-			const candidateBuiltinMap = new Map<string, WrongWordEntry>();
-			for (const entry of data.entries) {
-				candidateBuiltinMap.set(entry.word, entry);
-			}
-
-			const candidateMatcher = new ACMatcher();
-			for (const [word, entry] of this.dictData.userWrongWords.entries()) {
-				candidateMatcher.insert(word, 'user_wrong', `user_wrong_${word}`, entry);
-			}
-			if (this.plugin.settings.proofreading?.enableBuiltin !== false) {
-				for (const [word, entry] of candidateBuiltinMap.entries()) {
-					if (!this.dictData.userWrongWords.has(word)) {
-						candidateMatcher.insert(word, 'builtin', `builtin_wrong_${word}`, entry);
-					}
-				}
-			}
-			for (const [word, entry] of this.dictData.sensitiveWords.entries()) {
-				candidateMatcher.insert(word, 'user_sensitive', `sensitive_${word}`, entry);
-			}
-			for (const [word, entry] of this.dictData.synonyms.entries()) {
-				candidateMatcher.insert(word, 'user_synonym', `synonym_${word}`, entry);
-			}
-			candidateMatcher.build();
-
-			// 6. 可恢复持久化
-			const adapter = this.app.vault.adapter;
-			const cachePath = this.getBasicDictCachePath();
-			const backupPath = this.getBasicDictBackupPath();
-			const tempPath = this.getBasicDictTempPath();
-
-			let backupCreated = false;
-			try {
-				await this.ensureDictDir();
-				if (await adapter.exists(cachePath)) {
-					const existingContent = await adapter.read(cachePath);
-					await adapter.write(backupPath, existingContent);
-					backupCreated = true;
-				}
-				await adapter.write(tempPath, jsonText);
-				const persistedTemp = await adapter.read(tempPath);
-				const persistedValidation = validateBasicWrongWordsJson(JSON.parse(persistedTemp), persistedTemp);
-				if (!persistedValidation.valid) {
-					throw new Error('Temporary dictionary cache verification failed');
-				}
-				await adapter.write(cachePath, persistedTemp);
-			} catch (diskErr) {
-				if (backupCreated) {
-					try {
-						const bakContent = await adapter.read(backupPath);
-						await adapter.write(cachePath, bakContent);
-					} catch {
-						// safe
-					}
-				}
-				return {
-					status: 'failed',
-					failureReason: 'disk_error',
-					errorMessage: diskErr instanceof Error ? diskErr.message : String(diskErr)
-				};
-			}
-
-			try {
-				if (await adapter.exists(tempPath)) {
-					await adapter.remove(tempPath);
-				}
-			} catch (cleanupError) {
-				Logger.warn('[ProofreadingManager] 清理基础错词库临时文件失败:', cleanupError);
-			}
-
-			if (this.isDisposed) {
-				return {
-					status: 'failed',
-					failureReason: 'concurrent_error',
-					errorMessage: t('common.operation-failed')
-				};
-			}
-
-			// 7. 切换活动运行时
-			if (this.plugin.settings.proofreading?.enableBuiltin !== false) {
-				this.dictData.builtinWrongWords = candidateBuiltinMap;
-			}
-			this.acMatcher = candidateMatcher;
-			this.updateCachedMaxPatternLength();
-			this.basicDictInfo = {
-				source: 'online_cache',
-				version: data.dictionaryVersion,
-				count: data.entries.length,
-				updatedAt: data.updatedAt,
-				isLarge: validation.isLarge
-			};
-
-			this.notifyRefresh();
-
-			return {
-				status: 'updated',
-				version: data.dictionaryVersion,
-				count: data.entries.length,
-				updatedAt: data.updatedAt,
-				isLarge: validation.isLarge
-			};
-		} finally {
-			this.isUpdatingDict = false;
-		}
-	}
-
-	// ==========================================
-	// DeDiDe 词典功能
-	// ==========================================
 
 	public getDeDiDeDictInfo(): BasicDictInfo {
 		return { ...this.dedideDictInfo };
 	}
 
-	private getDeDiDeDictCachePath(): string {
-		return `${this.getDictDir()}/${DEDIDE_DICT_CONFIG.CACHE_FILENAME}`;
-	}
-
-	private getDeDiDeDictBackupPath(): string {
-		return `${this.getDictDir()}/${DEDIDE_DICT_CONFIG.CACHE_FILENAME}.bak`;
-	}
-
-	private getDeDiDeDictTempPath(): string {
-		return `${this.getDictDir()}/${DEDIDE_DICT_CONFIG.CACHE_FILENAME}.tmp`;
-	}
-
 	private async loadDeDiDeLexiconCache(): Promise<{ lexicon: DeDiDeLexicon; info: BasicDictInfo } | null> {
-		const adapter = this.app.vault.adapter;
-		const cachePath = this.getDeDiDeDictCachePath();
-		const backupPath = this.getDeDiDeDictBackupPath();
-
-		try {
-			if (await adapter.exists(cachePath)) {
-				const content = await adapter.read(cachePath);
-				const parsed: unknown = JSON.parse(content);
-				const val = validateDeDiDeLexiconJson(parsed, content);
-				if (val.valid && val.data) {
-					return {
-						lexicon: val.data,
-						info: {
-							source: 'online_cache',
-							version: val.data.dictionaryVersion,
-							count: val.count || 0,
-							updatedAt: val.data.updatedAt,
-							isLarge: val.isLarge
-						}
-					};
-				} else {
-					Logger.warn('[ProofreadingManager] DeDiDe词典缓存校验失败:', val.error);
-				}
-			}
-		} catch (err) {
-			Logger.error('[ProofreadingManager] 读取DeDiDe词典主缓存失败:', err);
-		}
-
-		try {
-			if (await adapter.exists(backupPath)) {
-				const bakContent = await adapter.read(backupPath);
-				const bakParsed: unknown = JSON.parse(bakContent);
-				const bakVal = validateDeDiDeLexiconJson(bakParsed, bakContent);
-				if (bakVal.valid && bakVal.data) {
-					Logger.info('[ProofreadingManager] 从备份文件恢复DeDiDe词典缓存');
-					try {
-						if (this.isDisposed) return null;
-						await this.ensureDictDir();
-						if (this.isDisposed) return null;
-						await adapter.write(cachePath, bakContent);
-					} catch (writeErr) {
-						Logger.warn('[ProofreadingManager] 写回恢复的主缓存失败:', writeErr);
-					}
-					return {
-						lexicon: bakVal.data,
-						info: {
-							source: 'online_cache',
-							version: bakVal.data.dictionaryVersion,
-							count: bakVal.count || 0,
-							updatedAt: bakVal.data.updatedAt,
-							isLarge: bakVal.isLarge
-						}
-					};
-				}
-			}
-		} catch (bakErr) {
-			Logger.error('[ProofreadingManager] 读取DeDiDe词典备份失败:', bakErr);
-		}
-
-		return null;
+		return loadDeDiDeLexiconCacheOp(this.getRemoteDictContext());
 	}
 
 	public async updateDeDiDeLexicon(): Promise<DictUpdateResult> {
@@ -2123,165 +1370,6 @@ export class ProofreadingManager {
 				errorMessage: t('common.operation-failed')
 			};
 		}
-		return this.trackPendingJob(this.executeUpdateDeDiDeLexicon());
-	}
-
-	private async executeUpdateDeDiDeLexicon(): Promise<DictUpdateResult> {
-		if (this.isUpdatingDeDiDe) {
-			return {
-				status: 'failed',
-				failureReason: 'concurrent_error',
-				errorMessage: 'Another update is already in progress'
-			};
-		}
-
-		this.isUpdatingDeDiDe = true;
-
-		try {
-			let response;
-			try {
-				response = await requestUrl({
-					url: DEDIDE_DICT_CONFIG.REMOTE_URL,
-					method: 'GET',
-					headers: { 'Accept': 'application/json' }
-				});
-			} catch (netErr) {
-				return {
-					status: 'failed',
-					failureReason: 'network_error',
-					errorMessage: netErr instanceof Error ? netErr.message : String(netErr)
-				};
-			}
-
-			if (this.isDisposed) {
-				return { status: 'failed', failureReason: 'concurrent_error', errorMessage: t('common.operation-failed') };
-			}
-
-			if (response.status !== 200) {
-				return {
-					status: 'failed',
-					failureReason: 'network_error',
-					errorMessage: `HTTP ${response.status}`
-				};
-			}
-
-			const jsonText = response.text;
-			let parsed: unknown;
-			try {
-				parsed = JSON.parse(jsonText);
-			} catch {
-				return {
-					status: 'failed',
-					failureReason: 'corrupt_data',
-					errorMessage: 'Failed to parse JSON response'
-				};
-			}
-
-			const validation = validateDeDiDeLexiconJson(parsed, jsonText);
-			if (!validation.valid || !validation.data) {
-				return {
-					status: 'failed',
-					failureReason: 'validation_error',
-					errorMessage: validation.error || 'Invalid dictionary format'
-				};
-			}
-
-			const data = validation.data;
-
-			if (this.dedideDictInfo.source === 'online_cache' && this.dedideDictInfo.version === data.dictionaryVersion) {
-				return {
-					status: 'already-current',
-					version: data.dictionaryVersion,
-					count: validation.count || 0,
-					updatedAt: data.updatedAt,
-					isLarge: validation.isLarge
-				};
-			}
-
-			const wasDownloaded = this.dedideDictInfo.source === 'online_cache';
-
-			// 首次下载绝不自动启用：即使 settings 异常预存了 true 且此前无下载，首次 update 也不构造 scanner
-			if (!wasDownloaded && this.plugin.settings.proofreading) {
-				this.plugin.settings.proofreading.enableDeDiDe = false;
-				await this.plugin.saveSettings();
-			}
-
-			const candidateScanner = wasDownloaded && this.plugin.settings.proofreading?.enableDeDiDe
-				? new DeDiDeScanner(data)
-				: null;
-
-			const adapter = this.app.vault.adapter;
-			const cachePath = this.getDeDiDeDictCachePath();
-			const backupPath = this.getDeDiDeDictBackupPath();
-			const tempPath = this.getDeDiDeDictTempPath();
-
-			let backupCreated = false;
-			try {
-				await this.ensureDictDir();
-				if (await adapter.exists(cachePath)) {
-					const existingContent = await adapter.read(cachePath);
-					await adapter.write(backupPath, existingContent);
-					backupCreated = true;
-				}
-				await adapter.write(tempPath, jsonText);
-				const persistedTemp = await adapter.read(tempPath);
-				const persistedValidation = validateDeDiDeLexiconJson(JSON.parse(persistedTemp), persistedTemp);
-				if (!persistedValidation.valid) {
-					throw new Error('Temporary dictionary cache verification failed');
-				}
-				await adapter.write(cachePath, persistedTemp);
-			} catch (diskErr) {
-				if (backupCreated) {
-					try {
-						const bakContent = await adapter.read(backupPath);
-						await adapter.write(cachePath, bakContent);
-					} catch {
-						// safe
-					}
-				}
-				return {
-					status: 'failed',
-					failureReason: 'disk_error',
-					errorMessage: diskErr instanceof Error ? diskErr.message : String(diskErr)
-				};
-			}
-
-			try {
-				if (await adapter.exists(tempPath)) {
-					await adapter.remove(tempPath);
-				}
-			} catch (cleanupError) {
-				Logger.warn('[ProofreadingManager] 清理DeDiDe词典临时文件失败:', cleanupError);
-			}
-
-			if (this.isDisposed) {
-				return {
-					status: 'failed',
-					failureReason: 'concurrent_error',
-					errorMessage: t('common.operation-failed')
-				};
-			}
-
-			this.dedideScanner = candidateScanner;
-			this.dedideDictInfo = {
-				source: 'online_cache',
-				version: data.dictionaryVersion,
-				count: validation.count || 0,
-				updatedAt: data.updatedAt,
-				isLarge: validation.isLarge
-			};
-
-			this.notifyRefresh();
-
-			return {
-				status: 'updated',
-				version: data.dictionaryVersion,
-				count: validation.count || 0,
-				updatedAt: data.updatedAt,
-				isLarge: validation.isLarge
-			};
-		} finally {
-			this.isUpdatingDeDiDe = false;
-		}
+		return this.trackPendingJob(executeUpdateDeDiDeLexiconOp(this.getRemoteDictContext()));
 	}
 }

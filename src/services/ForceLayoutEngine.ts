@@ -124,21 +124,21 @@ export class ForceLayoutEngine {
 	 * 保持主角节点锁定在画布中心位置（如用户手动固定 pinned 则尊重固定坐标）
 	 */
 	private updateProtagonistPositions(): void {
-		const protagonists = this.nodes.filter(n =>
-			n.isProtagonist || Boolean(n.nodeType && (n.nodeType.includes('主角') || n.nodeType.toLowerCase().includes('protagonist')))
-		);
+		const protagonists: LayoutNode[] = [];
 
-		const nonProtagonists = this.nodes.filter(n => !protagonists.includes(n));
-
-		nonProtagonists.forEach(n => {
-			if (n.pinned) {
+		for (let i = 0; i < this.nodes.length; i++) {
+			const n = this.nodes[i];
+			const isProt = n.isProtagonist || Boolean(n.nodeType && (n.nodeType.includes('主角') || n.nodeType.toLowerCase().includes('protagonist')));
+			if (isProt) {
+				protagonists.push(n);
+			} else if (n.pinned) {
 				n.fx = n.x;
 				n.fy = n.y;
 			} else {
 				n.fx = null;
 				n.fy = null;
 			}
-		});
+		}
 
 		if (protagonists.length === 1) {
 			const p = protagonists[0];
@@ -221,9 +221,17 @@ export class ForceLayoutEngine {
 	public resize(width: number, height: number): void {
 		this.width = width;
 		this.height = height;
-		const centerForce = this.simulation.force('center') as d3.ForceCenter<LayoutNode>;
+		const centerForce = this.simulation.force<d3.ForceCenter<LayoutNode>>('center');
 		if (centerForce) {
 			centerForce.x(width / 2).y(height / 2);
+		}
+		const gravityX = this.simulation.force<d3.ForceX<LayoutNode>>('gravityX');
+		if (gravityX) {
+			gravityX.x(width / 2);
+		}
+		const gravityY = this.simulation.force<d3.ForceY<LayoutNode>>('gravityY');
+		if (gravityY) {
+			gravityY.y(height / 2);
 		}
 		
 		this.updateProtagonistPositions();

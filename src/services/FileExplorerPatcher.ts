@@ -1,8 +1,9 @@
 import { Logger } from '../utils/Logger';
-import type { App, EventRef} from 'obsidian';
+import type { App, EventRef, TAbstractFile } from 'obsidian';
 import { TFolder, TFile } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { ChapterSorter } from './ChapterSorter';
+import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 import type { FileExplorerItem, FileExplorerView } from 'obsidian';
 import { getFileExplorerInternals } from './ObsidianInternals';
 // @ts-expect-error: monkey-around is ESM but esbuild bundles it fine
@@ -203,6 +204,7 @@ export class FileExplorerPatcher {
 				const getPlugin = () => this.plugin;
 				const applyPin = (items: FileExplorerItem[]) => this.applyHomepagePin(items);
 				const doSort = (entities: SortEntity[]) => this.sortEntities(entities);
+				const isLoreExempt = (file: TAbstractFile | null | undefined) => this.isLoreExemptFromChapterRules(file);
 
 				// [BUGFIX] 使用 monkey-around 库替代暴力的 prototype 覆写，保障与第三方插件（如智能文件夹类插件）的兼容性
 				const unpatchFunc = around(proto, {
@@ -230,7 +232,7 @@ export class FileExplorerPatcher {
 										const isInWorkspace = item.file instanceof TFile
 											? plugin.cacheManager.isFileInWorkspace(item.file)
 											: true;
-										if (isInWorkspace) {
+										if (isInWorkspace && !isLoreExempt(item.file)) {
 											const chapterInfo = ChapterSorter.extractChapterNumber(item.file.name);
 											if (chapterInfo !== null || (item.file instanceof TFile && plugin.cacheManager.isEligibleForWordCount(item.file))) {
 												const cInfo = chapterInfo || { number: -1, ruleIndex: 999, numStr: '', isChinese: false, isDecimal: false, rulePattern: '' };
@@ -308,6 +310,46 @@ export class FileExplorerPatcher {
 			Logger.error('[WebNovel Assistant] Error patching prototypes:', error);
 			return scanResult;
 		}
+	}
+
+	/**
+	 * 判定文件/文件夹是否位于设定目录下且未被用户显式加入严格模式例外目录。
+	 * 满足条件时不受章节命名规则限制，也不进入 __CHAPTER_BLOCK__ 章节块排序。
+	 */
+	private isLoreExemptFromChapterRules(file: TAbstractFile | null | undefined): boolean {
+		if (!file) return false;
+		let inLore = false;
+		if (typeof this.plugin.cacheManager?.isFileInLoreFolder === 'function') {
+			inLore = this.plugin.cacheManager.isFileInLoreFolder(file);
+		} else {
+			const loreCandidates = new Set<string>();
+			loreCandidates.add(this.plugin.settings?.loreFolderName || getDefaultFileName('loreFolderName'));
+			for (const name of getDefaultFileNameCandidates('loreFolderName')) {
+				loreCandidates.add(name);
+			}
+			const path = file.path || '';
+			for (const cand of loreCandidates) {
+				if (!cand) continue;
+				if (path.includes(`/${cand}/`) || path.startsWith(`${cand}/`)) {
+					inLore = true;
+					break;
+				}
+				if (file instanceof TFolder && (path === cand || path.endsWith(`/${cand}`))) {
+					inLore = true;
+					break;
+				}
+			}
+		}
+
+		if (!inLore) return false;
+		if (file instanceof TFile) {
+			const isException = Boolean(
+				this.plugin.isFileInStrictChapterException?.(file)
+				|| this.plugin.cacheManager?.isFileInStrictChapterException?.(file)
+			);
+			if (isException) return false;
+		}
+		return true;
 	}
 
 	private sortEntities(entities: SortEntity[]): SortEntity[] {
@@ -749,10 +791,12 @@ export class FileExplorerPatcher {
 		let isChapter = false;
 		if (fileName) {
 			const file = this.app.vault.getAbstractFileByPath(filePath);
-			if (file instanceof TFolder && ChapterSorter.extractChapterNumber(fileName) !== null) {
-				isChapter = true;
-			} else if (file instanceof TFile && this.plugin.cacheManager.isFileInWorkspace(file) && ChapterSorter.extractChapterNumber(fileName) !== null) {
-				isChapter = true;
+			if (file && !this.isLoreExemptFromChapterRules(file)) {
+				if (file instanceof TFolder && ChapterSorter.extractChapterNumber(fileName) !== null) {
+					isChapter = true;
+				} else if (file instanceof TFile && this.plugin.cacheManager.isFileInWorkspace(file) && ChapterSorter.extractChapterNumber(fileName) !== null) {
+					isChapter = true;
+				}
 			}
 		}
 
@@ -763,6 +807,9 @@ export class FileExplorerPatcher {
 			if (itemEl.parentElement) {
 				const children = Array.from(itemEl.parentElement.children) as HTMLElement[];
 				for (const child of children) {
+					const childPath = this._getPathFromItemEl(child);
+					const childFile = childPath ? this.app.vault.getAbstractFileByPath(childPath) : null;
+					if (this.isLoreExemptFromChapterRules(childFile)) continue;
 					const childName = this.getFileNameFromEl(child, null);
 					if (childName && ChapterSorter.extractChapterNumber(childName) !== null) {
 						child.classList.add('webnovel-dragging');
@@ -823,7 +870,12 @@ export class FileExplorerPatcher {
 
 		if (targetPath && targetFileName) {
 			const targetFile = this.app.vault.getAbstractFileByPath(targetPath);
-			if (targetFile instanceof TFile && this.plugin.cacheManager.isFileInWorkspace(targetFile) && ChapterSorter.extractChapterNumber(targetFileName) !== null) {
+			if (
+				targetFile instanceof TFile
+				&& !this.isLoreExemptFromChapterRules(targetFile)
+				&& this.plugin.cacheManager.isFileInWorkspace(targetFile)
+				&& ChapterSorter.extractChapterNumber(targetFileName) !== null
+			) {
 				isChapterTarget = true;
 			}
 		}
@@ -1032,11 +1084,13 @@ export class FileExplorerPatcher {
 		}
 
 		const getEntityPath = (el: HTMLElement): string | null => {
+			const itemPath = this._getPathFromItemEl(el);
+			const itemFile = itemPath ? this.app.vault.getAbstractFileByPath(itemPath) : null;
 			const name = this.getFileNameFromEl(el, null);
-			if (name && ChapterSorter.extractChapterNumber(name) !== null) {
+			if (name && !this.isLoreExemptFromChapterRules(itemFile) && ChapterSorter.extractChapterNumber(name) !== null) {
 				return blockKey;
 			}
-			return this._getPathFromItemEl(el);
+			return itemPath;
 		};
 
 		while (prevSibling && (prevSibling.classList.contains('webnovel-dragging') || (!prevSibling.classList.contains('nav-file') && !prevSibling.classList.contains('nav-folder')))) {
@@ -1058,7 +1112,7 @@ export class FileExplorerPatcher {
 		let hasChapters = false;
 
 		for (const child of targetFolder.children) {
-			if (ChapterSorter.extractChapterNumber(child.name) === null) {
+			if (this.isLoreExemptFromChapterRules(child) || ChapterSorter.extractChapterNumber(child.name) === null) {
 				nonChapterPaths.push(child.path);
 			} else {
 				hasChapters = true;

@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { TFile, TFolder, type Menu } from 'obsidian';
 import { t } from '../i18n';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
@@ -332,7 +332,7 @@ export class MenuManager {
 			}
 		} catch (error) {
 			console.error('[MenuManager] 切换字数统计排除标记失败:', error);
-			showPluginNotice(t('notice.wordcount-toggle-failed'));
+			showWarningNotice(t('notice.wordcount-toggle-failed'));
 		}
 	}
 
@@ -369,7 +369,7 @@ export class MenuManager {
 	public async openChapterMerge(file: TFolder): Promise<void> {
 		const mdFiles = ChapterSorter.getAllChapters(this.plugin.app, this.plugin, file.path);
 		if (mdFiles.length === 0) {
-			showPluginNotice(t('notice.no-chapter-files-in-folder', { name: file.name }));
+			showWarningNotice(t('notice.no-chapter-files-in-folder', { name: file.name }));
 			return;
 		}
 

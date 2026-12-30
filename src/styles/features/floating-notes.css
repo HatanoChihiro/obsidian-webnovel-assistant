@@ -130,7 +130,7 @@ body .wn-my-sticky-header {
 	padding: 8px 12px;
 	background-color: transparent;
 	border-bottom: 1px solid transparent;
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 	display: flex;
 	flex-direction: row;
 	align-items: center;
@@ -148,7 +148,7 @@ body .wn-my-floating-sticky-note:hover .wn-my-sticky-header {
 }
 
 body .wn-my-sticky-header:active {
-	cursor: grabbing;
+	cursor: var(--wn-cursor-grabbing, grabbing);
 }
 
 body .wn-my-sticky-title-wrapper {
@@ -207,7 +207,7 @@ body .wn-my-sticky-close {
 	background: transparent;
 	border: none;
 	box-shadow: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	padding: 4px;
 	border-radius: 4px;
 	color: var(--note-text-color);
@@ -279,7 +279,7 @@ body .wn-my-sticky-swatch {
 	border: 1px solid var(--wn-note-swatch-border, rgba(0, 0, 0, 0.15));
 	background-color: var(--note-bg-color);
 	color: var(--note-text-color);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: transform 0.1s, border-color 0.1s;
 	display: flex;
 	align-items: center;

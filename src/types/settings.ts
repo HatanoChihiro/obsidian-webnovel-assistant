@@ -9,6 +9,7 @@ import type { NovelInfoSettings } from './homepage';
 import type { ProofreadingSettings } from './proofreading';
 import type { Locale } from '../i18n';
 import type { GraphCategoryShape } from '../services/lore/LoreGraphProjectionService';
+import type { CloudS3SnapshotSettings } from './cloudSnapshot';
 
 /** 排版功能相关设置 */
 export interface TypographySettings {
@@ -326,7 +327,7 @@ export interface EditorTypewriterSettings {
 }
 
 /** 章节快照数据源类型 */
-export type SnapshotProviderType = 'file-recovery' | 'fast-note-sync';
+export type SnapshotProviderType = 'file-recovery' | 'fast-note-sync' | 'cloud-s3';
 
 /** Fast Note Sync 云端快照配置 */
 export interface FastNoteSyncSnapshotSettings {
@@ -344,6 +345,8 @@ export interface SnapshotSettings {
 	provider: SnapshotProviderType;
 	/** Fast Note Sync 云端快照配置 */
 	fastNoteSync: FastNoteSyncSnapshotSettings;
+	/** 云端 S3 快照存放配置（非敏感字段；密钥与口令仅存本机凭据层） */
+	cloudS3?: CloudS3SnapshotSettings;
 }
 
 /** OBS 数据输出设置 */
@@ -398,7 +401,7 @@ export interface AccurateCountSettings {
 	defaultGoal: number;
 	/** 今日目标字数（今日新增总字数目标） */
 	dailyGoal: number;
-	/** 是否显示目标进度 */
+	/** 是否在状态栏显示字数、章节进度及专注计时动态 */
 	showGoal: boolean;
 	/** 是否在文件浏览器中显示字数统计 */
 	showExplorerCounts: boolean;
@@ -480,6 +483,8 @@ export interface AccurateCountSettings {
 	novelInfo: NovelInfoSettings;
 	/** 主页欢迎语 */
 	homepageWelcome: string;
+	/** 最近一次已阅读的更新公告 ID（用于版本更新弹窗去重） */
+	lastSeenReleaseNoteVersion: string;
 	/** 热力图自定义开始日期 */
 	heatmapStartDate: string;
 	/** 热力图自定义结束日期 */
@@ -542,6 +547,9 @@ export interface AccurateCountSettings {
 
 	/** 最近使用的设定模板路径列表（Vault 相对路径，上限 10） */
 	loreTemplateHistory: string[];
+
+	/** 添加新设定弹窗：是否默认作为单文件设定（记住上次勾选状态） */
+	addLoreSingleFile: boolean;
 
 	/** 高级搜索：自动记忆的上一次搜索词 */
 	advancedSearchQuery: string;

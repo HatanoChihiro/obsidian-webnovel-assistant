@@ -22,6 +22,7 @@ export class WorkerManager {
 	private lastTickDate: string | null = null;
 	private currentScopeFile: TFile | null = null;
 	private isCurrentDocumentInWorkspace: boolean = false;
+	private destroyed: boolean = false;
 
 	private visibilityHandler = () => this.handleVisibilityChange();
 
@@ -46,6 +47,7 @@ export class WorkerManager {
 	 * 初始化监听与作用域状态（Web Worker 延迟到首次计时启动时按需创建）
 	 */
 	public setup(): void {
+		if (this.destroyed || this.plugin.isUnloading) return;
 		if (this.restartAttempts >= this.MAX_RESTARTS) {
 			showPluginNotice(t('notice.worker-max-restarts'), 8000);
 			Logger.error('[WorkerManager] Worker 达到最大重启次数，已停止尝试');
@@ -73,6 +75,7 @@ export class WorkerManager {
 	 * 按需创建 Web Worker（仅在真正启动计时时拉起独立线程）
 	 */
 	private ensureWorker(): Worker | null {
+		if (this.destroyed || this.plugin.isUnloading) return null;
 		if (this.worker) {
 			return this.worker;
 		}
@@ -128,6 +131,7 @@ export class WorkerManager {
 	 * 向 Worker 发送消息
 	 */
 	public postMessage(msg: string): void {
+		if (this.destroyed || this.plugin.isUnloading) return;
 		if (msg === 'start') {
 			this.backgroundStartTime = null;
 			this.lastTickDate = window.moment().format('YYYY-MM-DD');
@@ -268,6 +272,7 @@ export class WorkerManager {
 	 * 实现 Destroyable 接口，销毁 Worker 资源
 	 */
 	public destroy(): void {
+		this.destroyed = true;
 		this.terminate();
 		this.currentScopeFile = null;
 		this.isCurrentDocumentInWorkspace = false;
@@ -277,7 +282,7 @@ export class WorkerManager {
 	 * 处理页面前后台可见性变更
 	 */
 	private handleVisibilityChange(): void {
-		if (!this.plugin.isTracking) return;
+		if (this.destroyed || this.plugin.isUnloading || !this.plugin.isTracking) return;
 
 		const visibilityDocument = this.visibilityDocument;
 		const isVisible = visibilityDocument?.visibilityState === 'visible';
@@ -304,6 +309,7 @@ export class WorkerManager {
 	}
 
 	private handleError(error: ErrorEvent): void {
+		if (this.destroyed || this.plugin.isUnloading) return;
 		this.restartAttempts++;
 		Logger.error(
 			`[WorkerManager] Worker 错误 (尝试 ${this.restartAttempts}/${this.MAX_RESTARTS}):`,
@@ -314,6 +320,8 @@ export class WorkerManager {
 		this.terminate();
 
 		this.restartTimer = window.setTimeout(() => {
+			this.restartTimer = null;
+			if (this.destroyed || this.plugin.isUnloading) return;
 			this.setup();
 
 			if (wasTracking) {
@@ -343,9 +351,14 @@ export class WorkerManager {
 		if (delta <= 0) return;
 		this.plugin.lastTickTime = now;
 
-		const visibilityDocument = this.visibilityDocument;
-		const isAppVisible = visibilityDocument?.visibilityState === 'visible';
-		const isAppFocused = isMobile() ? isAppVisible : Boolean(isAppVisible && visibilityDocument?.hasFocus());
+		const mainDoc = this.visibilityDocument;
+		const currentActiveDoc = typeof activeDocument !== 'undefined' ? activeDocument : null;
+		const isMainVisible = mainDoc?.visibilityState === 'visible';
+		const isPopoutVisible = Boolean(currentActiveDoc && currentActiveDoc !== mainDoc && currentActiveDoc.visibilityState === 'visible');
+		const isAppVisible = isMainVisible || isPopoutVisible;
+		const isMainFocused = Boolean(isMainVisible && mainDoc?.hasFocus?.());
+		const isPopoutFocused = Boolean(isPopoutVisible && currentActiveDoc?.hasFocus?.());
+		const isAppFocused = isMobile() ? isAppVisible : (isMainFocused || isPopoutFocused);
 		const isTypingActive = (now - this.plugin.lastEditTime) < this.plugin.settings.idleTimeoutThreshold;
 		const today = window.moment().format('YYYY-MM-DD');
 		const hour = new Date().getHours();
@@ -370,7 +383,7 @@ export class WorkerManager {
 	}
 
 	private handleMessage(): void {
-		if (!this.plugin.isTracking) return;
+		if (this.destroyed || this.plugin.isUnloading || !this.plugin.isTracking) return;
 
 		const now = Date.now();
 		this.accumulateElapsedTime(now);

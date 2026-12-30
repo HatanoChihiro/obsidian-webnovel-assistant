@@ -62,3 +62,8 @@ body.is-phone .setting-item.setting-item-heading.wn-settings-section-heading {
 body.is-phone .wn-settings-section-body {
 	padding: 0 12px 4px;
 }
+
+body.is-phone .wn-settings-tab-content .setting-item-control {
+	flex-wrap: wrap;
+	gap: 6px;
+}

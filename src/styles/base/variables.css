@@ -47,6 +47,7 @@ body {
 	--wn-popover-border: var(--background-modifier-border);
 	--wn-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 	--wn-popover-radius: var(--radius-m, 8px);
+	--wn-badge-radius: 4px;
 	/* 7. 多分类 OKLCH 色盘整体质感旋钮 (Palette Knobs) */
 	--wn-palette-anchor: var(--interactive-accent);
 	--wn-palette-chroma-min: 0.09;
@@ -123,4 +124,16 @@ body {
 	--wn-floating-stats-item-bg: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-modifier-hover));
 	--wn-floating-stats-focus-bg: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 24%, var(--background-primary-alt));
 	--wn-floating-stats-slack-bg: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-primary-alt));
+	/* 12. 全局鼠标指针协议 (Global Cursor Tokens) */
+	--wn-cursor-default: default;
+	--wn-cursor-pointer: pointer;
+	--wn-cursor-text: text;
+	--wn-cursor-grab: grab;
+	--wn-cursor-grabbing: grabbing;
+	--wn-cursor-move: move;
+	--wn-cursor-not-allowed: not-allowed;
+	--wn-cursor-help: help;
+	--wn-cursor-crosshair: crosshair;
+	--wn-cursor-ew-resize: ew-resize;
+	--wn-cursor-nwse-resize: nwse-resize;
 }

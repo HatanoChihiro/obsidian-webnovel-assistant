@@ -1,7 +1,6 @@
 /* ========== Mobile Immersive Writing Mode ========== */
 
-/* Hide Obsidian mobile chrome & original floating stats while mobile immersive is active */
-body.wn-immersive-mode-active.wn-immersive-mobile-active .mobile-toolbar,
+/* Hide Obsidian mobile chrome & original floating stats while mobile immersive is active (keep .mobile-toolbar for keyboard editing commands) */
 body.wn-immersive-mode-active.wn-immersive-mobile-active .mobile-navbar,
 body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-drawer,
 body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-drawer-backdrop,
@@ -55,9 +54,9 @@ body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-imme
 	padding-left: max(10px, var(--safe-area-inset-left, 0px), env(safe-area-inset-left, 0px));
 	padding-right: max(10px, var(--safe-area-inset-right, 0px), env(safe-area-inset-right, 0px));
 	box-sizing: border-box;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	box-shadow: 0 2px 8px color-mix(in srgb, var(--interactive-accent) 30%, rgba(0, 0, 0, 0.15));
+	background: var(--wn-immersive-topbar-bg, var(--interactive-accent));
+	color: var(--wn-immersive-topbar-color, var(--text-on-accent));
+	box-shadow: var(--wn-immersive-topbar-shadow, 0 2px 8px color-mix(in srgb, var(--interactive-accent) 30%, rgba(0, 0, 0, 0.15)));
 	z-index: calc(var(--layer-popover, 30) - 6);
 	display: flex;
 	flex-direction: column;
@@ -131,16 +130,16 @@ body.wn-immersive-mobile-fullscreen .wn-immersive-mobile-topbar-header {
 	white-space: nowrap;
 	padding: 2px 8px;
 	border-radius: 10px;
-	background: color-mix(in srgb, var(--text-on-accent) 15%, var(--interactive-accent));
-	color: var(--text-on-accent);
+	background: var(--wn-immersive-topbar-pill-bg, color-mix(in srgb, var(--wn-immersive-topbar-color, var(--text-on-accent)) 15%, var(--interactive-accent)));
+	color: var(--wn-immersive-topbar-color, var(--text-on-accent));
 }
 
 .wn-immersive-mobile-stat.is-focus {
-	background: color-mix(in srgb, var(--text-success, var(--interactive-accent)) 25%, var(--interactive-accent));
+	background: var(--wn-immersive-topbar-focus-bg, color-mix(in srgb, var(--text-success, var(--interactive-accent)) 25%, var(--interactive-accent)));
 }
 
 .wn-immersive-mobile-stat.is-slack {
-	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent));
+	background: var(--wn-immersive-topbar-slack-bg, color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 25%, var(--interactive-accent)));
 }
 
 .wn-immersive-mobile-stat.is-hidden {
@@ -156,7 +155,7 @@ body.wn-immersive-mobile-fullscreen .wn-immersive-mobile-topbar-header {
 	white-space: nowrap;
 	font-size: calc(var(--font-ui-small) + 2px);
 	font-weight: var(--font-semibold);
-	color: var(--text-on-accent);
+	color: var(--wn-immersive-topbar-color, var(--text-on-accent));
 }
 
 .wn-immersive-mobile-work-title.is-hidden {
@@ -177,8 +176,8 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	border: none;
 	border-radius: var(--radius-s);
 	background-color: transparent;
-	color: var(--text-on-accent);
-	cursor: pointer;
+	color: var(--wn-immersive-topbar-color, var(--text-on-accent));
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 /* Align the visible icon strokes with the work title without moving the buttons. */
@@ -187,7 +186,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-btn > svg {
 }
 
 body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-mobile-topbar-btn:hover {
-	background-color: color-mix(in srgb, var(--text-on-accent) 20%, transparent);
+	background-color: color-mix(in srgb, var(--wn-immersive-topbar-color, var(--text-on-accent)) 20%, transparent);
 }
 
 .wn-immersive-mobile-topbar-btn:focus-visible,
@@ -278,7 +277,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	opacity: 0.85;
 }
 
@@ -325,11 +324,11 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	border-bottom: 1px solid var(--background-modifier-border);
 	flex-shrink: 0;
 	touch-action: none;
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 }
 
 .wn-immersive-mobile-aux-panel.is-locked .wn-immersive-mobile-aux-header {
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 	touch-action: auto;
 }
 
@@ -393,7 +392,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	border: none;
 	background-color: var(--background-secondary);
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-immersive-mobile-aux-controls {
@@ -414,7 +413,7 @@ body.wn-immersive-mobile-active .wn-immersive-mobile-topbar-right .wn-immersive-
 	border-radius: var(--radius-s);
 	background-color: transparent;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-immersive-mobile-aux-body {
@@ -470,6 +469,18 @@ body.wn-immersive-mode-active.wn-immersive-mobile-active .workspace-leaf.wn-imme
 body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .view-content.webnovel-immersive-sticky-container,
 body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .view-content.wn-sticky-note-list-view {
 	padding: 0;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-immersive-sticky-dock,
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-list-grid {
+	padding-top: 40px;
+}
+
+body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf .wn-sticky-note-card-action-btn {
+	width: 24px;
+	height: 24px;
+	min-width: 24px;
+	min-height: 24px;
 }
 
 body.wn-immersive-mode-active.wn-immersive-mobile-active .wn-immersive-mobile-aux-panel .workspace-leaf.wn-immersive-mobile-hosted-leaf.wn-immersive-reference-view .view-content {
@@ -570,7 +581,7 @@ button.wn-immersive-mobile-outline-item {
 	box-shadow: none;
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -614,7 +625,7 @@ button.wn-immersive-mobile-outline-item:hover {
 	box-shadow: none;
 	background-color: transparent;
 	touch-action: none;
-	cursor: nwse-resize;
+	cursor: var(--wn-cursor-nwse-resize, nwse-resize);
 	z-index: 2;
 	opacity: 0.7;
 }
@@ -656,7 +667,7 @@ body.is-tablet.wn-immersive-mobile-active .wn-immersive-mobile-dir-overlay {
 }
 
 .wn-immersive-mobile-aux-panel.is-docked .wn-immersive-mobile-aux-header {
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 }
 
 .wn-immersive-mobile-aux-panel.is-docked .wn-immersive-mobile-aux-resize-handle {
@@ -666,7 +677,7 @@ body.is-tablet.wn-immersive-mobile-active .wn-immersive-mobile-dir-overlay {
 	bottom: 0;
 	width: 10px;
 	height: 100%;
-	cursor: ew-resize;
+	cursor: var(--wn-cursor-ew-resize, ew-resize);
 }
 
 .wn-immersive-mobile-aux-panel.is-docked .wn-immersive-mobile-aux-resize-handle::after {

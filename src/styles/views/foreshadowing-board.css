@@ -187,7 +187,7 @@
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: color 0.15s ease;
 }
 
@@ -230,7 +230,7 @@
 	background: var(--background-secondary);
 	box-shadow: none;
 	color: var(--text-normal);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-family: var(--font-interface);
 	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 	user-select: none;
@@ -339,7 +339,7 @@
 
 .wn-card-chapter-link {
 	color: var(--link-color, var(--interactive-accent));
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	text-decoration: underline;
 }
 

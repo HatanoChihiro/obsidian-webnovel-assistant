@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { Logger } from '../utils/Logger';
 import type { App } from 'obsidian';
 import { Component, MarkdownRenderer, TFile, setIcon, setTooltip, Modal, Setting } from 'obsidian';
@@ -137,7 +137,7 @@ export class SaveStickyNoteModal extends Modal {
 			const folderPath = this.folderPathInput.value.trim();
 			
 			if (!fileName) {
-				showPluginNotice(t('modal.please-enter-filename'));
+				showWarningNotice(t('modal.please-enter-filename'));
 				this.fileNameInput.focus();
 				return;
 			}
@@ -148,7 +148,7 @@ export class SaveStickyNoteModal extends Modal {
 				this.close();
 			} catch (error) {
 				Logger.error('保存便签失败:', error);
-				showPluginNotice(t('modal.save-failed', { error: String(error) }));
+				showWarningNotice(t('modal.save-failed', { error: String(error) }));
 				saveBtn.disabled = false;
 			}
 		};
@@ -206,7 +206,7 @@ export class ConfirmCloseModal extends Modal {
 				this.close();
 			} catch (error) {
 				Logger.error('关闭便签失败:', error);
-				showPluginNotice(t('modal.save-failed', { error: String(error) }));
+				showWarningNotice(t('modal.save-failed', { error: String(error) }));
 			}
 		};
 		
@@ -225,7 +225,7 @@ export class ConfirmCloseModal extends Modal {
 				this.close();
 			} catch (error) {
 				Logger.error('保存并关闭便签失败:', error);
-				showPluginNotice(t('modal.save-failed', { error: String(error) }));
+				showWarningNotice(t('modal.save-failed', { error: String(error) }));
 				saveBtn.disabled = false;
 			}
 		};
@@ -263,6 +263,7 @@ export class FloatingStickyNote extends Component {
 	private readingComponent: Component | null = null;
 	private contentRenderId: number = 0;
 	private toggleEditBtn: HTMLButtonElement | null = null;
+	private syncBtn: HTMLButtonElement | null = null;
 	private focusRafId: number | null = null;
 	private focusRafWindow: Window | null = null;
 
@@ -331,6 +332,7 @@ export class FloatingStickyNote extends Component {
 		}
 
 		this.updateVisuals();
+		this.syncBtn?.toggleClass('wn-hidden', !this.state.filePath);
 
 		if (isEditingChanged) {
 			this.updateToggleEditButton();
@@ -349,6 +351,7 @@ export class FloatingStickyNote extends Component {
 		this._isUnloaded = true;
 		this.contentRenderId++;
 		this.toggleEditBtn = null;
+		this.syncBtn = null;
 		if (this.readingComponent) {
 			this.readingComponent.unload();
 			this.readingComponent = null;
@@ -363,7 +366,8 @@ export class FloatingStickyNote extends Component {
 
 		// [BUGFIX] 清理可能尚在延迟中的 resize 防抖计时器，防止其在实例销毁后还尝试操作 DOM。
 		if (this.resizeTimer !== null) {
-			window.clearTimeout(this.resizeTimer);
+			const timerWin = this.containerEl?.ownerDocument?.defaultView ?? window;
+			timerWin.clearTimeout(this.resizeTimer);
 			this.resizeTimer = null;
 		}
 		if (this.focusRafId !== null) {
@@ -447,11 +451,14 @@ export class FloatingStickyNote extends Component {
 		const saveBtn = this.createButton(controlsEl, 'save');
 		setTooltip(saveBtn, t('common.note-save-content'));
 		saveBtn.removeClass('is-active');
-		const syncBtn = this.state.filePath ? this.createButton(controlsEl, 'refresh-cw') : null;
-		if (syncBtn) setTooltip(syncBtn, t('common.note-sync-from-doc'));
+		const syncBtn = this.createButton(controlsEl, 'refresh-cw');
+		setTooltip(syncBtn, t('common.note-sync-from-doc'));
+		syncBtn.toggleClass('wn-hidden', !this.state.filePath);
+		this.syncBtn = syncBtn;
 		const toggleEditBtn = this.createButton(controlsEl, this.state.isEditing ? 'eye' : 'pencil');
 		this.toggleEditBtn = toggleEditBtn;
 		const paletteBtn = this.createButton(controlsEl, 'palette', false, 'wn-palette-btn-target');
+		setTooltip(paletteBtn, t('common.note-change-color'));
 		const closeBtn = controlsEl.createEl('button', { cls: 'wn-my-sticky-close' });
 		setIcon(closeBtn, 'x');
 
@@ -669,6 +676,7 @@ export class FloatingStickyNote extends Component {
 				if (file instanceof TFile) {
 					await this.app.vault.process(file, () => this.state.content || '');
 					this.lastSavedContent = this.state.content || ""; // 更新最后保存的内容
+					saveBtn.removeClass('is-active');
 					showPluginNotice(t('modal.note-synced-to-doc'));
 				}
 				return; 
@@ -688,7 +696,7 @@ export class FloatingStickyNote extends Component {
 
 						// 检查文件是否已存在
 						if (this.app.vault.getAbstractFileByPath(fullPath)) {
-							showPluginNotice(t('modal.file-already-exists', { path: fullPath }));
+							showWarningNotice(t('modal.file-already-exists', { path: fullPath }));
 							return;
 						}
 
@@ -702,11 +710,13 @@ export class FloatingStickyNote extends Component {
 						const titleEl = titleWrapper.querySelector('.wn-my-sticky-title') as HTMLElement;
 						if (titleEl) titleEl.innerText = this.state.title;
 
+						saveBtn.removeClass('is-active');
+						this.syncBtn?.removeClass('wn-hidden');
 						this.saveState();
 						showPluginNotice(t('modal.saved-as', { path: fullPath }));
 					} catch (error) {
 						Logger.error('保存便签失败:', error);
-						showPluginNotice(t('modal.save-failed', { error: String(error) }));
+						showWarningNotice(t('modal.save-failed', { error: String(error) }));
 					}
 				})();
 			});
@@ -755,7 +765,7 @@ export class FloatingStickyNote extends Component {
 											}
 											const fullPath = folderPath ? `${folderPath}/${fileName}` : fileName;
 											if (this.app.vault.getAbstractFileByPath(fullPath)) {
-												showPluginNotice(t('modal.file-already-exists', { path: fullPath }));
+												showWarningNotice(t('modal.file-already-exists', { path: fullPath }));
 												return;
 											}
 											await this.plugin.stickyNoteManager.createNoteFile(fullPath, this.state.content || "");
@@ -763,7 +773,7 @@ export class FloatingStickyNote extends Component {
 											this.close();
 										} catch (error) {
 											Logger.error('保存便签失败:', error);
-											showPluginNotice(t('modal.save-failed', { error: String(error) }));
+											showWarningNotice(t('modal.save-failed', { error: String(error) }));
 										}
 									})();
 								});
@@ -941,15 +951,19 @@ export class FloatingStickyNote extends Component {
 	}
 
 	setupResizing() {
-		this.resizeObserver = new ResizeObserver(() => {
+		const win = this.containerEl?.ownerDocument?.defaultView ?? window;
+		const ResizeObserverCtor = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver
+			?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
+		if (!ResizeObserverCtor) return;
+		this.resizeObserver = new ResizeObserverCtor(() => {
 			if (this.state.isPinned) return;
 
 			// [BUGFIX] 添加 300ms 防抖：ResizeObserver 在用户拖动调整大小时每帧触发一次，
 			// 如果每帧都执行 saveState()（内含文件 I/O）会导致每秒最高 60 次文件写入。
 			if (this.resizeTimer !== null) {
-				window.clearTimeout(this.resizeTimer);
+				win.clearTimeout(this.resizeTimer);
 			}
-			this.resizeTimer = window.setTimeout(() => {
+			this.resizeTimer = win.setTimeout(() => {
 				this.resizeTimer = null;
 
 				// 如果元素当前被隐藏（如在沉浸模式下），不保存 0x0 的尺寸

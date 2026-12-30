@@ -1,4 +1,4 @@
-import { showPluginNotice } from './PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from './PluginNoticeService';
 import { Logger } from '../utils/Logger';
 import { Platform } from 'obsidian';
 import { t } from '../i18n';
@@ -112,7 +112,7 @@ export class ObsOverlayServer {
 						15000
 					);
 				} else {
-					showPluginNotice(
+					showWarningNotice(
 						t('notice.obs-start-failed', { message: e.message }),
 						12000
 					);
@@ -124,7 +124,7 @@ export class ObsOverlayServer {
 			Logger.error('[WebNovel Assistant] 无法启动 OBS 服务器:', e);
 			this.server = null;
 
-			showPluginNotice(
+			showWarningNotice(
 				t('notice.obs-module-unavailable'),
 				12000
 			);

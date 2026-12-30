@@ -1,7 +1,7 @@
 import type { App, TFile } from 'obsidian';
 import { Menu, setIcon, setTooltip } from 'obsidian';
 import type { ParsedForeshadowingEntry } from '../../../types/foreshadowing';
-import { showPluginNotice } from '../../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../../services/PluginNoticeService';
 import {
 	deepCloneEntry,
 	deepClonePendingEvent,
@@ -241,7 +241,7 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 					succeeded = true;
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
-					showPluginNotice(t('modal.save-failed', { error: msg }));
+					showWarningNotice(t('modal.save-failed', { error: msg }));
 					Logger.error('[TimelineBoard] addPendingEvent 失败:', err);
 				} finally {
 					isQuickSubmitting = false;

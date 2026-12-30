@@ -4,7 +4,12 @@ import { ChapterDiffEngine, isFormattingOnlyRow, type ChapterDiffResult, type Di
 import { t } from '../i18n';
 import { Logger } from '../utils/Logger';
 
-export type ReplaySpeed = 1 | 3 | 5;
+export const REPLAY_SPEEDS = [1, 3, 5, 10] as const;
+export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
+
+export function isReplaySpeed(value: number): value is ReplaySpeed {
+	return (REPLAY_SPEEDS as readonly number[]).includes(value);
+}
 
 export interface ReplayCancellationToken {
 	readonly isCancelled: boolean;
@@ -33,6 +38,7 @@ export interface ReplayState {
 export interface TimerWindow {
 	setTimeout: (fn: () => Promise<void> | void, ms: number) => number;
 	clearTimeout: (id: number) => void;
+	now?: () => number;
 }
 
 export interface ChapterSnapshotReplayControllerOptions {
@@ -56,21 +62,46 @@ interface CachedSnapshotEntry {
 }
 
 const BASE_INTERVAL_MS = 2500;
+const PREFETCH_AHEAD_NORMAL = 5;
+const PREFETCH_AHEAD_FAST = 10;
+const PREFETCH_CONCURRENCY_NORMAL = 3;
+const PREFETCH_CONCURRENCY_FAST = 6;
+const FAST_SPEED_THRESHOLD: ReplaySpeed = 10;
+const MIN_FAST_FRAME_DWELL_MS = 120;
+const MIN_POST_SETTLE_DELAY_MS = 50;
+const PREDIFF_AHEAD_NORMAL = 3;
+const PREDIFF_AHEAD_FAST = 6;
 
-/** Preserve source separators in one inline flow, without comparison-row layout. */
+/** Preserve source separators in one inline flow, coalescing adjacent unchanged runs to minimize DOM nodes. */
 export function getReplayTextChanges(result: ChapterDiffResult): DiffChange[] {
-	return result.rows.flatMap(row => {
-		if (row.type === 'unchanged' || isFormattingOnlyRow(row)) {
-			return [{ value: row.rightLines.join('') }];
+	const merged: DiffChange[] = [];
+	const pushChange = (change: DiffChange): void => {
+		if (!change.value) return;
+		const isUnchanged = !change.added && !change.removed;
+		const last = merged[merged.length - 1];
+		if (isUnchanged && last && !last.added && !last.removed) {
+			last.value += change.value;
+			return;
 		}
-		if (row.charDiff) return row.charDiff;
-		const changes: DiffChange[] = [];
+		merged.push(isUnchanged ? { value: change.value } : change);
+	};
+	for (const row of result.rows) {
+		if (row.type === 'unchanged' || isFormattingOnlyRow(row)) {
+			pushChange({ value: row.rightLines.join('') });
+			continue;
+		}
+		if (row.charDiff) {
+			for (const change of row.charDiff) {
+				pushChange(change);
+			}
+			continue;
+		}
 		const left = row.leftLines.join('');
 		const right = row.rightLines.join('');
-		if (left) changes.push({ value: left, removed: true });
-		if (right) changes.push({ value: right, added: true });
-		return changes;
-	});
+		if (left) pushChange({ value: left, removed: true });
+		if (right) pushChange({ value: right, added: true });
+	}
+	return merged;
 }
 
 export class ChapterSnapshotReplayController {
@@ -96,6 +127,13 @@ export class ChapterSnapshotReplayController {
 
 	/** Bounded memory: at most two adjacent snapshot text entries */
 	private cache = new Map<number, CachedSnapshotEntry>();
+	private prefetchGeneration = 0;
+	private prefetchCache = new Map<number, CachedSnapshotEntry>();
+	private prefetchInFlight = new Map<number, Promise<CachedSnapshotEntry | null>>();
+	private prefetchFailedKeys = new Set<number>();
+	private precomputedDiffCache = new Map<string, ChapterDiffResult>();
+	private precomputedDiffInFlight = new Map<string, Promise<ChapterDiffResult | null>>();
+	private lastTransitionLocalWorkMs = 0;
 
 	/** In-flight pump: ensures at most one concurrent load/render operation */
 	private isPumpBusy = false;
@@ -117,7 +155,8 @@ export class ChapterSnapshotReplayController {
 
 		this.timerWin = options.timerWindow ?? {
 			setTimeout: (fn, ms) => window.setTimeout(() => { void fn(); }, ms),
-			clearTimeout: (id) => window.clearTimeout(id)
+			clearTimeout: (id) => window.clearTimeout(id),
+			now: () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
 		};
 
 		// Deterministic sort: chronologically oldest first, tie-break by key ascending
@@ -138,6 +177,7 @@ export class ChapterSnapshotReplayController {
 			this.timerWin.clearTimeout(this.settleTimerId);
 			this.settleTimerId = null;
 		}
+		this.clearPrefetch();
 		this.isPlaying = false;
 		this.error = null;
 		this.generation++;
@@ -182,6 +222,7 @@ export class ChapterSnapshotReplayController {
 
 		this.isPlaying = true;
 		this.notifyState();
+		this.schedulePrefetch();
 		this.scheduleTransition(this.getTickInterval());
 		return true;
 	}
@@ -189,6 +230,7 @@ export class ChapterSnapshotReplayController {
 	public pause(): void {
 		this.playIntentId++;
 		this.clearTimers();
+		this.stopActivePrefetchScheduling();
 		if (this.isPlaying) {
 			this.isPlaying = false;
 			this.notifyState();
@@ -216,6 +258,9 @@ export class ChapterSnapshotReplayController {
 	public setSpeed(speed: ReplaySpeed): void {
 		this.speed = speed;
 		this.notifyState();
+		if (this.isPlaying) {
+			this.schedulePrefetch();
+		}
 		if (this.isPlaying && !this.isPumpBusy) {
 			if (this.playTimerId !== null) {
 				this.clearPlayTimer();
@@ -224,9 +269,243 @@ export class ChapterSnapshotReplayController {
 			if (this.settleTimerId !== null) {
 				this.timerWin.clearTimeout(this.settleTimerId);
 				this.settleTimerId = null;
-				this.scheduleSettle(this.getSettleDelay(), this.currentIndex, this.generation);
+				if (this.shouldSkipIntermediateSettle() && this.currentIndex < this.snapshots.length - 1) {
+					this.scheduleTransition(this.getTickInterval());
+				} else {
+					this.scheduleSettle(this.getSettleDelay(), this.currentIndex, this.generation);
+				}
 			}
 		}
+	}
+
+	private getNow(): number | null {
+		return this.timerWin.now ? this.timerWin.now() : null;
+	}
+
+	private getElapsedSince(startMs: number | null): number {
+		if (startMs === null || !this.timerWin.now) return 0;
+		return Math.max(0, this.timerWin.now() - startMs);
+	}
+
+	private shouldSkipIntermediateSettle(): boolean {
+		return this.speed >= FAST_SPEED_THRESHOLD;
+	}
+
+	private getPrefetchAheadCount(): number {
+		return this.speed >= FAST_SPEED_THRESHOLD ? PREFETCH_AHEAD_FAST : PREFETCH_AHEAD_NORMAL;
+	}
+
+	private getPrefetchConcurrency(): number {
+		return this.speed >= FAST_SPEED_THRESHOLD ? PREFETCH_CONCURRENCY_FAST : PREFETCH_CONCURRENCY_NORMAL;
+	}
+
+	private getPrediffAheadCount(): number {
+		return this.speed >= FAST_SPEED_THRESHOLD ? PREDIFF_AHEAD_FAST : PREDIFF_AHEAD_NORMAL;
+	}
+
+	private stopActivePrefetchScheduling(): void {
+		this.prefetchGeneration++;
+		this.prefetchInFlight.clear();
+		this.precomputedDiffInFlight.clear();
+		this.prunePrefetchCache(this.currentIndex);
+	}
+
+	private clearPrefetch(): void {
+		this.prefetchGeneration++;
+		this.prefetchCache.clear();
+		this.prefetchInFlight.clear();
+		this.prefetchFailedKeys.clear();
+		this.precomputedDiffCache.clear();
+		this.precomputedDiffInFlight.clear();
+	}
+
+	private buildDiffCacheKey(prevMeta: NativeSnapshotMeta, currMeta: NativeSnapshotMeta): string {
+		return `${prevMeta.key}:${prevMeta.ts}->${currMeta.key}:${currMeta.ts}`;
+	}
+
+	private getCachedTextForMeta(meta: NativeSnapshotMeta): string | null {
+		const cached = this.cache.get(meta.key);
+		if (this.canReuseCached(cached, meta)) return cached.text;
+		const prefetched = this.prefetchCache.get(meta.key);
+		if (this.canReuseCached(prefetched, meta)) return prefetched.text;
+		return null;
+	}
+
+	private prunePrefetchCache(fromIndex: number): void {
+		const keepKeys = new Set<number>();
+		const keepDiffKeys = new Set<string>();
+		const startIndex = Math.max(0, fromIndex);
+		const endIndex = Math.min(this.snapshots.length - 1, fromIndex + this.getPrefetchAheadCount());
+		for (let i = startIndex; i <= endIndex; i++) {
+			const meta = this.snapshots[i];
+			if (meta) keepKeys.add(meta.key);
+		}
+		// Keep (fromIndex - 1 -> fromIndex) so an in-flight onTransition() can consume its precomputed diff
+		const diffStartIndex = Math.max(0, fromIndex - 1);
+		const diffEndIndex = Math.min(this.snapshots.length - 2, fromIndex + this.getPrediffAheadCount() - 1);
+		for (let i = diffStartIndex; i <= diffEndIndex; i++) {
+			const meta = this.snapshots[i];
+			const nextMeta = this.snapshots[i + 1];
+			if (meta && nextMeta) {
+				keepDiffKeys.add(this.buildDiffCacheKey(meta, nextMeta));
+			}
+		}
+		for (const key of this.prefetchCache.keys()) {
+			if (!keepKeys.has(key)) {
+				this.prefetchCache.delete(key);
+			}
+		}
+		for (const key of this.prefetchFailedKeys) {
+			if (!keepKeys.has(key)) {
+				this.prefetchFailedKeys.delete(key);
+			}
+		}
+		for (const diffKey of this.precomputedDiffCache.keys()) {
+			if (!keepDiffKeys.has(diffKey)) {
+				this.precomputedDiffCache.delete(diffKey);
+			}
+		}
+	}
+
+	private scheduleDiffPrecompute(): void {
+		if (!this.isPlaying || this.isDestroyed || this.error !== null) return;
+		if (this.precomputedDiffInFlight.size >= 1) return;
+		const expectedPrefetchGen = this.prefetchGeneration;
+		const startIndex = Math.max(0, this.currentIndex);
+		const endIndex = Math.min(this.snapshots.length - 2, startIndex + this.getPrediffAheadCount() - 1);
+
+		for (let i = startIndex; i <= endIndex; i++) {
+			const prevMeta = this.snapshots[i];
+			const currMeta = this.snapshots[i + 1];
+			if (!prevMeta || !currMeta) continue;
+			const diffKey = this.buildDiffCacheKey(prevMeta, currMeta);
+			if (this.precomputedDiffCache.has(diffKey) || this.precomputedDiffInFlight.has(diffKey)) {
+				continue;
+			}
+			const prevText = this.getCachedTextForMeta(prevMeta);
+			const currText = this.getCachedTextForMeta(currMeta);
+			if (prevText === null || currText === null) {
+				continue;
+			}
+
+			let task!: Promise<ChapterDiffResult | null>;
+			task = (async (): Promise<ChapterDiffResult | null> => {
+				try {
+					const isCancelled = () => this.isDestroyed || expectedPrefetchGen !== this.prefetchGeneration;
+					const result = await ChapterDiffEngine.computeDiff(prevText, currText, {
+						isCancelled,
+						skipYamlDiff: true,
+						fastReplay: true
+					});
+					if (!isCancelled()) {
+						this.precomputedDiffCache.set(diffKey, result);
+						return result;
+					}
+					return null;
+				} catch {
+					return null;
+				} finally {
+					if (this.precomputedDiffInFlight.get(diffKey) === task) {
+						this.precomputedDiffInFlight.delete(diffKey);
+					}
+					if (this.isPlaying && !this.isDestroyed && expectedPrefetchGen === this.prefetchGeneration) {
+						this.scheduleDiffPrecompute();
+					}
+				}
+			})();
+
+			this.precomputedDiffInFlight.set(diffKey, task);
+			void task;
+			break;
+		}
+	}
+
+	private schedulePrefetch(): void {
+		if (!this.isPlaying || this.isDestroyed || this.error !== null) return;
+		const status = this.nativeSnapshotService.checkStatus();
+		if (status.status !== 'available') return;
+		const scope = this.getScopeList();
+		if (!scope || scope.deviceId !== status.deviceId || scope.dbName !== status.dbName) return;
+
+		this.prunePrefetchCache(this.currentIndex);
+		const endIndex = Math.min(this.snapshots.length - 1, this.currentIndex + this.getPrefetchAheadCount());
+		for (let i = this.currentIndex + 1; i <= endIndex; i++) {
+			if (this.prefetchInFlight.size >= this.getPrefetchConcurrency()) break;
+			const meta = this.snapshots[i];
+			if (!meta) continue;
+			if (
+				this.canReuseCached(this.cache.get(meta.key), meta)
+				|| this.canReuseCached(this.prefetchCache.get(meta.key), meta)
+				|| this.prefetchInFlight.has(meta.key)
+				|| this.prefetchFailedKeys.has(meta.key)
+			) {
+				continue;
+			}
+			void this.prefetchOne(meta, this.prefetchGeneration);
+		}
+		this.scheduleDiffPrecompute();
+	}
+
+	private async prefetchOne(meta: NativeSnapshotMeta, expectedPrefetchGen: number): Promise<void> {
+		const statusBefore = this.nativeSnapshotService.checkStatus();
+		if (statusBefore.status !== 'available') return;
+		const scopeBefore = this.getScopeList();
+		if (!scopeBefore || scopeBefore.deviceId !== statusBefore.deviceId || scopeBefore.dbName !== statusBefore.dbName) return;
+
+		const ref = this.currentSnapshotRef;
+		const refKey = getSnapshotRefKey(ref);
+
+		let task!: Promise<CachedSnapshotEntry | null>;
+		task = (async (): Promise<CachedSnapshotEntry | null> => {
+			try {
+				const text = (ref && refKey === meta.key && matchesSnapshotRefScope(ref, statusBefore))
+					? await this.nativeSnapshotService.readSnapshot(ref)
+					: await this.nativeSnapshotService.readSnapshotByKey(meta.key, meta.path, meta.ts);
+
+				if (this.isDestroyed) return null;
+				const statusAfter = this.nativeSnapshotService.checkStatus();
+				const scopeAfter = this.getScopeList();
+				if (
+					statusAfter.status !== 'available'
+					|| statusAfter.deviceId !== statusBefore.deviceId
+					|| statusAfter.dbName !== statusBefore.dbName
+					|| !scopeAfter
+					|| scopeAfter.deviceId !== statusAfter.deviceId
+					|| scopeAfter.dbName !== statusAfter.dbName
+					|| (ref && refKey === meta.key && !matchesSnapshotRefScope(ref, statusAfter))
+				) {
+					return null;
+				}
+
+				const entry: CachedSnapshotEntry = {
+					key: meta.key,
+					text,
+					deviceId: statusAfter.deviceId,
+					dbName: statusAfter.dbName,
+					path: meta.path,
+					ts: meta.ts
+				};
+				if (this.isPlaying && expectedPrefetchGen === this.prefetchGeneration) {
+					this.prefetchCache.set(meta.key, entry);
+				}
+				return entry;
+			} catch {
+				if (expectedPrefetchGen === this.prefetchGeneration) {
+					this.prefetchFailedKeys.add(meta.key);
+				}
+				return null;
+			} finally {
+				if (this.prefetchInFlight.get(meta.key) === task) {
+					this.prefetchInFlight.delete(meta.key);
+				}
+				if (this.isPlaying && !this.isDestroyed && expectedPrefetchGen === this.prefetchGeneration) {
+					this.schedulePrefetch();
+				}
+			}
+		})();
+
+		this.prefetchInFlight.set(meta.key, task);
+		await task;
 	}
 
 	private getTickInterval(): number {
@@ -255,19 +534,29 @@ export class ChapterSnapshotReplayController {
 			return;
 		}
 
+		this.lastTransitionLocalWorkMs = 0;
 		this.isPumpBusy = true;
 		const nextIndex = this.currentIndex + 1;
 		const prevIndex = this.currentIndex;
 		this.currentIndex = nextIndex;
 		const curGen = ++this.generation;
 		this.notifyState();
+		this.schedulePrefetch();
 
 		try {
 			await this.loadAndRenderFrame(nextIndex, 'transition', prevIndex, curGen);
 			if (!this.isPlaying || this.isDestroyed || curGen !== this.generation) return;
 
-			// Advance to settle only after transition frame render completed
-			this.scheduleSettle(this.getSettleDelay(), nextIndex, curGen);
+			if (this.shouldSkipIntermediateSettle() && nextIndex < this.snapshots.length - 1) {
+				const nextDelay = Math.max(
+					MIN_FAST_FRAME_DWELL_MS,
+					Math.round(this.getTickInterval() - this.lastTransitionLocalWorkMs)
+				);
+				this.scheduleTransition(nextDelay);
+			} else {
+				// Advance to settle only after transition frame render completed
+				this.scheduleSettle(this.getSettleDelay(), nextIndex, curGen);
+			}
 		} catch {
 			// Error handled inside loadAndRenderFrame
 		} finally {
@@ -317,7 +606,12 @@ export class ChapterSnapshotReplayController {
 		if (!this.isPlaying) return;
 
 		// Advance timer only after settle render completed; do not overlap ticks
-		const remaining = Math.max(100, this.getTickInterval() - this.getSettleDelay());
+		const tickInterval = this.getTickInterval();
+		const localWorkMs = this.timerWin.now ? this.lastTransitionLocalWorkMs : 0;
+		const remaining = Math.max(
+			MIN_POST_SETTLE_DELAY_MS,
+			Math.round(tickInterval - this.getSettleDelay() - localWorkMs)
+		);
 		this.scheduleTransition(remaining);
 	}
 
@@ -331,6 +625,7 @@ export class ChapterSnapshotReplayController {
 				return;
 			}
 			this.clearTimers();
+			this.clearPrefetch();
 			this.invalidateActiveToken();
 			this.error = null;
 			const clamped = Math.max(0, Math.min(targetIndex, this.snapshots.length - 1));
@@ -453,6 +748,7 @@ export class ChapterSnapshotReplayController {
 		const scope = this.getScopeList();
 		if (!scope || scope.deviceId !== status.deviceId || scope.dbName !== status.dbName) {
 			this.cache.clear();
+			this.clearPrefetch();
 			this.pause();
 			throw new Error(t('snapshot.missing-ref'));
 		}
@@ -469,6 +765,27 @@ export class ChapterSnapshotReplayController {
 		const cached = this.cache.get(meta.key);
 		if (this.canReuseCached(cached, meta)) {
 			return cached.text;
+		}
+
+		const prefetched = this.prefetchCache.get(meta.key);
+		if (this.canReuseCached(prefetched, meta)) {
+			this.prefetchCache.delete(meta.key);
+			this.cache.set(meta.key, prefetched);
+			return prefetched.text;
+		}
+
+		const inFlight = this.prefetchInFlight.get(meta.key);
+		if (inFlight) {
+			const entry = await inFlight;
+			if (this.isDestroyed || token.isCancelled || currentGen !== this.generation) {
+				throw new Error('Cancelled');
+			}
+			this.validateScope();
+			if (entry && this.canReuseCached(entry, meta)) {
+				this.prefetchCache.delete(meta.key);
+				this.cache.set(meta.key, entry);
+				return entry.text;
+			}
 		}
 
 		// Pre-validation BEFORE any read
@@ -500,6 +817,7 @@ export class ChapterSnapshotReplayController {
 			(ref && refKey === meta.key && !matchesSnapshotRefScope(ref, statusAfter))
 		) {
 			this.cache.clear();
+			this.clearPrefetch();
 			this.pause();
 			throw new Error(t('snapshot.missing-ref'));
 		}
@@ -577,15 +895,35 @@ export class ChapterSnapshotReplayController {
 			const prevText = await this.readSnapshotText(prevMeta, expectedGen, cancellationToken);
 			if (isCancelled()) return;
 
-			let diffResult: ChapterDiffResult;
-			try {
-				diffResult = await ChapterDiffEngine.computeDiff(prevText, currentText, {
-					isCancelled
-				});
-			} catch (diffErr) {
-				if (isCancelled()) return;
-				Logger.error('[ChapterSnapshotReplayController] Diff failed:', diffErr);
-				throw new Error(t('snapshot.compare-failed'));
+			const localWorkStartMs = this.getNow();
+			const diffKey = this.buildDiffCacheKey(prevMeta, meta);
+			let diffResult: ChapterDiffResult | undefined = this.precomputedDiffCache.get(diffKey);
+			if (diffResult) {
+				this.precomputedDiffCache.delete(diffKey);
+			} else {
+				const inFlightDiff = this.precomputedDiffInFlight.get(diffKey);
+				if (inFlightDiff) {
+					const awaitedDiff = await inFlightDiff;
+					if (isCancelled()) return;
+					if (awaitedDiff) {
+						this.precomputedDiffCache.delete(diffKey);
+						diffResult = awaitedDiff;
+					}
+				}
+			}
+
+			if (!diffResult) {
+				try {
+					diffResult = await ChapterDiffEngine.computeDiff(prevText, currentText, {
+						isCancelled,
+						skipYamlDiff: true,
+						fastReplay: true
+					});
+				} catch (diffErr) {
+					if (isCancelled()) return;
+					Logger.error('[ChapterSnapshotReplayController] Diff failed:', diffErr);
+					throw new Error(t('snapshot.compare-failed'));
+				}
 			}
 
 			if (isCancelled()) return;
@@ -601,6 +939,7 @@ export class ChapterSnapshotReplayController {
 				previousMeta: prevMeta,
 				cancellationToken
 			});
+			this.lastTransitionLocalWorkMs = this.getElapsedSince(localWorkStartMs);
 		} catch (err) {
 			if (!isCancelled()) this.handleError(err, expectedGen);
 			throw err;
@@ -630,6 +969,7 @@ export class ChapterSnapshotReplayController {
 
 		this.pause();
 		this.clearTimers();
+		this.clearPrefetch();
 		this.invalidateActiveToken();
 		this.cache.clear();
 		const msg = this.normalizeErrorMessage(rawMsg);
@@ -675,6 +1015,7 @@ export class ChapterSnapshotReplayController {
 		this.playIntentId++;
 		this.invalidateActiveToken();
 		this.clearTimers();
+		this.clearPrefetch();
 		this.isPlaying = false;
 		this.cache.clear();
 		this.snapshots = [];

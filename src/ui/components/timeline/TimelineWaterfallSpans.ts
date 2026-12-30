@@ -238,19 +238,27 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 	let rafId: number | null = null;
 	let lastLayoutSignature = '';
 
-	const getNodeDotCenterY = (nodeEl: HTMLElement): number | null => {
-		const dotEl = nodeEl.querySelector<HTMLElement>('.wn-timeline-node-handle, .wn-timeline-dot');
+	const dotByNodeEl = new WeakMap<HTMLElement, HTMLElement | null>();
+	const getNodeDotCenterY = (nodeEl: HTMLElement, mainRect: DOMRect | undefined, mainClientTop: number, mainScrollTop: number): number | null => {
+		let dotEl = dotByNodeEl.get(nodeEl);
+		if (dotEl === undefined) {
+			dotEl = nodeEl.querySelector<HTMLElement>('.wn-timeline-node-handle, .wn-timeline-dot');
+			dotByNodeEl.set(nodeEl, dotEl);
+		}
 		if (!dotEl) return null;
-		const mainRect = mainCol.getBoundingClientRect?.();
 		const dotRect = dotEl.getBoundingClientRect?.();
 		if (mainRect && dotRect && dotRect.height > 0) {
-			return (dotRect.top - mainRect.top - (mainCol.clientTop || 0)) + (mainCol.scrollTop || 0) + dotRect.height / 2;
+			return (dotRect.top - mainRect.top - mainClientTop) + mainScrollTop + dotRect.height / 2;
 		}
 		return null;
 	};
 
 	const syncRailPositions = () => {
 		if (!mainCol.isConnected) return;
+
+		const mainRect = mainCol.getBoundingClientRect?.();
+		const mainClientTop = mainCol.clientTop || 0;
+		const mainScrollTop = mainCol.scrollTop || 0;
 
 		const geometries: Array<{ el: HTMLElement; top: number; height: number; left: number }> = [];
 		const parts: number[] = [];
@@ -260,7 +268,7 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 			const endNodeEl = nodeElByDisplayPos.get(ref.endPos);
 			if (!startNodeEl || !endNodeEl) continue;
 
-			const startDotCenterY = getNodeDotCenterY(startNodeEl);
+			const startDotCenterY = getNodeDotCenterY(startNodeEl, mainRect, mainClientTop, mainScrollTop);
 			const top = startDotCenterY !== null
 				? Math.round(startDotCenterY - CAP_CENTER_OFFSET_PX)
 				: Math.round(startNodeEl.offsetTop + 4);
@@ -295,13 +303,25 @@ export function renderWaterfallSpanGutter(params: WaterfallSpanGutterParams): ()
 
 	scheduleSync();
 
-	const resizeObserver = typeof ResizeObserver !== 'undefined'
-		? new ResizeObserver(() => scheduleSync())
+	const ResizeObserverCtor = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver
+		?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
+	const resizeObserver = ResizeObserverCtor
+		? new ResizeObserverCtor(() => scheduleSync())
 		: null;
 	if (resizeObserver) {
 		resizeObserver.observe(mainCol);
-		for (const nodeEl of nodeElByDisplayPos.values()) {
-			resizeObserver.observe(nodeEl);
+		const observedEndpoints = new Set<HTMLElement>();
+		for (const ref of railRefs) {
+			const startNodeEl = nodeElByDisplayPos.get(ref.startPos);
+			if (startNodeEl && !observedEndpoints.has(startNodeEl)) {
+				observedEndpoints.add(startNodeEl);
+				resizeObserver.observe(startNodeEl);
+			}
+			const endNodeEl = nodeElByDisplayPos.get(ref.endPos);
+			if (endNodeEl && !observedEndpoints.has(endNodeEl)) {
+				observedEndpoints.add(endNodeEl);
+				resizeObserver.observe(endNodeEl);
+			}
 		}
 	}
 

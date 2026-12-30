@@ -412,7 +412,10 @@ this.scrollWrapper = body.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' });
 			}
 		}
 
-		const gridContainer = this.heatContainer.createDiv({ cls: 'wn-stats-heatmap-grid' });
+		const isDetached = typeof createDiv === 'function';
+		const gridContainer = isDetached
+			? createDiv({ cls: 'wn-stats-heatmap-grid' })
+			: this.heatContainer.createDiv({ cls: 'wn-stats-heatmap-grid' });
 		const dayLabels = t('common.heatmap-day-labels').split('');
 
 		for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) {
@@ -461,6 +464,9 @@ this.scrollWrapper = body.createDiv({ cls: 'wn-stats-chart-scroll-wrapper' });
 					});
 				}
 			}
+		}
+		if (isDetached) {
+			this.heatContainer.appendChild(gridContainer);
 		}
 	}
 

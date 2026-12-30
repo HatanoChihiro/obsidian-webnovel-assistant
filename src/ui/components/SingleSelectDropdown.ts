@@ -97,6 +97,7 @@ export class SingleSelectDropdown {
 		this.syncTriggerLabel();
 		this.buttonEl.addEventListener('click', (event: MouseEvent) => {
 			event.stopPropagation();
+			if (this.buttonEl.disabled) return;
 			if (this.isDropdownOpen()) {
 				this.close();
 			} else {
@@ -128,6 +129,13 @@ export class SingleSelectDropdown {
 		}
 	}
 
+	public setDisabled(disabled: boolean): void {
+		this.buttonEl.disabled = disabled;
+		if (disabled) {
+			this.close();
+		}
+	}
+
 	public isDropdownOpen(): boolean {
 		if (!this.popoverEl) return false;
 		if (this.popoverEl.isConnected !== undefined) {
@@ -137,6 +145,7 @@ export class SingleSelectDropdown {
 	}
 
 	public open(): void {
+		if (this.buttonEl.disabled) return;
 		this.close();
 
 		this.searchQuery = '';

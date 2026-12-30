@@ -1,0 +1,1088 @@
+/* ==========================================================================
+ * WebNovel Assistant — 青瓷纸墨 / 青瓷墨夜素雅主题 CSS Snippet（明暗双模式）
+ * 浅色：青瓷纸墨（#FBF9F5 / #F3EFE7 / #5F908F — 宣纸暖白、低饱和青瓷）
+ * 深色：青瓷墨夜（#1C2324 / #171D1E / #72ADAC — 青黛墨夜、低眩光釉青）
+ *
+ * 使用方法：
+ * 在 Obsidian「设置 → 外观 → CSS 代码片段」中启用本文件即可（建议先关闭其他冲突主题片段）。
+ * 已完整接入 WebNovel Assistant 全量 --wn-* 主题变量、图谱主题与全场景明暗双态自定义光标
+ * ========================================================================== */
+
+body.theme-light {
+  /* ---------- 1. Obsidian 基础纸墨与青瓷色系 ---------- */
+  --background-primary: #FBF9F5;
+  --background-primary-alt: #F6F2EA;
+  --background-secondary: #F3EFE7;
+  --background-secondary-alt: #ECE6DC;
+
+  --text-normal: #2B3030;
+  --text-muted: #616866;
+  --text-faint: #8F9694;
+
+  /* 强制覆写 Obsidian 外观主题色（免去切换片段时手动改外观强调色） */
+  --accent-h: 179 !important;
+  --accent-s: 20% !important;
+  --accent-l: 47% !important;
+  --color-accent-hsl: 179, 20%, 47% !important;
+  --color-accent: #5F908F !important;
+  --color-accent-1: #4E7B7A !important;
+  --color-accent-2: #78A8A2 !important;
+  --interactive-accent-hsl: 179, 20%, 47% !important;
+  --interactive-accent: #5F908F !important;
+  --interactive-accent-hover: #78A8A2 !important;
+  --text-accent: #5F908F !important;
+  --text-accent-hover: #4E7B7A !important;
+  --text-on-accent: #FBF9F5;
+
+  --background-modifier-border: rgba(95, 144, 143, 0.16);
+  --background-modifier-border-hover: rgba(95, 144, 143, 0.28);
+  --background-modifier-hover: rgba(95, 144, 143, 0.08);
+  --text-selection: rgba(120, 168, 162, 0.24);
+
+  /* Obsidian 原生 8 色板与语义状态色（莫兰迪纸墨柔和调） */
+  --color-red: #B85A56;
+  --color-red-rgb: 184, 90, 86;
+  --color-orange: #BD7B42;
+  --color-orange-rgb: 189, 123, 66;
+  --color-yellow: #B68A3E;
+  --color-yellow-rgb: 182, 138, 62;
+  --color-green: #4F8A6B;
+  --color-green-rgb: 79, 138, 107;
+  --color-cyan: #548B8A;
+  --color-cyan-rgb: 84, 139, 138;
+  --color-blue: #587D99;
+  --color-blue-rgb: 88, 125, 153;
+  --color-purple: #816D94;
+  --color-purple-rgb: 129, 109, 148;
+  --color-pink: #B4727E;
+  --color-pink-rgb: 180, 114, 126;
+
+  --text-success: var(--color-green);
+  --text-warning: var(--color-yellow);
+  --text-error: var(--color-red);
+  --text-error-hover: #9E4743;
+  --background-modifier-error: var(--color-red);
+  --background-modifier-error-rgb: var(--color-red-rgb);
+  --background-modifier-error-hover: #A24B47;
+  --background-modifier-success: var(--color-green);
+  --background-modifier-success-rgb: var(--color-green-rgb);
+
+  --line-height-normal: 1.75;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+}
+
+.workspace-ribbon.mod-left {
+  opacity: 0.72;
+}
+
+.status-bar {
+  background-color: var(--background-secondary);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+/* ==========================================================================
+ * 1.5 深色模式：青瓷墨夜素雅风（Celadon Ink Night）
+ * ========================================================================== */
+body.theme-dark {
+  /* Obsidian 基础青黛墨夜与釉青色系 */
+  --background-primary: #1C2324;
+  --background-primary-alt: #21292A;
+  --background-secondary: #171D1E;
+  --background-secondary-alt: #131819;
+
+  --text-normal: #DCE4E3;
+  --text-muted: #98A7A6;
+  --text-faint: #687877;
+
+  /* 强制覆写 Obsidian 外观主题色（柔和釉青，免去切换片段时手动改外观强调色） */
+  --accent-h: 179 !important;
+  --accent-s: 26% !important;
+  --accent-l: 56% !important;
+  --color-accent-hsl: 179, 26%, 56% !important;
+  --color-accent: #72ADAC !important;
+  --color-accent-1: #84BCBB !important;
+  --color-accent-2: #99CBC9 !important;
+  --interactive-accent-hsl: 179, 26%, 56% !important;
+  --interactive-accent: #72ADAC !important;
+  --interactive-accent-hover: #84BCBB !important;
+  --text-accent: #82B9B8 !important;
+  --text-accent-hover: #99CBC9 !important;
+  --text-on-accent: #142020;
+
+  --background-modifier-border: rgba(114, 173, 172, 0.18);
+  --background-modifier-border-hover: rgba(114, 173, 172, 0.34);
+  --background-modifier-hover: rgba(114, 173, 172, 0.10);
+  --text-selection: rgba(114, 173, 172, 0.25);
+
+  /* Obsidian 原生 8 色板与语义状态色（莫兰迪墨夜低眩光调） */
+  --color-red: #D47E7A;
+  --color-red-rgb: 212, 126, 122;
+  --color-orange: #D69B66;
+  --color-orange-rgb: 214, 155, 102;
+  --color-yellow: #CFA85E;
+  --color-yellow-rgb: 207, 168, 94;
+  --color-green: #6FAF8E;
+  --color-green-rgb: 111, 175, 142;
+  --color-cyan: #72ADAC;
+  --color-cyan-rgb: 114, 173, 172;
+  --color-blue: #7CA4C2;
+  --color-blue-rgb: 124, 164, 194;
+  --color-purple: #A795BE;
+  --color-purple-rgb: 167, 149, 190;
+  --color-pink: #CE919C;
+  --color-pink-rgb: 206, 145, 156;
+
+  --text-success: var(--color-green);
+  --text-warning: var(--color-yellow);
+  --text-error: var(--color-red);
+  --text-error-hover: #E09692;
+  --background-modifier-error: #C76E6A;
+  --background-modifier-error-rgb: 199, 110, 106;
+  --background-modifier-error-hover: #D47E7A;
+  --background-modifier-success: var(--color-green);
+  --background-modifier-success-rgb: var(--color-green-rgb);
+
+  --line-height-normal: 1.75;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+
+  /* 徽章圆角 */
+  --wn-badge-radius: 6px;
+
+  /* 无状态卡片：青黛墨面微毛玻璃 + 极淡釉青描边 */
+  --wn-glass-card-bg: linear-gradient(
+    145deg,
+    rgba(38, 48, 49, 0.90),
+    rgba(29, 37, 38, 0.86)
+  );
+  --wn-glass-card-blur: 10px;
+  --wn-glass-card-border: 1px solid rgba(114, 173, 172, 0.16);
+  --wn-glass-card-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.24),
+    0 1px 3px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(220, 228, 227, 0.06);
+  --wn-glass-card-shadow-hover:
+    0 8px 20px rgba(0, 0, 0, 0.32),
+    0 2px 6px rgba(114, 173, 172, 0.10),
+    inset 0 1px 0 rgba(220, 228, 227, 0.10);
+
+  /* 重要卡片与星标：柔光暖铜金 */
+  --wn-important-color: #CFA85E;
+  --wn-important-border: color-mix(in srgb, var(--wn-important-color) 62%, var(--background-modifier-border));
+  --wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 82%, var(--background-modifier-border));
+  --wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 20%, transparent);
+  --wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 30%, transparent);
+
+  /* 浮层表面：设定大预览、校对、引用、便签调色盘 */
+  --wn-popover-bg: #232C2D;
+  --wn-popover-border: rgba(114, 173, 172, 0.24);
+  --wn-popover-shadow: 0 12px 30px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.22);
+  --wn-popover-radius: 10px;
+
+  /* 多分类 OKLCH 色盘整体旋钮：釉青锚点 + 莫兰迪低饱和区间 */
+  --wn-palette-anchor: #72ADAC;
+  --wn-palette-chroma-min: 0.06;
+  --wn-palette-chroma-max: 0.11;
+  --wn-palette-lore-chroma-min: 0.06;
+  --wn-palette-lore-chroma-max: 0.10;
+
+  /* 便签壳体与 9 组墨夜素雅色槽 */
+  --wn-note-border: rgba(220, 228, 227, 0.12);
+  --wn-note-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  --wn-note-shadow-hover: 0 14px 34px rgba(0, 0, 0, 0.46);
+  --wn-note-radius: 10px;
+  --wn-note-header-bg: rgba(255, 255, 255, 0.04);
+  --wn-note-header-border: rgba(255, 255, 255, 0.07);
+  --wn-note-btn-hover-bg: rgba(114, 173, 172, 0.18);
+  --wn-note-btn-active-bg: rgba(114, 173, 172, 0.24);
+  --wn-note-swatch-border: rgba(220, 228, 227, 0.22);
+  --wn-note-swatch-border-hover: rgba(114, 173, 172, 0.80);
+  --wn-note-card-shadow: 0 4px 12px rgba(0, 0, 0, 0.30);
+  --wn-note-card-header-bg: rgba(255, 255, 255, 0.04);
+  --wn-note-card-header-border: rgba(255, 255, 255, 0.08);
+
+  --wn-note-slot-1-bg: #363125; /* 古宣暗黄 */
+  --wn-note-slot-1-text: #EBE3D1;
+  --wn-note-slot-2-bg: #3A2C30; /* 藕荷墨粉 */
+  --wn-note-slot-2-text: #ECD8DD;
+  --wn-note-slot-3-bg: #263631; /* 豆青墨绿 */
+  --wn-note-slot-3-text: #CFE4DB;
+  --wn-note-slot-4-bg: #223436; /* 烟青暗蓝 */
+  --wn-note-slot-4-text: #CEE3E4;
+  --wn-note-slot-5-bg: #312B3B; /* 暮烟暗紫 */
+  --wn-note-slot-5-text: #DDD6E9;
+  --wn-note-slot-6-bg: #3A3027; /* 杏仁檀棕 */
+  --wn-note-slot-6-text: #EBDCCF;
+  --wn-note-slot-7-bg: #24333B; /* 月白深青 */
+  --wn-note-slot-7-text: #D1E1E9;
+  --wn-note-slot-8-bg: #2C3332; /* 青灰墨石 */
+  --wn-note-slot-8-text: #D5DFDD;
+  --wn-note-slot-9-bg: #362E28; /* 乌木浅茶 */
+  --wn-note-slot-9-text: #E6DBD0;
+
+  /* 护眼编辑区背景 */
+  --wn-eye-care-dark-bg: #1F2728;
+
+  /* 沉浸模式画布、分栏与顶部悬浮栏 */
+  --wn-immersive-bg: #151B1C;
+  --wn-immersive-panel-bg: #1C2324;
+  --wn-immersive-panel-border: 1px solid rgba(114, 173, 172, 0.20);
+  --wn-immersive-panel-radius: 12px;
+  --wn-immersive-panel-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  --wn-immersive-panel-shadow-hover: 0 8px 26px rgba(0, 0, 0, 0.36);
+  --wn-immersive-topbar-bg: #2A4040;
+  --wn-immersive-topbar-color: #E2ECEB;
+  --wn-immersive-topbar-shadow: 0 2px 12px rgba(0, 0, 0, 0.34);
+  --wn-immersive-topbar-pill-bg: rgba(226, 236, 235, 0.12);
+  --wn-immersive-topbar-focus-bg: rgba(114, 173, 172, 0.28);
+  --wn-immersive-topbar-slack-bg: rgba(207, 168, 94, 0.26);
+
+  /* 正文编辑器装饰（设定用全包裹微圆角细框，与校对 2px 底部下划线彻底分离） */
+  --wn-lore-match-border: 1px solid rgba(114, 173, 172, 0.48);
+  --wn-lore-match-bg: rgba(114, 173, 172, 0.08);
+  --wn-lore-match-hover-bg: rgba(114, 173, 172, 0.18);
+  --wn-lore-match-color: inherit;
+
+  --wn-proofreading-wrong-color: #D47E7A;
+  --wn-proofreading-wrong-hover-bg: rgba(212, 126, 122, 0.16);
+  --wn-proofreading-sensitive-color: #CFA85E;
+  --wn-proofreading-sensitive-hover-bg: rgba(207, 168, 94, 0.16);
+  --wn-proofreading-synonym-color: #7CA4C2;
+  --wn-proofreading-synonym-hover-bg: rgba(124, 164, 194, 0.18);
+  --wn-proofreading-grammar-color: #93A4A3;
+  --wn-proofreading-grammar-hover-bg: rgba(147, 164, 163, 0.16);
+  --wn-proofreading-punctuation-color: #7BA8B3;
+  --wn-proofreading-punctuation-hover-bg: rgba(123, 168, 179, 0.16);
+
+  --wn-ref-timeline-bg: rgba(114, 173, 172, 0.16);
+  --wn-ref-timeline-hover-bg: rgba(114, 173, 172, 0.26);
+  --wn-ref-foreshadowing-bg: rgba(207, 168, 94, 0.16);
+  --wn-ref-foreshadowing-hover-bg: rgba(207, 168, 94, 0.26);
+  --wn-ref-merged-bg: rgba(123, 168, 179, 0.18);
+  --wn-ref-merged-hover-bg: rgba(123, 168, 179, 0.28);
+
+  --wn-word-count-gutter-bg: #72ADAC;
+  --wn-word-count-gutter-color: #142020;
+  --wn-word-count-gutter-radius: 5px;
+  --wn-word-count-inline-bg: rgba(114, 173, 172, 0.16);
+  --wn-word-count-inline-color: #9AC8C7;
+
+  --wn-typewriter-active-line-bg: rgba(114, 173, 172, 0.065);
+
+  /* 数据可视化色阶与移动端悬浮状态条 */
+  --wn-heat-negative: #C97A75;
+  --wn-heat-0: #263031;
+  --wn-heat-1: #324949;
+  --wn-heat-2: #4E7877;
+  --wn-heat-3: #72ADAC;
+
+  --wn-bar-negative: #C97A75;
+  --wn-bar-minimal: #2B3637;
+  --wn-bar-low: #3E5D5C;
+  --wn-bar-medium: #588786;
+  --wn-bar-high: #72ADAC;
+
+  --wn-floating-stats-bg: #232C2D;
+  --wn-floating-stats-border: rgba(114, 173, 172, 0.24);
+  --wn-floating-stats-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+  --wn-floating-stats-radius: 14px;
+  --wn-floating-stats-item-bg: rgba(114, 173, 172, 0.14);
+  --wn-floating-stats-focus-bg: rgba(111, 175, 142, 0.24);
+  --wn-floating-stats-slack-bg: rgba(207, 168, 94, 0.24);
+
+  /* 全插件全局鼠标指针变量（青黛墨夜底 + 釉青交互态） */
+  --wn-cursor-default: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.5L5 22.5L10.4 17.6L14.3 24.8L17.1 23.3L13.2 16.1L20.5 15.6Z' fill='%231C2324' stroke='%23DCE4E3' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, default;
+  --wn-cursor-pointer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.5L5 22.5L10.4 17.6L14.3 24.8L17.1 23.3L13.2 16.1L20.5 15.6Z' fill='%2372ADAC' stroke='%23DCE4E3' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, pointer;
+  --wn-cursor-text: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M9 4H15M9 20H15M12 4V20' fill='none' stroke='%231C2324' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M9 4H15M9 20H15M12 4V20' fill='none' stroke='%23DCE4E3' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, text;
+  --wn-cursor-grab: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%231C2324' stroke='%2372ADAC' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.6' fill='%2372ADAC'/%3E%3C/svg%3E") 13 13, grab;
+  --wn-cursor-grabbing: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%2372ADAC' stroke='%23DCE4E3' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.4' fill='%231C2324'/%3E%3C/svg%3E") 13 13, grabbing;
+  --wn-cursor-move: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%231C2324' stroke='%2372ADAC' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.6' fill='%2372ADAC'/%3E%3C/svg%3E") 13 13, move;
+  --wn-cursor-not-allowed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='8' fill='%231C2324' stroke='%23687877' stroke-width='2.2'/%3E%3Cpath d='M7.5 18.5L18.5 7.5' stroke='%23687877' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") 13 13, not-allowed;
+  --wn-cursor-help: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='8.5' fill='%231C2324' stroke='%2372ADAC' stroke-width='2'/%3E%3Cpath d='M10.4 10.2a2.7 2.7 0 0 1 5.2.9c0 1.7-2.6 2-2.6 3.7' fill='none' stroke='%2372ADAC' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='18' r='1.1' fill='%2372ADAC'/%3E%3C/svg%3E") 13 13, help;
+  --wn-cursor-crosshair: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M13 4V22M4 13H22' stroke='%231C2324' stroke-width='3.8' stroke-linecap='round'/%3E%3Cpath d='M13 4V22M4 13H22' stroke='%2372ADAC' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='13' r='1.6' fill='%2372ADAC'/%3E%3C/svg%3E") 13 13, crosshair;
+  --wn-cursor-ew-resize: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M4 13L9 8.5V11.2H17V8.5L22 13L17 17.5V14.8H9V17.5Z' fill='%2372ADAC' stroke='%23DCE4E3' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") 13 13, ew-resize;
+  --wn-cursor-nwse-resize: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M6 6L12.5 6.8L10.6 8.7L17.3 15.4L19.2 13.5L20 20L13.5 19.2L15.4 17.3L8.7 10.6L6.8 12.5Z' fill='%2372ADAC' stroke='%23DCE4E3' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 13 13, nwse-resize;
+
+  /* 接管 Obsidian 原生内置光标变量 */
+  --cursor: var(--wn-cursor-default);
+  --cursor-link: var(--wn-cursor-pointer);
+}
+
+/* ==========================================================================
+ * 2. WebNovel Assistant 全量 --wn-* 主题层（浅色素雅青瓷纸感）
+ * ========================================================================== */
+body.theme-light {
+  /* 徽章圆角 */
+  --wn-badge-radius: 6px;
+
+  /* 无状态卡片：温润纸感微毛玻璃 + 极淡青瓷描边 */
+  --wn-glass-card-bg: linear-gradient(
+    145deg,
+    rgba(251, 249, 245, 0.92),
+    rgba(243, 239, 231, 0.86)
+  );
+  --wn-glass-card-blur: 10px;
+  --wn-glass-card-border: 1px solid rgba(95, 144, 143, 0.14);
+  --wn-glass-card-shadow:
+    0 3px 12px rgba(43, 48, 48, 0.05),
+    0 1px 2px rgba(43, 48, 48, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --wn-glass-card-shadow-hover:
+    0 6px 18px rgba(43, 48, 48, 0.09),
+    0 2px 5px rgba(95, 144, 143, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  /* 重要卡片与星标：低饱和复古暖铜金 */
+  --wn-important-color: #B98A3E;
+  --wn-important-border: color-mix(in srgb, var(--wn-important-color) 62%, var(--background-modifier-border));
+  --wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 78%, var(--background-modifier-border));
+  --wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 20%, transparent);
+  --wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 30%, transparent);
+
+  /* 浮层表面：设定大预览、校对、引用、便签调色盘 */
+  --wn-popover-bg: #FBF9F5;
+  --wn-popover-border: rgba(95, 144, 143, 0.22);
+  --wn-popover-shadow: 0 10px 28px rgba(43, 48, 48, 0.12), 0 2px 6px rgba(43, 48, 48, 0.05);
+  --wn-popover-radius: 10px;
+
+  /* 多分类 OKLCH 色盘整体旋钮：青瓷锚点 + 莫兰迪低饱和区间 */
+  --wn-palette-anchor: #5F908F;
+  --wn-palette-chroma-min: 0.06;
+  --wn-palette-chroma-max: 0.11;
+  --wn-palette-lore-chroma-min: 0.06;
+  --wn-palette-lore-chroma-max: 0.10;
+
+  /* 便签壳体与 6 组素雅纸感色槽（悬浮便签、调色盘与便签列表同步生效） */
+  --wn-note-border: rgba(43, 48, 48, 0.10);
+  --wn-note-shadow: 0 8px 24px rgba(43, 48, 48, 0.10), 0 1px 3px rgba(43, 48, 48, 0.04);
+  --wn-note-shadow-hover: 0 12px 30px rgba(43, 48, 48, 0.14), 0 2px 6px rgba(43, 48, 48, 0.06);
+  --wn-note-radius: 10px;
+  --wn-note-header-bg: rgba(43, 48, 48, 0.035);
+  --wn-note-header-border: rgba(43, 48, 48, 0.07);
+  --wn-note-btn-hover-bg: rgba(95, 144, 143, 0.12);
+  --wn-note-btn-active-bg: rgba(95, 144, 143, 0.16);
+  --wn-note-swatch-border: rgba(43, 48, 48, 0.16);
+  --wn-note-swatch-border-hover: rgba(95, 144, 143, 0.65);
+  --wn-note-card-shadow: 0 4px 12px rgba(43, 48, 48, 0.08);
+  --wn-note-card-header-bg: rgba(43, 48, 48, 0.04);
+  --wn-note-card-header-border: rgba(43, 48, 48, 0.08);
+
+  --wn-note-slot-1-bg: #F6EEDC; /* 暖宣黄 */
+  --wn-note-slot-1-text: #3B3124;
+  --wn-note-slot-2-bg: #F2E1E4; /* 藕荷粉 */
+  --wn-note-slot-2-text: #4B2E36;
+  --wn-note-slot-3-bg: #E2ECE5; /* 豆青绿 */
+  --wn-note-slot-3-text: #2A4134;
+  --wn-note-slot-4-bg: #DCE6E6; /* 烟青蓝 */
+  --wn-note-slot-4-text: #263B3B;
+  --wn-note-slot-5-bg: #EAE4F0; /* 淡紫烟 */
+  --wn-note-slot-5-text: #3F3550;
+  --wn-note-slot-6-bg: #F4E6D8; /* 杏仁暖 */
+  --wn-note-slot-6-text: #4A3626;
+  --wn-note-slot-7-bg: #E4ECEF; /* 月白浅蓝 */
+  --wn-note-slot-7-text: #283D47;
+  --wn-note-slot-8-bg: #EAECE8; /* 青灰宣纸 */
+  --wn-note-slot-8-text: #323A36;
+  --wn-note-slot-9-bg: #EFE6DC; /* 檀木浅茶 */
+  --wn-note-slot-9-text: #47362A;
+
+  /* 护眼编辑区背景 */
+  --wn-eye-care-bg: #F3F0E6;
+
+  /* 沉浸模式画布、分栏与顶部悬浮栏 */
+  --wn-immersive-bg: #F1ECE2;
+  --wn-immersive-panel-bg: #FBF9F5;
+  --wn-immersive-panel-border: 1px solid rgba(95, 144, 143, 0.18);
+  --wn-immersive-panel-radius: 12px;
+  --wn-immersive-panel-shadow: 0 4px 16px rgba(43, 48, 48, 0.06);
+  --wn-immersive-panel-shadow-hover: 0 6px 22px rgba(43, 48, 48, 0.09);
+  --wn-immersive-topbar-bg: #5F908F;
+  --wn-immersive-topbar-color: #FBF9F5;
+  --wn-immersive-topbar-shadow: 0 2px 10px rgba(43, 48, 48, 0.12);
+  --wn-immersive-topbar-pill-bg: rgba(251, 249, 245, 0.16);
+  --wn-immersive-topbar-focus-bg: rgba(188, 224, 212, 0.28);
+  --wn-immersive-topbar-slack-bg: rgba(235, 206, 158, 0.30);
+
+  /* 正文编辑器装饰（设定用全包裹微圆角细框，与校对 2px 底部下划线彻底分离） */
+  --wn-lore-match-border: 1px solid rgba(95, 144, 143, 0.50);
+  --wn-lore-match-bg: rgba(95, 144, 143, 0.06);
+  --wn-lore-match-hover-bg: rgba(95, 144, 143, 0.14);
+  --wn-lore-match-color: inherit;
+
+  --wn-proofreading-wrong-color: #B85A56;
+  --wn-proofreading-wrong-hover-bg: rgba(184, 90, 86, 0.12);
+  --wn-proofreading-sensitive-color: #B68A3E;
+  --wn-proofreading-sensitive-hover-bg: rgba(182, 138, 62, 0.12);
+  --wn-proofreading-synonym-color: #587D99;
+  --wn-proofreading-synonym-hover-bg: rgba(88, 125, 153, 0.14);
+  --wn-proofreading-grammar-color: #7D8583;
+  --wn-proofreading-grammar-hover-bg: rgba(125, 133, 131, 0.12);
+  --wn-proofreading-punctuation-color: #6B8098;
+  --wn-proofreading-punctuation-hover-bg: rgba(107, 128, 152, 0.12);
+
+  --wn-ref-timeline-bg: rgba(95, 144, 143, 0.13);
+  --wn-ref-timeline-hover-bg: rgba(95, 144, 143, 0.22);
+  --wn-ref-foreshadowing-bg: rgba(185, 138, 62, 0.13);
+  --wn-ref-foreshadowing-hover-bg: rgba(185, 138, 62, 0.22);
+  --wn-ref-merged-bg: rgba(120, 168, 162, 0.18);
+  --wn-ref-merged-hover-bg: rgba(120, 168, 162, 0.26);
+
+  --wn-word-count-gutter-bg: #5F908F;
+  --wn-word-count-gutter-color: #FBF9F5;
+  --wn-word-count-gutter-radius: 5px;
+  --wn-word-count-inline-bg: rgba(95, 144, 143, 0.12);
+  --wn-word-count-inline-color: #4E7B7A;
+
+  --wn-typewriter-active-line-bg: rgba(95, 144, 143, 0.045);
+
+  /* 数据可视化色阶与移动端悬浮状态条 */
+  --wn-heat-negative: #C0746F;
+  --wn-heat-0: #EAE5DB;
+  --wn-heat-1: #CFE0DC;
+  --wn-heat-2: #92BAB6;
+  --wn-heat-3: #5F908F;
+
+  --wn-bar-negative: #C0746F;
+  --wn-bar-minimal: #DFDDD6;
+  --wn-bar-low: #B8D1CD;
+  --wn-bar-medium: #86B2AF;
+  --wn-bar-high: #5F908F;
+
+  --wn-floating-stats-bg: #F6F2EA;
+  --wn-floating-stats-border: rgba(95, 144, 143, 0.22);
+  --wn-floating-stats-shadow: 0 4px 14px rgba(43, 48, 48, 0.10);
+  --wn-floating-stats-radius: 14px;
+  --wn-floating-stats-item-bg: rgba(95, 144, 143, 0.12);
+  --wn-floating-stats-focus-bg: rgba(110, 155, 130, 0.20);
+  --wn-floating-stats-slack-bg: rgba(185, 138, 62, 0.18);
+
+  /* 全插件全局鼠标指针变量（一次性接管 230+ 处交互光标） */
+  --wn-cursor-default: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.5L5 22.5L10.4 17.6L14.3 24.8L17.1 23.3L13.2 16.1L20.5 15.6Z' fill='%232B3030' stroke='%23FBF9F5' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, default;
+  --wn-cursor-pointer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.5L5 22.5L10.4 17.6L14.3 24.8L17.1 23.3L13.2 16.1L20.5 15.6Z' fill='%235F908F' stroke='%23FBF9F5' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, pointer;
+  --wn-cursor-text: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M9 4H15M9 20H15M12 4V20' fill='none' stroke='%23FBF9F5' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M9 4H15M9 20H15M12 4V20' fill='none' stroke='%232B3030' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, text;
+  --wn-cursor-grab: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%23FBF9F5' stroke='%235F908F' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.6' fill='%235F908F'/%3E%3C/svg%3E") 13 13, grab;
+  --wn-cursor-grabbing: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%235F908F' stroke='%23FBF9F5' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.4' fill='%23FBF9F5'/%3E%3C/svg%3E") 13 13, grabbing;
+  --wn-cursor-move: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%23FBF9F5' stroke='%235F908F' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.6' fill='%235F908F'/%3E%3C/svg%3E") 13 13, move;
+  --wn-cursor-not-allowed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='8' fill='%23FBF9F5' stroke='%238F9694' stroke-width='2.2'/%3E%3Cpath d='M7.5 18.5L18.5 7.5' stroke='%238F9694' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") 13 13, not-allowed;
+  --wn-cursor-help: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='8.5' fill='%23FBF9F5' stroke='%235F908F' stroke-width='2'/%3E%3Cpath d='M10.4 10.2a2.7 2.7 0 0 1 5.2.9c0 1.7-2.6 2-2.6 3.7' fill='none' stroke='%235F908F' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='18' r='1.1' fill='%235F908F'/%3E%3C/svg%3E") 13 13, help;
+  --wn-cursor-crosshair: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M13 4V22M4 13H22' stroke='%23FBF9F5' stroke-width='3.8' stroke-linecap='round'/%3E%3Cpath d='M13 4V22M4 13H22' stroke='%235F908F' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='13' r='1.6' fill='%235F908F'/%3E%3C/svg%3E") 13 13, crosshair;
+  --wn-cursor-ew-resize: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M4 13L9 8.5V11.2H17V8.5L22 13L17 17.5V14.8H9V17.5Z' fill='%235F908F' stroke='%23FBF9F5' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") 13 13, ew-resize;
+  --wn-cursor-nwse-resize: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Cpath d='M6 6L12.5 6.8L10.6 8.7L17.3 15.4L19.2 13.5L20 20L13.5 19.2L15.4 17.3L8.7 10.6L6.8 12.5Z' fill='%235F908F' stroke='%23FBF9F5' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 13 13, nwse-resize;
+
+  /* 接管 Obsidian 原生内置光标变量 */
+  --cursor: var(--wn-cursor-default);
+  --cursor-link: var(--wn-cursor-pointer);
+}
+
+/* 正文设定按分类 / 类型 / 重要度区分（全包裹微圆角细框，不同分类不同颜色） */
+.theme-light .wn-character-match {
+  border: var(--wn-lore-match-border);
+  border-radius: 3px;
+  padding: 0 2px;
+  margin: 0 1px;
+  background-color: var(--wn-lore-match-bg, rgba(95, 144, 143, 0.06));
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.theme-light .wn-character-match:hover {
+  background-color: var(--wn-lore-match-hover-bg);
+}
+
+.theme-light .wn-character-match[data-lore-category="人物设定"],
+.theme-light .wn-character-match[data-lore-category="人物"],
+.theme-light .wn-character-match[data-lore-category="角色"],
+.theme-light .wn-character-match[data-lore-category="Characters"] {
+  --wn-lore-match-color: #3F6C6B;
+  --wn-lore-match-border: 1px solid rgba(95, 144, 143, 0.52);
+  --wn-lore-match-bg: rgba(95, 144, 143, 0.06);
+  --wn-lore-match-hover-bg: rgba(95, 144, 143, 0.15);
+}
+
+.theme-light .wn-character-match[data-lore-category="地点设定"],
+.theme-light .wn-character-match[data-lore-category="地点"],
+.theme-light .wn-character-match[data-lore-category="Locations"] {
+  --wn-lore-match-color: #3E6E54;
+  --wn-lore-match-border: 1px solid rgba(79, 138, 107, 0.52);
+  --wn-lore-match-bg: rgba(79, 138, 107, 0.06);
+  --wn-lore-match-hover-bg: rgba(79, 138, 107, 0.15);
+}
+
+.theme-light .wn-character-match[data-lore-category="物品设定"],
+.theme-light .wn-character-match[data-lore-category="道具"],
+.theme-light .wn-character-match[data-lore-category="物品"],
+.theme-light .wn-character-match[data-lore-category="Items"] {
+  --wn-lore-match-color: #926B2B;
+  --wn-lore-match-border: 1px solid rgba(182, 138, 62, 0.54);
+  --wn-lore-match-bg: rgba(182, 138, 62, 0.07);
+  --wn-lore-match-hover-bg: rgba(182, 138, 62, 0.16);
+}
+
+.theme-light .wn-character-match[data-lore-category="势力设定"],
+.theme-light .wn-character-match[data-lore-category="势力"],
+.theme-light .wn-character-match[data-lore-category="Factions"] {
+  --wn-lore-match-color: #67557B;
+  --wn-lore-match-border: 1px solid rgba(129, 109, 148, 0.52);
+  --wn-lore-match-bg: rgba(129, 109, 148, 0.07);
+  --wn-lore-match-hover-bg: rgba(129, 109, 148, 0.16);
+}
+
+.theme-light .wn-character-match[data-lore-type="主角"] {
+  --wn-lore-match-color: #355F5E;
+  --wn-lore-match-border: 1px solid rgba(78, 123, 122, 0.80);
+  --wn-lore-match-bg: rgba(78, 123, 122, 0.11);
+  --wn-lore-match-hover-bg: rgba(78, 123, 122, 0.19);
+  font-weight: 600;
+}
+
+.theme-light .wn-character-match[data-lore-important="true"] {
+  --wn-lore-match-color: #355F5E;
+  font-weight: 500;
+}
+
+/* 正文时间线与伏笔高亮（柔和手账荧光笔底纹，与设定细框、校对 2px 下划线三层分离） */
+.theme-light .wn-reference-match {
+  --wn-ref-hl-top: 56%;
+  --wn-ref-hl-color: rgba(95, 144, 143, 0.16);
+  --wn-ref-hl-hover: var(--wn-ref-timeline-hover-bg);
+  background-color: transparent;
+  background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-hl-color) 8%, var(--wn-ref-hl-color) var(--wn-ref-hl-top), transparent var(--wn-ref-hl-top));
+  border-radius: 3px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.theme-light .wn-reference-match.wn-reference-timeline,
+.theme-light .wn-reference-match.wn-reference-foreshadowing,
+.theme-light .wn-reference-match.wn-reference-merged {
+  background-color: transparent;
+}
+
+.theme-light .wn-reference-match.wn-reference-timeline {
+  --wn-ref-hl-color: rgba(95, 144, 143, 0.16);
+  --wn-ref-hl-hover: rgba(95, 144, 143, 0.24);
+}
+
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="支线"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="支線"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="回忆"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="回憶"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="暗线"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="暗線"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="Subplot"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="Flashback"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="Hidden"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="サブ"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="回想"] {
+  --wn-ref-hl-color: rgba(111, 142, 152, 0.13);
+  --wn-ref-hl-hover: rgba(111, 142, 152, 0.21);
+}
+
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="主线"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="主線"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="Main"],
+.theme-light .wn-reference-match.wn-reference-timeline[data-timeline-type~="メイン"] {
+  --wn-ref-hl-color: rgba(95, 144, 143, 0.21);
+  --wn-ref-hl-hover: rgba(95, 144, 143, 0.29);
+}
+
+.theme-light .wn-reference-match.wn-reference-foreshadowing {
+  --wn-ref-hl-color: rgba(182, 138, 62, 0.18);
+  --wn-ref-hl-hover: rgba(182, 138, 62, 0.27);
+}
+
+.theme-light .wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status~="partially_recovered"],
+.theme-light .wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-kind~="recovery"] {
+  --wn-ref-hl-color: rgba(124, 158, 128, 0.19);
+  --wn-ref-hl-hover: rgba(124, 158, 128, 0.28);
+}
+
+.theme-light .wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status="recovered"] {
+  --wn-ref-hl-color: rgba(125, 133, 131, 0.11);
+  --wn-ref-hl-hover: rgba(125, 133, 131, 0.18);
+}
+
+.theme-light .wn-reference-match.wn-reference-merged {
+  --wn-ref-hl-hover: rgba(120, 168, 162, 0.26);
+  background-color: transparent;
+  background-image: linear-gradient(90deg, rgba(95, 144, 143, 0.20), rgba(182, 138, 62, 0.20));
+  background-size: 100% 48%;
+  background-position: 0 86%;
+  background-repeat: no-repeat;
+}
+
+.theme-light .wn-reference-match[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+  --wn-ref-hl-top: 66%;
+}
+
+.theme-light .wn-reference-match.wn-reference-timeline[data-ref-important="true"] {
+  --wn-ref-hl-color: rgba(95, 144, 143, 0.26);
+  --wn-ref-hl-hover: rgba(95, 144, 143, 0.34);
+}
+
+.theme-light .wn-reference-match.wn-reference-foreshadowing[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+  --wn-ref-hl-color: rgba(182, 138, 62, 0.25);
+  --wn-ref-hl-hover: rgba(182, 138, 62, 0.34);
+}
+
+.theme-light .wn-reference-match.wn-reference-merged[data-ref-important="true"] {
+  background-size: 100% 58%;
+  background-position: 0 84%;
+}
+
+.theme-light .wn-reference-match.wn-reference-timeline:hover,
+.theme-light .wn-reference-match.wn-reference-foreshadowing:hover {
+  background-color: transparent;
+  background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-hl-hover) 8%, var(--wn-ref-hl-hover) var(--wn-ref-hl-top), transparent var(--wn-ref-hl-top));
+}
+
+.theme-light .wn-reference-match.wn-reference-merged:hover {
+  background-color: transparent;
+  background-image: linear-gradient(90deg, rgba(95, 144, 143, 0.30), rgba(182, 138, 62, 0.30));
+}
+
+/* 未匹配色槽的旧/自定义色便签兜底（暖宣黄） */
+.theme-light .wn-my-floating-sticky-note:not([data-note-slot]),
+.theme-light .webnovel-immersive-note-card:not([data-note-slot]),
+.theme-light .wn-sticky-note-list-card:not([data-note-slot]) {
+  --note-bg-color: #F6EEDC;
+  --note-text-color: #3B3124;
+}
+
+/* 设定图谱连线、釉面描边与宣纸点阵画布协调 */
+.theme-light .wna-relation-graph-container,
+.theme-light .wn-lore-graph-container {
+  --wn-graph-canvas-bg: radial-gradient(rgba(95, 144, 143, 0.14) 1px, transparent 1px) 0 0 / 24px 24px, #FBF9F5;
+  --graph-line: rgba(95, 144, 143, 0.34);
+  --graph-text: #2B3030;
+
+  --wna-rg-node-stroke-width: 1.0;
+  --wna-rg-node-stroke-color: #FBF9F5;
+  --wna-rg-node-highlight-stroke-color: #5F908F;
+  --wna-rg-node-font-weight: 500;
+  --wna-rg-node-text-stroke-width: 2.2;
+  --wna-rg-node-text-stroke-color: #FBF9F5;
+
+  --wna-rg-line-width: 0.75;
+  --wna-rg-line-gradient-start-alpha: 0.16;
+  --wna-rg-source-marker: ring;
+  --wna-rg-target-marker: dot;
+  --wna-rg-important-badge-style: star;
+  --wna-rg-important-badge-color: #B98A3E;
+
+  --wna-rg-label-radius: 4;
+  --wna-rg-label-bg: #FBF9F5;
+  --wna-rg-label-border-width: 0.7;
+  --wna-rg-label-font-weight: 500;
+
+  --wna-rg-pulse-color: #5F908F;
+  --wna-rg-pulse-glow-alpha: 0.24;
+
+  --wn-graph-toolbar-bg: transparent;
+  --wn-graph-status-strip-bg: #F3EFE7;
+  --wn-graph-overlay-bg: #FBF9F5;
+  --wn-graph-overlay-border: rgba(95, 144, 143, 0.22);
+  --wn-graph-overlay-radius: 10px;
+
+  --wn-graph-cursor-default: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.5L5 22.5L10.4 17.6L14.3 24.8L17.1 23.3L13.2 16.1L20.5 15.6Z' fill='%232B3030' stroke='%23FBF9F5' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, default;
+  --wn-graph-cursor-pointer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.5L5 22.5L10.4 17.6L14.3 24.8L17.1 23.3L13.2 16.1L20.5 15.6Z' fill='%235F908F' stroke='%23FBF9F5' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 5 3, pointer;
+  --wn-graph-cursor-grabbing: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='7.5' fill='%235F908F' stroke='%23FBF9F5' stroke-width='2'/%3E%3Ccircle cx='13' cy='13' r='2.4' fill='%23FBF9F5'/%3E%3C/svg%3E") 13 13, grabbing;
+}
+
+.theme-light .wn-lore-graph-wrapper {
+  border: 1px solid rgba(95, 144, 143, 0.18);
+  border-radius: 12px;
+}
+
+/* ==========================================================================
+ * 2.5 深色模式：正文设定 / 引用高亮、便签兜底与设定图谱
+ * ========================================================================== */
+.theme-dark .wn-character-match {
+  border: var(--wn-lore-match-border);
+  border-radius: 3px;
+  padding: 0 2px;
+  margin: 0 1px;
+  background-color: var(--wn-lore-match-bg, rgba(114, 173, 172, 0.08));
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.theme-dark .wn-character-match:hover {
+  background-color: var(--wn-lore-match-hover-bg);
+}
+
+.theme-dark .wn-character-match[data-lore-category="人物设定"],
+.theme-dark .wn-character-match[data-lore-category="人物"],
+.theme-dark .wn-character-match[data-lore-category="角色"],
+.theme-dark .wn-character-match[data-lore-category="Characters"] {
+  --wn-lore-match-color: #9BC9C8;
+  --wn-lore-match-border: 1px solid rgba(114, 173, 172, 0.52);
+  --wn-lore-match-bg: rgba(114, 173, 172, 0.10);
+  --wn-lore-match-hover-bg: rgba(114, 173, 172, 0.20);
+}
+
+.theme-dark .wn-character-match[data-lore-category="地点设定"],
+.theme-dark .wn-character-match[data-lore-category="地点"],
+.theme-dark .wn-character-match[data-lore-category="Locations"] {
+  --wn-lore-match-color: #8CC7A7;
+  --wn-lore-match-border: 1px solid rgba(111, 175, 142, 0.52);
+  --wn-lore-match-bg: rgba(111, 175, 142, 0.10);
+  --wn-lore-match-hover-bg: rgba(111, 175, 142, 0.20);
+}
+
+.theme-dark .wn-character-match[data-lore-category="物品设定"],
+.theme-dark .wn-character-match[data-lore-category="道具"],
+.theme-dark .wn-character-match[data-lore-category="物品"],
+.theme-dark .wn-character-match[data-lore-category="Items"] {
+  --wn-lore-match-color: #DFBA74;
+  --wn-lore-match-border: 1px solid rgba(207, 168, 94, 0.54);
+  --wn-lore-match-bg: rgba(207, 168, 94, 0.11);
+  --wn-lore-match-hover-bg: rgba(207, 168, 94, 0.21);
+}
+
+.theme-dark .wn-character-match[data-lore-category="势力设定"],
+.theme-dark .wn-character-match[data-lore-category="势力"],
+.theme-dark .wn-character-match[data-lore-category="Factions"] {
+  --wn-lore-match-color: #BFAED6;
+  --wn-lore-match-border: 1px solid rgba(167, 149, 190, 0.52);
+  --wn-lore-match-bg: rgba(167, 149, 190, 0.11);
+  --wn-lore-match-hover-bg: rgba(167, 149, 190, 0.21);
+}
+
+.theme-dark .wn-character-match[data-lore-type="主角"] {
+  --wn-lore-match-color: #A8D8D7;
+  --wn-lore-match-border: 1px solid rgba(132, 188, 187, 0.80);
+  --wn-lore-match-bg: rgba(132, 188, 187, 0.15);
+  --wn-lore-match-hover-bg: rgba(132, 188, 187, 0.24);
+  font-weight: 600;
+}
+
+.theme-dark .wn-character-match[data-lore-important="true"] {
+  --wn-lore-match-color: #A8D8D7;
+  font-weight: 500;
+}
+
+.theme-dark .wn-reference-match {
+  --wn-ref-hl-top: 56%;
+  --wn-ref-hl-color: rgba(114, 173, 172, 0.20);
+  --wn-ref-hl-hover: var(--wn-ref-timeline-hover-bg);
+  background-color: transparent;
+  background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-hl-color) 8%, var(--wn-ref-hl-color) var(--wn-ref-hl-top), transparent var(--wn-ref-hl-top));
+  border-radius: 3px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.theme-dark .wn-reference-match.wn-reference-timeline,
+.theme-dark .wn-reference-match.wn-reference-foreshadowing,
+.theme-dark .wn-reference-match.wn-reference-merged {
+  background-color: transparent;
+}
+
+.theme-dark .wn-reference-match.wn-reference-timeline {
+  --wn-ref-hl-color: rgba(114, 173, 172, 0.20);
+  --wn-ref-hl-hover: rgba(114, 173, 172, 0.29);
+}
+
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="支线"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="支線"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="回忆"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="回憶"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="暗线"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="暗線"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="Subplot"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="Flashback"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="Hidden"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="サブ"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="回想"] {
+  --wn-ref-hl-color: rgba(123, 168, 179, 0.17);
+  --wn-ref-hl-hover: rgba(123, 168, 179, 0.26);
+}
+
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="主线"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="主線"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="Main"],
+.theme-dark .wn-reference-match.wn-reference-timeline[data-timeline-type~="メイン"] {
+  --wn-ref-hl-color: rgba(114, 173, 172, 0.25);
+  --wn-ref-hl-hover: rgba(114, 173, 172, 0.34);
+}
+
+.theme-dark .wn-reference-match.wn-reference-foreshadowing {
+  --wn-ref-hl-color: rgba(207, 168, 94, 0.21);
+  --wn-ref-hl-hover: rgba(207, 168, 94, 0.30);
+}
+
+.theme-dark .wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status~="partially_recovered"],
+.theme-dark .wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-kind~="recovery"] {
+  --wn-ref-hl-color: rgba(111, 175, 142, 0.21);
+  --wn-ref-hl-hover: rgba(111, 175, 142, 0.30);
+}
+
+.theme-dark .wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status="recovered"] {
+  --wn-ref-hl-color: rgba(147, 164, 163, 0.16);
+  --wn-ref-hl-hover: rgba(147, 164, 163, 0.25);
+}
+
+.theme-dark .wn-reference-match.wn-reference-merged {
+  --wn-ref-hl-hover: rgba(123, 168, 179, 0.28);
+  background-color: transparent;
+  background-image: linear-gradient(90deg, rgba(114, 173, 172, 0.22), rgba(207, 168, 94, 0.22));
+  background-size: 100% 48%;
+  background-position: 0 86%;
+  background-repeat: no-repeat;
+}
+
+.theme-dark .wn-reference-match[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+  --wn-ref-hl-top: 66%;
+}
+
+.theme-dark .wn-reference-match.wn-reference-timeline[data-ref-important="true"] {
+  --wn-ref-hl-color: rgba(114, 173, 172, 0.30);
+  --wn-ref-hl-hover: rgba(114, 173, 172, 0.39);
+}
+
+.theme-dark .wn-reference-match.wn-reference-foreshadowing[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+  --wn-ref-hl-color: rgba(207, 168, 94, 0.29);
+  --wn-ref-hl-hover: rgba(207, 168, 94, 0.38);
+}
+
+.theme-dark .wn-reference-match.wn-reference-merged[data-ref-important="true"] {
+  background-size: 100% 58%;
+  background-position: 0 84%;
+}
+
+.theme-dark .wn-reference-match.wn-reference-timeline:hover,
+.theme-dark .wn-reference-match.wn-reference-foreshadowing:hover {
+  background-color: transparent;
+  background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-hl-hover) 8%, var(--wn-ref-hl-hover) var(--wn-ref-hl-top), transparent var(--wn-ref-hl-top));
+}
+
+.theme-dark .wn-reference-match.wn-reference-merged:hover {
+  background-color: transparent;
+  background-image: linear-gradient(90deg, rgba(114, 173, 172, 0.32), rgba(207, 168, 94, 0.32));
+}
+
+/* 未匹配色槽的旧/自定义色便签兜底（古宣暗黄） */
+.theme-dark .wn-my-floating-sticky-note:not([data-note-slot]),
+.theme-dark .webnovel-immersive-note-card:not([data-note-slot]),
+.theme-dark .wn-sticky-note-list-card:not([data-note-slot]) {
+  --note-bg-color: #363125;
+  --note-text-color: #EBE3D1;
+}
+
+/* 深色设定图谱连线、釉面描边与青黛点阵画布协调 */
+.theme-dark .wna-relation-graph-container,
+.theme-dark .wn-lore-graph-container {
+  --wn-graph-canvas-bg: radial-gradient(rgba(114, 173, 172, 0.13) 1px, transparent 1px) 0 0 / 24px 24px, #1C2324;
+  --graph-line: rgba(114, 173, 172, 0.34);
+  --graph-text: #DCE4E3;
+
+  --wna-rg-node-stroke-width: 1.0;
+  --wna-rg-node-stroke-color: #1C2324;
+  --wna-rg-node-highlight-stroke-color: #72ADAC;
+  --wna-rg-node-font-weight: 500;
+  --wna-rg-node-text-stroke-width: 2.2;
+  --wna-rg-node-text-stroke-color: #1C2324;
+
+  --wna-rg-line-width: 0.75;
+  --wna-rg-line-gradient-start-alpha: 0.20;
+  --wna-rg-source-marker: ring;
+  --wna-rg-target-marker: dot;
+  --wna-rg-important-badge-style: star;
+  --wna-rg-important-badge-color: #CFA85E;
+
+  --wna-rg-label-radius: 4;
+  --wna-rg-label-bg: #232C2D;
+  --wna-rg-label-border-width: 0.7;
+  --wna-rg-label-font-weight: 500;
+
+  --wna-rg-pulse-color: #72ADAC;
+  --wna-rg-pulse-glow-alpha: 0.28;
+
+  --wn-graph-toolbar-bg: transparent;
+  --wn-graph-status-strip-bg: #171D1E;
+  --wn-graph-overlay-bg: #232C2D;
+  --wn-graph-overlay-border: rgba(114, 173, 172, 0.24);
+  --wn-graph-overlay-radius: 10px;
+
+  --wn-graph-cursor-default: var(--wn-cursor-default);
+  --wn-graph-cursor-pointer: var(--wn-cursor-pointer);
+  --wn-graph-cursor-grabbing: var(--wn-cursor-grabbing);
+}
+
+.theme-dark .wn-lore-graph-wrapper {
+  border: 1px solid rgba(114, 173, 172, 0.20);
+  border-radius: 12px;
+}
+
+/* ==========================================================================
+ * 3. 全场景素雅自定义鼠标指针（墨灰主体 + 暖白描边 + 青瓷交互态）
+ *    全面覆盖默认 / 文本输入 / 拖拽 / 调整分栏 / 禁用 / 浮层等状态，
+ *    避免在特定区域回退露出系统自定义鼠标。
+ * ========================================================================== */
+
+/* 默认箭头（覆盖全文档、窗口框架、弹窗、菜单、浮层及插件容器） */
+html,
+body,
+.workspace,
+.workspace-split,
+.workspace-leaf,
+.workspace-tab-container,
+.titlebar,
+.status-bar,
+.view-header,
+.view-content,
+.modal,
+.modal-bg,
+.modal-container,
+.modal.mod-settings,
+.modal-title,
+.modal-content,
+.vertical-tab-header,
+.vertical-tab-header-group,
+.vertical-tab-header-group-title,
+.vertical-tab-content-container,
+.vertical-tab-content,
+.setting-item,
+.setting-item-info,
+.setting-item-name,
+.setting-item-description,
+.setting-item-control,
+.setting-item-heading,
+.installed-plugins-container,
+.menu,
+.popover,
+.suggestion-container,
+.tooltip,
+.wn-my-floating-sticky-note,
+.wn-lore-preview-panel,
+.wn-proofreading-popover,
+.wn-reference-popover,
+.wn-lore-graph-wrapper,
+.wn-lore-graph-canvas {
+  cursor: var(--wn-cursor-default, auto) !important;
+}
+
+/* 文本输入光标（自动跟随明暗主题变量） */
+.cm-editor,
+.cm-scroller,
+.cm-content,
+.cm-line,
+.inline-title,
+input[type="text"],
+input[type="search"],
+input[type="number"],
+input[type="date"],
+input[type="email"],
+input[type="password"],
+textarea,
+[contenteditable="true"],
+.wn-corkboard-card-content,
+.wn-my-sticky-textarea,
+.wn-sticky-note-paragraph-editor {
+  cursor: var(--wn-cursor-text, text) !important;
+}
+
+/* 可拖拽把手光标（grab） */
+.wn-my-sticky-header,
+.wn-lore-preview-header,
+[draggable="true"],
+.wn-timeline-pending-card,
+.wn-mobile-floating-stats {
+  cursor: var(--wn-cursor-grab, grab) !important;
+}
+
+/* 分栏调整大小光标（左右 / 上下） */
+.workspace-split.mod-vertical > * > .workspace-leaf-resize-handle,
+.workspace-split.mod-left-split > .workspace-leaf-resize-handle,
+.workspace-split.mod-right-split > .workspace-leaf-resize-handle {
+  cursor: var(--wn-cursor-ew-resize, col-resize) !important;
+}
+
+.workspace-split.mod-horizontal > * > .workspace-leaf-resize-handle {
+  cursor: var(--wn-cursor-nwse-resize, row-resize) !important;
+}
+
+/* 交互点击态（青瓷指针，覆盖原生与插件内所有可点元素） */
+a,
+button,
+[role="button"],
+label,
+summary,
+select,
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+input[type="color"],
+.clickable-icon,
+.checkbox-container,
+.checkbox-container *,
+.vertical-tab-nav-item,
+.vertical-tab-nav-item *,
+.search-input-clear-button,
+.setting-editor-extra-setting-button,
+.setting-add-hotkey-button,
+.setting-restore-hotkey-button,
+.setting-hotkey,
+.setting-delete-hotkey,
+.community-item,
+.community-modal-search-result,
+.slider,
+input[type="range"]::-webkit-slider-thumb,
+.modal-close-button,
+.view-action,
+.side-dock-ribbon-action,
+.tree-item-icon,
+.dropdown,
+.nav-file-title,
+.nav-folder-title,
+.tree-item-self,
+.workspace-tab-header,
+.menu-item,
+.suggestion-item,
+.wn-character-match,
+.wn-proofreading-match,
+.wn-reference-match,
+.wn-corkboard-card-title,
+.wn-corkboard-card-title-edit,
+.wn-corkboard-card-status,
+.wn-corkboard-volume-header,
+.wn-homepage-ongoing-item,
+.wn-homepage-completed-card,
+.wn-my-sticky-swatch,
+.wn-timeline-type-picker-chip,
+.wn-card-importance-btn,
+.wn-writing-journey-item.wn-clickable,
+.wn-trajectory-span-bar[role="button"],
+.wn-manuscript-card-header,
+.wn-lore-graph-canvas.is-pointer,
+.wn-lore-graph-canvas[style*="cursor: pointer"] {
+  cursor: var(--wn-cursor-pointer, pointer) !important;
+}
+
+/* 拖拽进行中（grabbing 实心青瓷） */
+.wn-my-sticky-header:active,
+.wn-lore-preview-header:active,
+.wn-lore-preview-panel.is-dragging,
+.wn-lore-preview-panel.is-dragging .wn-lore-preview-header,
+.wn-mobile-floating-stats.is-dragging,
+body.wn-lore-preview-dragging *,
+body.is-grabbing *,
+.wn-lore-graph-canvas.is-grabbing {
+  cursor: var(--wn-cursor-grabbing, grabbing) !important;
+}
+
+/* 禁用态（淡灰斜杠） */
+button:disabled,
+input:disabled,
+textarea:disabled,
+select:disabled,
+[aria-disabled="true"],
+.is-disabled {
+  cursor: var(--wn-cursor-not-allowed, not-allowed) !important;
+}

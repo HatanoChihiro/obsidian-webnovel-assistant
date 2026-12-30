@@ -1,0 +1,92 @@
+.modal.wn-plugin-modal.wn-release-note-modal {
+	width: 560px;
+	max-width: min(560px, calc(100vw - 32px));
+}
+
+.wn-release-note-body {
+	font-family: var(--font-text);
+	font-size: calc(var(--wn-font-base) + 2px);
+	line-height: 1.75;
+	color: var(--text-normal);
+	padding: 4px 2px 8px;
+}
+
+.wn-release-note-block + .wn-release-note-block {
+	margin-top: 14px;
+}
+
+.wn-release-note-line {
+	margin: 0 0 8px;
+}
+
+.wn-release-note-line:last-child {
+	margin-bottom: 0;
+}
+
+.wn-release-note-closing {
+	color: var(--text-normal);
+	font-weight: 500;
+}
+
+.wn-release-note-link {
+	word-break: break-all;
+}
+
+.wn-release-note-footer {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.wn-release-note-changelog-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: var(--input-height, 32px);
+	padding: 4px 14px;
+	border-radius: var(--button-radius, var(--radius-s, 4px));
+	border: 1px solid var(--background-modifier-border);
+	background-color: var(--interactive-normal);
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+	font-weight: 500;
+	line-height: 1.2;
+	text-decoration: none;
+	box-sizing: border-box;
+	cursor: var(--wn-cursor-pointer, pointer);
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.wn-release-note-changelog-btn:hover {
+	background-color: var(--interactive-hover);
+	color: var(--text-normal);
+	text-decoration: none;
+}
+
+.wn-release-note-changelog-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
+}
+
+.wn-release-note-confirm-btn {
+	min-width: 96px;
+}
+
+body.is-phone .modal.wn-plugin-modal.wn-release-note-modal {
+	width: calc(100vw - 24px);
+	max-width: calc(100vw - 24px);
+}
+
+body.is-phone .wn-release-note-footer {
+	flex-direction: column-reverse;
+	align-items: stretch;
+	gap: 8px;
+}
+
+body.is-phone .wn-release-note-footer .wn-release-note-changelog-btn,
+body.is-phone .wn-release-note-footer .wn-release-note-confirm-btn {
+	width: 100%;
+}

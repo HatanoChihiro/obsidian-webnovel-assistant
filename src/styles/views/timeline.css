@@ -108,22 +108,22 @@
 	position: relative;
 	gap: 10px;
 	margin-bottom: 4px;
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 }
 
 
 .wn-timeline-item:active {
-	cursor: grabbing;
+	cursor: var(--wn-cursor-grabbing, grabbing);
 }
 
 
 .wn-timeline-item.is-descending {
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 }
 
 
 .wn-timeline-item.is-descending:active {
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 }
 
 
@@ -256,7 +256,7 @@
 	color: var(--text-muted);
 	opacity: 0;
 	font-size: 1em;
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 	line-height: 1;
 	transition: opacity 0.15s;
 	user-select: none;
@@ -270,7 +270,7 @@
 
 .wn-timeline-drag-handle:hover {
 	opacity: 1;
-	cursor: grab;
+	cursor: var(--wn-cursor-grab, grab);
 }
 
 
@@ -280,7 +280,7 @@
 	color: var(--interactive-accent);
 	margin-bottom: 4px;
 	font-family: var(--font-monospace);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: opacity 0.15s ease, color 0.15s ease;
 }
 
@@ -355,7 +355,7 @@
 .wn-timeline-chapter-link {
 	font-size: var(--wn-font-body);
 	color: var(--interactive-accent);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	text-decoration: underline;
 }
 
@@ -404,7 +404,7 @@
 	background: var(--background-secondary);
 	box-shadow: none;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-body);
 	line-height: 1.3;
@@ -472,7 +472,7 @@ body.is-phone .wn-timeline-view-container .wn-timeline-filter-btn {
 	background: var(--background-primary);
 	box-shadow: none;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-family: var(--font-interface);
 	font-size: var(--wn-font-body);
 }
@@ -539,7 +539,7 @@ body:is(.is-phone, .is-tablet) .wn-timeline-view-container .wn-timeline-actions 
 	line-height: 1;
 	margin-left: 5px;
 	color: var(--text-muted);
-	cursor: help;
+	cursor: var(--wn-cursor-help, help);
 }
 
 .wn-timeline-view-continues-icon svg {

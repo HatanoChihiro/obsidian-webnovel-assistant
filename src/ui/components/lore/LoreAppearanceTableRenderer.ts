@@ -16,8 +16,10 @@ import {
 	type LoreAppearanceSourceItem
 } from '../../../services/lore/LoreAppearanceAnalyzer';
 import { getDeterministicChapterDisplayOrder } from '../../../utils/chapterDisplayOrder';
+import { cancelChunkedRender, runChunkedRender } from '../../../utils/chunkedRender';
 import { getLeafForFileNavigation, openFileAndFocus, smartLocateAndHighlight } from '../../../utils/leaf';
 import { isLorePopoverEnabled, isMobile, resolveHoverCardDelay } from '../../../utils/platform';
+import { isSingleFileLoreFrontmatter } from '../../../utils/validation';
 import { LoreHoverPopover, type LoreHoverPopoverPlugin } from '../../LoreHoverPopover';
 import { GraphRenderer } from '../GraphRenderer';
 import { LORE_APPEARANCE_SORT_OPTIONS, renderLoreSortControls } from './LoreSortToolbar';
@@ -54,6 +56,10 @@ export interface LoreAppearanceTableOptions {
 }
 
 const LORE_TYPE_LINE_REGEX = /(?:\*\*|__)?(?:类型|類型|分類|Type)(?:\*\*|__)?\s*[:：]\s*([^\n]+)/i;
+const SNAPSHOT_BATCH_SIZE = 16;
+const APPEARANCE_SYNC_THRESHOLD = 50;
+const APPEARANCE_INITIAL_CHUNK = 30;
+const APPEARANCE_MAX_PER_FRAME = 25;
 
 export class LoreAppearanceTableRenderer {
 	public static async render(options: LoreAppearanceTableOptions): Promise<void> {
@@ -106,16 +112,21 @@ export class LoreAppearanceTableRenderer {
 		const chapterMarkersByLore = new Map<string, LoreChapterMarkerSummary>();
 		const entriesMissingType: LoreEntry[] = [];
 		if (getLoreSnapshot && entriesToResolve.length > 0) {
-			const loadedSnapshots = await Promise.all(
-				entriesToResolve.map(async (entry) => {
-					try {
-						const snap = await getLoreSnapshot(entry, currentBookPath);
-						return snap ? { entry, snap } : null;
-					} catch {
-						return null;
-					}
-				})
-			);
+			const loadedSnapshots: Array<{ entry: LoreEntry; snap: LoreSnapshot } | null> = [];
+			for (let i = 0; i < entriesToResolve.length; i += SNAPSHOT_BATCH_SIZE) {
+				const batch = entriesToResolve.slice(i, i + SNAPSHOT_BATCH_SIZE);
+				const batchResults = await Promise.all(
+					batch.map(async (entry) => {
+						try {
+							const snap = await getLoreSnapshot(entry, currentBookPath);
+							return snap ? { entry, snap } : null;
+						} catch {
+							return null;
+						}
+					})
+				);
+				loadedSnapshots.push(...batchResults);
+			}
 			const resolvedHeadings = new Set<string>();
 			for (const item of loadedSnapshots) {
 				if (!item) continue;
@@ -187,6 +198,7 @@ export class LoreAppearanceTableRenderer {
 		const expandedNames = new Set<string>();
 		let activeSortDropdown: { close: () => void } | null = null;
 		const ownerWin = container.ownerDocument?.defaultView ?? window;
+		let renderGeneration = 0;
 		const pendingHoverTimers = new Set<number>();
 		const clearPendingHoverTimers = (): void => {
 			for (const timerId of pendingHoverTimers) {
@@ -198,6 +210,7 @@ export class LoreAppearanceTableRenderer {
 
 		const tabContainer = container.createDiv('wn-lore-appearance-tabs-host');
 		const wrapper = container.createDiv('wn-lore-board-layout wn-lore-board-layout-table wn-lore-appearance');
+		const graphThemeColors = GraphRenderer.getThemeColors(wrapper);
 		const toolbarEl = wrapper.createDiv('wn-lore-appearance-toolbar');
 		const listShell = wrapper.createDiv('wn-lore-appearance-shell');
 
@@ -228,6 +241,8 @@ export class LoreAppearanceTableRenderer {
 		};
 
 		const renderAll = (): void => {
+			const currentGen = ++renderGeneration;
+			cancelChunkedRender(listShell);
 			clearPendingHoverTimers();
 			// 1. 分类选项卡（按“包含未出场”过滤后的实时计数）
 			const baseRecords = filterLoreAppearanceRecords(analysis.records, {
@@ -367,25 +382,162 @@ export class LoreAppearanceTableRenderer {
 			headerRow.createDiv({ cls: 'wn-lore-appearance-col-last', text: t('corkboard.lore-appearance-col-last') });
 			headerRow.createDiv({ cls: 'wn-lore-appearance-col-dist', text: t('corkboard.lore-appearance-col-dist') });
 
-			const rowsContainer = listShell.createDiv('wn-lore-appearance-rows');
-			const graphThemeColors = GraphRenderer.getThemeColors(wrapper);
+			const syncExpandAllButtonState = (): void => {
+				const nextAllExpanded =
+					expandableRecords.length > 0 &&
+					expandableRecords.every(r => expandedNames.has(r.name));
+				expandAllBtn.setText(
+					nextAllExpanded
+						? t('corkboard.lore-appearance-collapse-all')
+						: t('corkboard.lore-appearance-expand-all')
+				);
+			};
 
-			for (const record of visibleRecords) {
+			const renderDetailDrawer = (itemEl: HTMLElement, record: LoreAppearanceRecord): HTMLElement => {
+				const detailEl = itemEl.createDiv('wn-lore-appearance-detail');
+				const detailHeader = detailEl.createDiv('wn-lore-appearance-detail-header');
+				detailHeader.createSpan({
+					cls: 'wn-lore-appearance-detail-title',
+					text: t('corkboard.lore-appearance-detail-title')
+				});
+				const loreMarkers = chapterMarkersByLore.get(record.name);
+				if (loreMarkers?.exitScopeLabel || record.peakCount > 0) {
+					const detailMeta = detailHeader.createDiv('wn-lore-appearance-detail-meta');
+					if (loreMarkers?.exitScopeLabel) {
+						detailMeta.createSpan({
+							cls: 'wn-lore-appearance-detail-exit-scope',
+							text: t('corkboard.lore-appearance-detail-exit-scope', { scope: loreMarkers.exitScopeLabel })
+						});
+					}
+					if (record.peakCount > 0) {
+						detailMeta.createSpan({
+							cls: 'wn-lore-appearance-detail-peak',
+							text: t('corkboard.lore-appearance-detail-peak', { count: String(record.peakCount) })
+						});
+					}
+				}
+
+				const cardsContainer = detailEl.createDiv('wn-lore-board-cards');
+				record.appearances.forEach((appItem, index) => {
+					const isFirstAppearance = index === 0;
+					const isPeakAppearance = record.hasPeak && appItem.count === record.peakCount;
+					const chapterKey = appItem.chapter.basename.trim().toLowerCase();
+					const chMarker = loreMarkers?.byChapterName.get(chapterKey);
+					const isExitChapter = Boolean(chMarker?.isExit);
+					const hasEvolutionChanges = Boolean(chMarker && chMarker.changes.length > 0);
+
+					const miniCard = cardsContainer.createEl('button', {
+						cls: 'wn-lore-board-mini-card wn-lore-appearance-mini-card',
+						type: 'button'
+					});
+					if (isFirstAppearance) miniCard.addClass('is-first-appearance');
+					if (isPeakAppearance) miniCard.addClass('is-peak-appearance');
+					if (hasEvolutionChanges) miniCard.addClass('is-evolution-chapter');
+					if (isExitChapter) miniCard.addClass('is-exit-chapter');
+
+					const tooltipParts: string[] = [];
+					if (isFirstAppearance && isPeakAppearance) {
+						tooltipParts.push(t('corkboard.lore-first-and-peak-appearance'));
+					} else if (isFirstAppearance) {
+						tooltipParts.push(t('corkboard.lore-first-appearance'));
+					} else if (isPeakAppearance) {
+						tooltipParts.push(t('corkboard.lore-peak-appearance'));
+					}
+					if (isExitChapter) {
+						tooltipParts.push(t('corkboard.lore-appearance-chapter-exit-tip'));
+					}
+					if (hasEvolutionChanges && chMarker) {
+						const cleanChanges = chMarker.changes
+							.map(c => c.replace(/^~~|~~$/g, ''))
+							.join('；');
+						tooltipParts.push(
+							t('corkboard.lore-appearance-chapter-changes-tip', { changes: cleanChanges })
+						);
+					}
+					if (tooltipParts.length > 0) {
+						setTooltip(miniCard, tooltipParts.join('\n'), { classes: ['wn-tooltip-left'] });
+					}
+
+					miniCard.addEventListener('click', (e) => {
+						e.stopPropagation();
+						openChapter(appItem.chapter);
+					});
+
+					if (isFirstAppearance) {
+						const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-first' });
+						marker.setAttr('aria-hidden', 'true');
+						setIcon(marker, 'flag');
+					}
+					miniCard.createSpan({
+						text: appItem.chapter.basename,
+						cls: 'wn-lore-board-mini-card-title'
+					});
+					miniCard.createSpan({
+						text: `×${appItem.count}`,
+						cls: 'wn-lore-board-mini-card-count'
+					});
+					if (isPeakAppearance) {
+						const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-peak' });
+						marker.setAttr('aria-hidden', 'true');
+						setIcon(marker, 'flame');
+					}
+					if (hasEvolutionChanges) {
+						const marker = miniCard.createSpan({ cls: 'wn-lore-appearance-mini-card-marker is-evolution' });
+						marker.setAttr('aria-hidden', 'true');
+						setIcon(marker, 'sparkles');
+					}
+					if (isExitChapter) {
+						const marker = miniCard.createSpan({ cls: 'wn-lore-appearance-mini-card-marker is-exit' });
+						marker.setAttr('aria-hidden', 'true');
+						setIcon(marker, 'log-out');
+					}
+				});
+
+				return detailEl;
+			};
+
+			const isRowsDetached = typeof createDiv === 'function';
+			const rowsContainer = isRowsDetached
+				? createDiv('wn-lore-appearance-rows')
+				: listShell.createDiv('wn-lore-appearance-rows');
+			let rowsAttached = !isRowsDetached;
+
+			const renderRecordRow = (target: HTMLElement, record: LoreAppearanceRecord): void => {
 				const isZero = record.chapterCount === 0;
 				const isExpanded = !isZero && expandedNames.has(record.name);
 
-				const itemEl = rowsContainer.createDiv('wn-lore-appearance-item');
+				const itemEl = target.createDiv('wn-lore-appearance-item');
 				if (record.important) itemEl.addClass('is-important');
 				if (isZero) itemEl.addClass('is-zero');
 				if (isExpanded) itemEl.addClass('is-expanded');
 
 				const rowEl = itemEl.createDiv('wn-lore-appearance-row');
+				let expandBtn: HTMLButtonElement | null = null;
+				let detailEl: HTMLElement | null = null;
 
 				const toggleRow = (): void => {
 					if (isZero) return;
-					if (expandedNames.has(record.name)) expandedNames.delete(record.name);
-					else expandedNames.add(record.name);
-					renderAll();
+					const nextExpanded = !expandedNames.has(record.name);
+					if (nextExpanded) expandedNames.add(record.name);
+					else expandedNames.delete(record.name);
+
+					itemEl.toggleClass('is-expanded', nextExpanded);
+					if (expandBtn) {
+						const expandTip = nextExpanded
+							? t('corkboard.lore-appearance-toggle-collapse-tooltip')
+							: t('corkboard.lore-appearance-toggle-expand-tooltip');
+						expandBtn.setAttr('aria-expanded', nextExpanded ? 'true' : 'false');
+						expandBtn.setAttr('aria-label', expandTip);
+						setTooltip(expandBtn, expandTip);
+						setIcon(expandBtn, nextExpanded ? 'chevron-down' : 'chevron-right');
+					}
+					if (nextExpanded) {
+						if (!detailEl) detailEl = renderDetailDrawer(itemEl, record);
+					} else if (detailEl) {
+						detailEl.remove();
+						detailEl = null;
+					}
+					syncExpandAllButtonState();
 				};
 
 				if (!isZero) {
@@ -398,7 +550,7 @@ export class LoreAppearanceTableRenderer {
 					const dotEl = colLore.createSpan({ cls: 'wn-lore-appearance-expand-placeholder' });
 					dotEl.setAttr('aria-hidden', 'true');
 				} else {
-					const expandBtn = colLore.createEl('button', {
+					expandBtn = colLore.createEl('button', {
 						cls: 'wn-lore-appearance-expand-btn clickable-icon',
 						type: 'button'
 					});
@@ -589,106 +741,42 @@ export class LoreAppearanceTableRenderer {
 
 				// 展开后的章节明细区（复用既有迷你卡片与首出/峰值标记）
 				if (isExpanded) {
-					const detailEl = itemEl.createDiv('wn-lore-appearance-detail');
-					const detailHeader = detailEl.createDiv('wn-lore-appearance-detail-header');
-					detailHeader.createSpan({
-						cls: 'wn-lore-appearance-detail-title',
-						text: t('corkboard.lore-appearance-detail-title')
-					});
-					const loreMarkers = chapterMarkersByLore.get(record.name);
-					if (loreMarkers?.exitScopeLabel || record.peakCount > 0) {
-						const detailMeta = detailHeader.createDiv('wn-lore-appearance-detail-meta');
-						if (loreMarkers?.exitScopeLabel) {
-							detailMeta.createSpan({
-								cls: 'wn-lore-appearance-detail-exit-scope',
-								text: t('corkboard.lore-appearance-detail-exit-scope', { scope: loreMarkers.exitScopeLabel })
-							});
-						}
-						if (record.peakCount > 0) {
-							detailMeta.createSpan({
-								cls: 'wn-lore-appearance-detail-peak',
-								text: t('corkboard.lore-appearance-detail-peak', { count: String(record.peakCount) })
-							});
-						}
-					}
-
-					const cardsContainer = detailEl.createDiv('wn-lore-board-cards');
-					record.appearances.forEach((appItem, index) => {
-						const isFirstAppearance = index === 0;
-						const isPeakAppearance = record.hasPeak && appItem.count === record.peakCount;
-						const chapterKey = appItem.chapter.basename.trim().toLowerCase();
-						const chMarker = loreMarkers?.byChapterName.get(chapterKey);
-						const isExitChapter = Boolean(chMarker?.isExit);
-						const hasEvolutionChanges = Boolean(chMarker && chMarker.changes.length > 0);
-
-						const miniCard = cardsContainer.createEl('button', {
-							cls: 'wn-lore-board-mini-card wn-lore-appearance-mini-card',
-							type: 'button'
-						});
-						if (isFirstAppearance) miniCard.addClass('is-first-appearance');
-						if (isPeakAppearance) miniCard.addClass('is-peak-appearance');
-						if (hasEvolutionChanges) miniCard.addClass('is-evolution-chapter');
-						if (isExitChapter) miniCard.addClass('is-exit-chapter');
-
-						const tooltipParts: string[] = [];
-						if (isFirstAppearance && isPeakAppearance) {
-							tooltipParts.push(t('corkboard.lore-first-and-peak-appearance'));
-						} else if (isFirstAppearance) {
-							tooltipParts.push(t('corkboard.lore-first-appearance'));
-						} else if (isPeakAppearance) {
-							tooltipParts.push(t('corkboard.lore-peak-appearance'));
-						}
-						if (isExitChapter) {
-							tooltipParts.push(t('corkboard.lore-appearance-chapter-exit-tip'));
-						}
-						if (hasEvolutionChanges && chMarker) {
-							const cleanChanges = chMarker.changes
-								.map(c => c.replace(/^~~|~~$/g, ''))
-								.join('；');
-							tooltipParts.push(
-								t('corkboard.lore-appearance-chapter-changes-tip', { changes: cleanChanges })
-							);
-						}
-						if (tooltipParts.length > 0) {
-							setTooltip(miniCard, tooltipParts.join('\n'), { classes: ['wn-tooltip-left'] });
-						}
-
-						miniCard.addEventListener('click', (e) => {
-							e.stopPropagation();
-							openChapter(appItem.chapter);
-						});
-
-						if (isFirstAppearance) {
-							const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-first' });
-							marker.setAttr('aria-hidden', 'true');
-							setIcon(marker, 'flag');
-						}
-						miniCard.createSpan({
-							text: appItem.chapter.basename,
-							cls: 'wn-lore-board-mini-card-title'
-						});
-						miniCard.createSpan({
-							text: `×${appItem.count}`,
-							cls: 'wn-lore-board-mini-card-count'
-						});
-						if (isPeakAppearance) {
-							const marker = miniCard.createSpan({ cls: 'wn-lore-board-mini-card-marker is-peak' });
-							marker.setAttr('aria-hidden', 'true');
-							setIcon(marker, 'flame');
-						}
-						if (hasEvolutionChanges) {
-							const marker = miniCard.createSpan({ cls: 'wn-lore-appearance-mini-card-marker is-evolution' });
-							marker.setAttr('aria-hidden', 'true');
-							setIcon(marker, 'sparkles');
-						}
-						if (isExitChapter) {
-							const marker = miniCard.createSpan({ cls: 'wn-lore-appearance-mini-card-marker is-exit' });
-							marker.setAttr('aria-hidden', 'true');
-							setIcon(marker, 'log-out');
-						}
-					});
+					detailEl = renderDetailDrawer(itemEl, record);
 				}
-			}
+			};
+
+			const canCreateFragment = typeof ownerWin?.createFragment === 'function';
+			let batchFragment: DocumentFragment | null = null;
+
+			runChunkedRender({
+				container: listShell,
+				items: visibleRecords,
+				syncThreshold: APPEARANCE_SYNC_THRESHOLD,
+				initialChunkSize: APPEARANCE_INITIAL_CHUNK,
+				maxItemsPerFrame: APPEARANCE_MAX_PER_FRAME,
+				ownerComponent: options.ownerComponent,
+				shouldContinue: () => renderGeneration === currentGen,
+				renderItem: (record) => {
+					if (!rowsAttached || !canCreateFragment) {
+						renderRecordRow(rowsContainer, record);
+						return;
+					}
+					if (!batchFragment) {
+						batchFragment = ownerWin.createFragment();
+					}
+					renderRecordRow(batchFragment as unknown as HTMLElement, record);
+				},
+				onBatchComplete: () => {
+					if (batchFragment) {
+						rowsContainer.appendChild(batchFragment);
+						batchFragment = null;
+					}
+					if (!rowsAttached) {
+						listShell.appendChild(rowsContainer);
+						rowsAttached = true;
+					}
+				}
+			});
 		};
 
 		renderAll();
@@ -707,10 +795,14 @@ export class LoreAppearanceTableRenderer {
 			else entriesByFile.set(entry.file, [entry]);
 		}
 
-		await Promise.all(
-			Array.from(entriesByFile.entries()).map(async ([file, fileEntries]) => {
+		const fileEntriesList = Array.from(entriesByFile.entries());
+		for (let i = 0; i < fileEntriesList.length; i += SNAPSHOT_BATCH_SIZE) {
+			const batch = fileEntriesList.slice(i, i + SNAPSHOT_BATCH_SIZE);
+			await Promise.all(
+				batch.map(async ([file, fileEntries]) => {
 				const cache = app.metadataCache.getFileCache(file);
-				const h2Headings = (cache?.headings ?? []).filter(h => h.level === 2);
+				const isExplicitSingle = isSingleFileLoreFrontmatter(cache?.frontmatter);
+				const h2Headings = isExplicitSingle ? [] : (cache?.headings ?? []).filter(h => h.level === 2);
 				const isMultiEntry = h2Headings.length > 0;
 
 				if (!isMultiEntry) {
@@ -767,7 +859,8 @@ export class LoreAppearanceTableRenderer {
 					if (trimmed) result.set(entry.heading, trimmed);
 				}
 			})
-		);
+			);
+		}
 
 		return result;
 	}

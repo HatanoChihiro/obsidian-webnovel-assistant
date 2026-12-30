@@ -166,6 +166,12 @@ export class StickyNoteDataManager {
 		} else {
 			this.notesData.push({ ...noteState });
 		}
+		this.store.markDirty();
+
+		// 卸载阶段仅同步内存并标记脏状态，避免触发 DOM 同步或冗余并发写盘
+		if (this.plugin.isUnloading) {
+			return;
+		}
 
 		// 实时同步所有桌面端悬浮便签 UI 状态
 		this.syncFloatingNotes();

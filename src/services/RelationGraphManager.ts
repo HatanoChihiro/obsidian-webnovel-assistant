@@ -16,9 +16,11 @@
 import type { App, CachedMetadata, HeadingCache } from 'obsidian';
 import { TFile, TFolder } from 'obsidian';
 import { findBookRoot } from '../utils/path';
+import { MultiTermMatcher } from '../utils/MultiTermMatcher';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { t } from '../i18n';
 import { cleanLoreHeading } from './CharacterManager';
+import { isSingleFileLoreFrontmatter } from '../utils/validation';
 import {
 	parseExitLine,
 	parseRelationSuffix,
@@ -112,6 +114,10 @@ export interface GraphEdge {
 	prevLabel?: string;
 	/** 该对关系的完整演变历史（供点击连线弹窗展示） */
 	evolutionHistory?: LoreRelationTimelineEntry[];
+	/** True when this edge represents a bidirectional (symmetric) relation */
+	isBidirectional?: boolean;
+	/** Reverse side (`target → source`) evolution history for bidirectional relation popovers */
+	reverseEvolutionHistory?: LoreRelationTimelineEntry[];
 }
 
 /** 完整的图谱数据 */
@@ -191,7 +197,9 @@ export function reconcileGraphData(
 		edge.type !== incoming.edges[i].type ||
 		edge.diffStatus !== incoming.edges[i].diffStatus ||
 		edge.prevLabel !== incoming.edges[i].prevLabel ||
-		edge.evolutionHistory?.length !== incoming.edges[i].evolutionHistory?.length
+		Boolean(edge.isBidirectional) !== Boolean(incoming.edges[i].isBidirectional) ||
+		edge.evolutionHistory?.length !== incoming.edges[i].evolutionHistory?.length ||
+		(edge.reverseEvolutionHistory?.length ?? 0) !== (incoming.edges[i].reverseEvolutionHistory?.length ?? 0)
 	);
 	if (nodesChanged) current.nodes = nodes;
 	if (edgesChanged) current.edges = incoming.edges;
@@ -283,17 +291,22 @@ export class RelationGraphManager {
 		const fileDataCache = new Map<TFile, { fileCache: CachedMetadata; lines: string[] }>();
 
 		// 第一步：提取所有节点（包含正文本名与别名）
-		for (const f of filesToParse) {
-			const fileCache = this.app.metadataCache.getFileCache(f) ?? {};
-			const content = await this.app.vault.cachedRead(f);
-			const lines = content.split('\n');
-			fileDataCache.set(f, { fileCache, lines });
-			const nodes = this.extractNodes(f, fileCache, lines);
+		const READ_BATCH_SIZE = 16;
+		for (let batchStart = 0; batchStart < filesToParse.length; batchStart += READ_BATCH_SIZE) {
+			const batch = filesToParse.slice(batchStart, batchStart + READ_BATCH_SIZE);
+			const contents = await Promise.all(batch.map(f => this.app.vault.cachedRead(f)));
+			for (let idx = 0; idx < batch.length; idx++) {
+				const f = batch[idx];
+				const fileCache = this.app.metadataCache.getFileCache(f) ?? {};
+				const lines = contents[idx].split('\n');
+				fileDataCache.set(f, { fileCache, lines });
+				const nodes = this.extractNodes(f, fileCache, lines);
 
-			for (const node of nodes) {
-				if (!nodeIds.has(node.id)) {
-					nodeIds.add(node.id);
-					allNodes.push(node);
+				for (const node of nodes) {
+					if (!nodeIds.has(node.id)) {
+						nodeIds.add(node.id);
+						allNodes.push(node);
+					}
 				}
 			}
 		}
@@ -317,12 +330,14 @@ export class RelationGraphManager {
 			}
 		}
 
-		// 预先构建所有搜索词条列表（包含全称与别名，并按字符串长度降序排列，确保长词优先匹配）
-		const allSearchTerms: { term: string; targetId: string }[] = [];
-		for (const [term, targetId] of nameOrAliasToNodeId.entries()) {
-			allSearchTerms.push({ term, targetId });
+		// 预先构建多词匹配器（包含全称与别名）
+		const mentionMatcher = new MultiTermMatcher<string>();
+		if (autoLinkMentions) {
+			for (const [term, targetId] of nameOrAliasToNodeId.entries()) {
+				mentionMatcher.insert(term, targetId);
+			}
+			mentionMatcher.build();
 		}
-		allSearchTerms.sort((a, b) => b.term.length - a.term.length);
 
 		// 构建全书进度坐标系（用于准确按章节/时间线顺序推算演化关系的最新生效状态）
 		let progressCtx: LoreProgressContext | undefined;
@@ -354,7 +369,9 @@ export class RelationGraphManager {
 			if (!data) continue;
 			const { fileCache, lines } = data;
 			const headings = fileCache.headings || [];
-			const level2Headings = headings.filter(h => h.level === 2);
+			const level2Headings = isSingleFileLoreFrontmatter(fileCache.frontmatter)
+				? []
+				: headings.filter(h => h.level === 2);
 
 			if (level2Headings.length > 0) {
 				for (let i = 0; i < headings.length; i++) {
@@ -386,7 +403,7 @@ export class RelationGraphManager {
 
 					if (autoLinkMentions) {
 						const mentionEdges = this.scanMentions(
-							characterName, lines, sectionStart, sectionEnd, relationSection, allSearchTerms
+							characterName, lines, sectionStart, sectionEnd, relationSection, mentionMatcher
 						);
 						for (const edge of mentionEdges) {
 							const pairKey = `${edge.source}→${edge.target}`;
@@ -456,7 +473,7 @@ export class RelationGraphManager {
 
 					if (autoLinkMentions) {
 						const mentionEdges = this.scanMentions(
-							characterName, lines, sectionStart, sectionEnd, relationSection, allSearchTerms
+							characterName, lines, sectionStart, sectionEnd, relationSection, mentionMatcher
 						);
 						for (const edge of mentionEdges) {
 							const pairKey = `${edge.source}→${edge.target}`;
@@ -481,7 +498,9 @@ export class RelationGraphManager {
 		const seenIds = new Set<string>();
 
 		const headings = fileCache.headings || [];
-		const level2Headings = headings.filter(h => h.level === 2);
+		const level2Headings = isSingleFileLoreFrontmatter(fileCache.frontmatter)
+			? []
+			: headings.filter(h => h.level === 2);
 
 		if (level2Headings.length > 0) {
 			for (let i = 0; i < headings.length; i++) {
@@ -777,42 +796,56 @@ export class RelationGraphManager {
 		const recordById = new Map<string, RawGraphNodeRecord>();
 		const fileDataCache = new Map<TFile, { fileCache: CachedMetadata; lines: string[]; category: GraphCategoryOption }>();
 
-		for (const f of filesToParse) {
-			const fileCache = this.app.metadataCache.getFileCache(f) ?? {};
-			const content = await this.app.vault.cachedRead(f);
-			const lines = content.split('\n');
-			const headings = fileCache.headings || [];
-			const hasLevel2 = headings.some(h => h.level === 2);
-			const category = resolveCategory(f, hasLevel2);
-			fileDataCache.set(f, { fileCache, lines, category });
-			const nodes = this.extractNodes(f, fileCache, lines);
-
-			for (const node of nodes) {
-				if (recordById.has(node.id)) continue;
-				const cachedEntry = this.plugin.characterManager?.getCharacterFile?.(bookFolder, node.id);
-				let important = Boolean(cachedEntry?.important);
-				let exit: LoreExitInfo | undefined;
-
+		const READ_BATCH_SIZE = 16;
+		for (let batchStart = 0; batchStart < filesToParse.length; batchStart += READ_BATCH_SIZE) {
+			const batch = filesToParse.slice(batchStart, batchStart + READ_BATCH_SIZE);
+			const contents = await Promise.all(batch.map(f => this.app.vault.cachedRead(f)));
+			for (let idx = 0; idx < batch.length; idx++) {
+				const f = batch[idx];
+				const fileCache = this.app.metadataCache.getFileCache(f) ?? {};
+				const lines = contents[idx].split('\n');
+				const headings = fileCache.headings || [];
+				const hasLevel2 = !isSingleFileLoreFrontmatter(fileCache.frontmatter) && headings.some(h => h.level === 2);
+				const l2HeadingIndexByName = new Map<string, number>();
 				if (hasLevel2) {
-					const hIdx = headings.findIndex(
-						h => h.level === 2 && this.cleanHeadingText(h.heading) === node.id
-					);
-					if (hIdx >= 0) {
-						const hLine = headings[hIdx].heading || '';
-						if (/<!--\s*wn-important\s*-->/i.test(hLine)) {
+					for (let hi = 0; hi < headings.length; hi++) {
+						const h = headings[hi];
+						if (h.level === 2) {
+							const cleanName = this.cleanHeadingText(h.heading);
+							if (!l2HeadingIndexByName.has(cleanName)) {
+								l2HeadingIndexByName.set(cleanName, hi);
+							}
+						}
+					}
+				}
+				const category = resolveCategory(f, hasLevel2);
+				fileDataCache.set(f, { fileCache, lines, category });
+				const nodes = this.extractNodes(f, fileCache, lines);
+
+				for (const node of nodes) {
+					if (recordById.has(node.id)) continue;
+					const cachedEntry = this.plugin.characterManager?.getCharacterFile?.(bookFolder, node.id);
+					let important = Boolean(cachedEntry?.important);
+					let exit: LoreExitInfo | undefined;
+
+					if (hasLevel2) {
+						const hIdx = l2HeadingIndexByName.get(node.id) ?? -1;
+						if (hIdx >= 0) {
+							const hLine = headings[hIdx].heading || '';
+							if (/<!--\s*wn-important\s*-->/i.test(hLine)) {
+								important = true;
+							}
+							const start = headings[hIdx].position.end.line + 1;
+							const end = this.findNextHeadingLine(headings, hIdx, 2, lines.length);
+							exit = this.extractExitInfoFromLines(lines, start, end);
+						}
+					} else {
+						const fm = fileCache.frontmatter;
+						if (fm && (fm['important'] === true || fm['重要'] === true)) {
 							important = true;
 						}
-						const start = headings[hIdx].position.end.line + 1;
-						const end = this.findNextHeadingLine(headings, hIdx, 2, lines.length);
-						exit = this.extractExitInfoFromLines(lines, start, end);
+						exit = this.extractExitInfoFromLines(lines, 0, lines.length);
 					}
-				} else {
-					const fm = fileCache.frontmatter;
-					if (fm && (fm['important'] === true || fm['重要'] === true)) {
-						important = true;
-					}
-					exit = this.extractExitInfoFromLines(lines, 0, lines.length);
-				}
 
 				const resolvedNodeType = node.nodeType?.trim() || cachedEntry?.type?.trim() || undefined;
 				const resolvedIsProtagonist = Boolean(
@@ -844,6 +877,7 @@ export class RelationGraphManager {
 				};
 				recordById.set(record.id, record);
 				rawRecords.push(record);
+				}
 			}
 		}
 
@@ -876,11 +910,13 @@ export class RelationGraphManager {
 				}
 			}
 		}
-		const allSearchTerms = includeMentions
-			? Array.from(nameOrAliasToNodeId.entries())
-				.map(([term, targetId]) => ({ term, targetId }))
-				.sort((a, b) => b.term.length - a.term.length)
-			: [];
+		const mentionMatcher = new MultiTermMatcher<string>();
+		if (includeMentions) {
+			for (const [term, targetId] of nameOrAliasToNodeId.entries()) {
+				mentionMatcher.insert(term, targetId);
+			}
+			mentionMatcher.build();
+		}
 
 		// Build full progress context (chapters + timeline)
 		let progressCtx: LoreProgressContext | undefined;
@@ -904,7 +940,7 @@ export class RelationGraphManager {
 			if (!cached) continue;
 			const { fileCache, lines } = cached;
 			const headings = fileCache.headings || [];
-			const hasLevel2 = headings.some(h => h.level === 2);
+			const hasLevel2 = !isSingleFileLoreFrontmatter(fileCache.frontmatter) && headings.some(h => h.level === 2);
 
 			if (hasLevel2) {
 				for (let i = 0; i < headings.length; i++) {
@@ -936,7 +972,7 @@ export class RelationGraphManager {
 							sectionStart,
 							sectionEnd,
 							relationSection,
-							allSearchTerms
+							mentionMatcher
 						);
 						record.mentionTargets = mentionEdges.map(edge => edge.target);
 					} else {
@@ -989,7 +1025,7 @@ export class RelationGraphManager {
 						0,
 						lines.length,
 						relationSection,
-						allSearchTerms
+						mentionMatcher
 					);
 					record.mentionTargets = mentionEdges.map(edge => edge.target);
 				} else {
@@ -1162,8 +1198,9 @@ export class RelationGraphManager {
 
 			const withoutBullet = rawLine.replace(/^[-*]\s+/, '');
 			const important = /<!--\s*wn-important\s*-->/i.test(withoutBullet);
+			const bidirectional = /<!--\s*wn-bi\s*-->/i.test(withoutBullet);
 			const withoutMeta = withoutBullet
-				.replace(/(?:\s*<!--\s*wn-(?:tl:\s*[01]|end-tl:\s*[01]|important)\s*-->\s*)+$/i, '')
+				.replace(/(?:\s*<!--\s*wn-(?:bi|tl:\s*[01]|end-tl:\s*[01]|important)\s*-->\s*)+$/i, '')
 				.trimEnd();
 			const outerSuffix = parseRelationSuffix(withoutMeta);
 			let scope = outerSuffix.scope;
@@ -1236,6 +1273,7 @@ export class RelationGraphManager {
 						...(removed ? { removed: true } : {}),
 						...(removedAt ? { removedAt } : {}),
 						...(important ? { important: true } : {}),
+						...(bidirectional ? { bidirectional: true } : {}),
 					});
 				}
 			}
@@ -1256,18 +1294,26 @@ export class RelationGraphManager {
 		sectionStart: number,
 		sectionEnd: number,
 		relationSection: { startLine: number; endLine: number } | null,
-		validNodeIdsOrSearchTerms: Set<string> | { term: string; targetId: string }[]
+		validNodeIdsOrSearchTerms: MultiTermMatcher<string> | Set<string> | { term: string; targetId: string }[]
 	): GraphEdge[] {
 		const mentioned = new Set<string>();
 		const edges: GraphEdge[] = [];
 
-		let searchTerms: { term: string; targetId: string }[];
-		if (Array.isArray(validNodeIdsOrSearchTerms)) {
-			searchTerms = validNodeIdsOrSearchTerms;
+		let matcher: MultiTermMatcher<string>;
+		if (validNodeIdsOrSearchTerms instanceof MultiTermMatcher) {
+			matcher = validNodeIdsOrSearchTerms;
 		} else {
-			searchTerms = Array.from(validNodeIdsOrSearchTerms)
-				.map(id => ({ term: id, targetId: id }))
-				.sort((a, b) => b.term.length - a.term.length);
+			matcher = new MultiTermMatcher<string>();
+			if (Array.isArray(validNodeIdsOrSearchTerms)) {
+				for (const { term, targetId } of validNodeIdsOrSearchTerms) {
+					matcher.insert(term, targetId);
+				}
+			} else {
+				for (const id of validNodeIdsOrSearchTerms) {
+					matcher.insert(id, id);
+				}
+			}
+			matcher.build();
 		}
 
 		for (let i = sectionStart; i < sectionEnd; i++) {
@@ -1276,21 +1322,18 @@ export class RelationGraphManager {
 				continue;
 			}
 
-			const line = lines[i] || '';
-			for (const { term, targetId } of searchTerms) {
-				if (targetId === sourceName) continue;
-				if (mentioned.has(targetId)) continue;
+			const line = lines[i];
+			if (!line) continue;
+			matcher.scanUnique(line, sourceName, mentioned);
+		}
 
-				if (line.includes(term)) {
-					mentioned.add(targetId);
-					edges.push({
-						source: sourceName,
-						target: targetId,
-						label: t('relation-graph.edge-mention'),
-						type: 'mention',
-					});
-				}
-			}
+		for (const targetId of mentioned) {
+			edges.push({
+				source: sourceName,
+				target: targetId,
+				label: t('relation-graph.edge-mention'),
+				type: 'mention',
+			});
 		}
 
 		return edges;

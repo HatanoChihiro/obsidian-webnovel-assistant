@@ -493,7 +493,7 @@ body.is-phone button.wn-timeline-mobile-filter-btn {
 	font-family: var(--font-interface);
 	font-size: var(--wn-phone-font-control);
 	font-weight: 500;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 body.is-phone button.wn-timeline-mobile-filter-btn.is-active {
@@ -537,7 +537,7 @@ body.is-phone button.wn-timeline-mobile-filter-clear {
 	background: transparent;
 	box-shadow: none;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 body.is-phone button.wn-timeline-mobile-filter-clear svg {

@@ -3,12 +3,12 @@
 /* Added utility classes for dynamic styling */
 
 .wn-clickable {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-badge {
 	padding: 2px 6px;
-	border-radius: 4px;
+	border-radius: var(--wn-badge-radius, 4px);
 	font-size: var(--wn-font-badge);
 	line-height: 1.2;
 	font-weight: 500;

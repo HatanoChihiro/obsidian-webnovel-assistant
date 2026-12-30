@@ -151,7 +151,7 @@ button.wn-merge-btn-bulk {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: color 0.15s, background 0.15s;
 }
 
@@ -165,7 +165,7 @@ button.wn-merge-btn-bulk:hover {
 
 .wn-merge-toc-checkbox {
 	margin: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	flex-shrink: 0;
 	accent-color: var(--interactive-accent);
 }
@@ -205,7 +205,7 @@ button.wn-merge-btn-bulk:hover {
 	gap: 8px;
 	padding: 6px 10px;
 	border-radius: 6px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	font-size: 0.85em;
 	color: var(--text-normal);
@@ -369,7 +369,7 @@ button.wn-merge-card-btn-reset {
 	background: var(--background-secondary);
 	box-shadow: none;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -387,7 +387,7 @@ button.wn-merge-card-btn-reset:hover:not(:disabled) {
 
 button.wn-merge-card-btn-reset:disabled {
 	opacity: 0.4;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 .wn-merge-loading {

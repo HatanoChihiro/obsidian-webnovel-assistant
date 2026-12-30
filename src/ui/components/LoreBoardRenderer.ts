@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showWarningNotice } from '../../services/PluginNoticeService';
 import { type TFile, setTooltip, type Component, type App } from 'obsidian';
 import { t, getLocale } from '../../i18n';
 import { type RelationGraphManager } from '../../services/RelationGraphManager';
@@ -14,6 +14,7 @@ import type { TimelineEntry } from '../../services/timeline/TimelineModel';
 import type { WebNovelAssistantPlugin } from '../../types/plugin';
 import { DraggableListHelper } from '../../utils/DraggableListHelper';
 import { getDeterministicChapterDisplayOrder } from '../../utils/chapterDisplayOrder';
+import { isSingleFileLoreFrontmatter } from '../../utils/validation';
 import {
     analyzeLoreAppearances,
     sortLoreAppearanceRecords,
@@ -39,7 +40,7 @@ export type LoreBoardCardsCharacterManager = Pick<
     | 'moveLoreItem'
     | 'rebuildCache'
     | 'getBookPathForFile'
-> & LoreEditPlugin['characterManager'] & Partial<Pick<CharacterManager, 'toggleLoreImportance'>>;
+> & LoreEditPlugin['characterManager'] & Partial<Pick<CharacterManager, 'toggleLoreImportance' | 'moveSingleFileLoreItem' | 'isSingleFileLoreEntry'>>;
 
 export type LoreBoardCardsSettings = Pick<
     AccurateCountSettings,
@@ -250,8 +251,10 @@ export class LoreBoardRenderer {
         };
 
         const bodyReads: LoreBodyReadCache = new Map();
+        const CARD_BATCH_SIZE = 12;
         try {
-            for (const item of orderedItems) {
+            // 先按确定顺序同步创建容器与预览挂件，保证 DOM 顺序稳定
+            const preparedCards = orderedItems.map(item => {
                 const cardContainer = grid.createDiv('wn-lore-card-wrapper');
                 let preview: LoreCardPreview | null = null;
                 if (isPreviewEnabled) {
@@ -264,48 +267,6 @@ export class LoreBoardRenderer {
                     });
                     ownerComponent.addChild(preview);
                 }
-
-                await LoreCardRenderer.buildCardDOM(
-                    cardContainer,
-                    item.entry,
-                    {
-                        app,
-                        settings: plugin.settings,
-                        cacheManager: plugin.cacheManager,
-                        timelineManager: plugin.timelineManager,
-                        characterManager: plugin.characterManager
-                    },
-                    ownerComponent,
-                    {
-                        draggable: !item.isBorrowed,
-                        dragDataMimeType: dragMimeType,
-                        hideEditButton: item.isBorrowed,
-                        hideImportanceButton: item.isBorrowed,
-                        evolutionMode: 'latest',
-                        contextBookPath: currentBookPath,
-                        getProgressContext: getSharedProgressContext,
-                        onEdit: item.isBorrowed ? undefined : (target, initialTab, focusStageTitle) => {
-                            new LoreEditModal(
-                                app,
-                                {
-                                    app,
-                                    settings: plugin.settings,
-                                    cacheManager: plugin.cacheManager,
-                                    timelineManager: plugin.timelineManager,
-                                    characterManager: plugin.characterManager
-                                },
-                                target,
-                                currentBookPath,
-                                initialTab || focusStageTitle ? { initialTab, focusStageTitle } : undefined
-                            ).open();
-                        },
-                        // 卡片容器可聚焦，使键盘用户也能触发悬停大预览（与鼠标悬停同一路径）
-                        focusable: isPreviewEnabled,
-                        onExpand: isPreviewEnabled && preview ? () => { preview.open(); } : undefined
-                    },
-                    bodyReads
-                );
-
                 renderedCards.push({
                     name: item.entry.heading,
                     groupKey: item.groupKey,
@@ -313,10 +274,82 @@ export class LoreBoardRenderer {
                     initialOrder: item.initialOrder,
                     wrapper: cardContainer
                 });
+                return { item, cardContainer, preview };
+            });
+
+            // 有界并发构建卡片 DOM（共享 bodyReads Promise 缓存自动去重同文件读取）
+            for (let i = 0; i < preparedCards.length; i += CARD_BATCH_SIZE) {
+                const batch = preparedCards.slice(i, i + CARD_BATCH_SIZE);
+                await Promise.all(batch.map(({ item, cardContainer, preview }) =>
+                    LoreCardRenderer.buildCardDOM(
+                        cardContainer,
+                        item.entry,
+                        {
+                            app,
+                            settings: plugin.settings,
+                            cacheManager: plugin.cacheManager,
+                            timelineManager: plugin.timelineManager,
+                            characterManager: plugin.characterManager
+                        },
+                        ownerComponent,
+                        {
+                            draggable: !item.isBorrowed,
+                            dragDataMimeType: dragMimeType,
+                            hideEditButton: item.isBorrowed,
+                            hideImportanceButton: item.isBorrowed,
+                            evolutionMode: 'latest',
+                            contextBookPath: currentBookPath,
+                            getProgressContext: getSharedProgressContext,
+                            onEdit: item.isBorrowed ? undefined : (target, initialTab, focusStageTitle) => {
+                                new LoreEditModal(
+                                    app,
+                                    {
+                                        app,
+                                        settings: plugin.settings,
+                                        cacheManager: plugin.cacheManager,
+                                        timelineManager: plugin.timelineManager,
+                                        characterManager: plugin.characterManager
+                                    },
+                                    target,
+                                    currentBookPath,
+                                    initialTab || focusStageTitle ? { initialTab, focusStageTitle } : undefined
+                                ).open();
+                            },
+                            // 卡片容器可聚焦，使键盘用户也能触发悬停大预览（与鼠标悬停同一路径）
+                            focusable: isPreviewEnabled,
+                            onExpand: isPreviewEnabled && preview ? () => { preview.open(); } : undefined
+                        },
+                        bodyReads
+                    )
+                ));
             }
         } finally {
             bodyReads.clear();
         }
+
+        const canDragCurrentView = (): boolean => {
+            if (sortKey !== 'default') return false;
+            if (matchedLoreHeadings) return false;
+            if (!options?.hideTabs) {
+                if (groups.length === 0) return false;
+                if (groups.length >= 2 && activePath === '') return false;
+                const activeGroup = groups.length === 1 ? groups[0][1] : fileGroups.get(activePath);
+                return Boolean(activeGroup && !activeGroup.isBorrowed);
+            }
+            if (renderedCards.length === 0) return false;
+            const firstGroupKey = renderedCards[0].groupKey;
+            const isSingleGroup = renderedCards.every(card => card.groupKey === firstGroupKey);
+            return isSingleGroup && !renderedCards[0].isBorrowed;
+        };
+
+        const isSingleFileLore = (entry: LoreEntry): boolean => {
+            if (typeof plugin.characterManager.isSingleFileLoreEntry === 'function') {
+                return plugin.characterManager.isSingleFileLoreEntry(entry);
+            }
+            const cache = app.metadataCache.getFileCache(entry.file);
+            if (isSingleFileLoreFrontmatter(cache?.frontmatter)) return true;
+            return !(cache?.headings?.some(h => h.level === 2) ?? false);
+        };
 
         const hasLocalCards = renderedCards.some(c => !c.isBorrowed);
         if (hasLocalCards) {
@@ -325,24 +358,40 @@ export class LoreBoardRenderer {
                 itemSelector: '.wn-lore-card',
                 dragDataMimeType: dragMimeType,
                 getDragData: (el) => el.getAttribute('data-lore-heading') || '',
+                canDrag: () => canDragCurrentView(),
                 onDrop: (fromName, toName, insertAfter) => {
-                    if (sortKey !== 'default' || fromName === toName) return;
+                    if (!canDragCurrentView() || fromName === toName) return;
 
                     void (async () => {
                         const fromEntry = plugin.characterManager.getCharacterFile(currentBookPath, fromName);
                         const toEntry = plugin.characterManager.getCharacterFile(currentBookPath, toName);
 
                         if (fromEntry && toEntry) {
-                            if (fromEntry.file.path !== toEntry.file.path) {
-                                showPluginNotice(t('error.cross-file-drag-not-supported'));
+                            if (fromEntry.file.path === toEntry.file.path) {
+                                const moved = await plugin.characterManager.moveLoreItem(fromEntry, toEntry, insertAfter);
+                                if (moved) {
+                                    // 强制重新构建缓存，避免 500ms 异步防抖导致刚重绘时读取的还是旧数据
+                                    await plugin.characterManager.rebuildCache();
+                                    if (reloadBoard) reloadBoard();
+                                }
                                 return;
                             }
-                            const moved = await plugin.characterManager.moveLoreItem(fromEntry, toEntry, insertAfter);
-                            if (moved) {
-                                // 强制重新构建缓存，避免 500ms 异步防抖导致刚重绘时读取的还是旧数据
-                                await plugin.characterManager.rebuildCache();
-                                if (reloadBoard) reloadBoard();
+
+                            const sameParentFolder = (fromEntry.file.parent?.path ?? '') === (toEntry.file.parent?.path ?? '');
+                            if (
+                                sameParentFolder
+                                && isSingleFileLore(fromEntry)
+                                && isSingleFileLore(toEntry)
+                                && typeof plugin.characterManager.moveSingleFileLoreItem === 'function'
+                            ) {
+                                const moved = await plugin.characterManager.moveSingleFileLoreItem(fromEntry, toEntry, insertAfter);
+                                if (moved && reloadBoard) {
+                                    reloadBoard();
+                                }
+                                return;
                             }
+
+                            showWarningNotice(t('error.cross-file-drag-not-supported'));
                         }
                     })();
                 },
@@ -449,13 +498,18 @@ export class LoreBoardRenderer {
                 });
             }
 
-            const canDrag = sortKey === 'default';
+            const canDrag = canDragCurrentView();
             for (const card of orderedWrappers) {
                 const visible = Boolean(options?.hideTabs) || activePath === '' || card.groupKey === activePath;
                 card.wrapper.hidden = !visible;
                 const cardEl = card.wrapper.querySelector<HTMLElement>('.wn-lore-card');
-                if (cardEl && !card.isBorrowed) {
-                    cardEl.setAttr('draggable', canDrag ? 'true' : 'false');
+                if (cardEl) {
+                    const cardDraggable = canDrag && !card.isBorrowed;
+                    cardEl.setAttr('draggable', cardDraggable ? 'true' : 'false');
+                    if (!cardDraggable) {
+                        cardEl.removeClass('wn-drag-over-left');
+                        cardEl.removeClass('wn-drag-over-right');
+                    }
                 }
                 grid.appendChild(card.wrapper);
             }
@@ -504,7 +558,8 @@ export class LoreBoardRenderer {
     ): { groupKey: string; displayName: string; isBorrowed: boolean } {
         const { normCurrentBook, loreFolderName, loreFolderPath } = context;
         const fileCache = app.metadataCache.getFileCache(entry.file);
-        const hasH2 = fileCache?.headings?.some(h => h.level === 2) ?? false;
+        const hasH2 = !isSingleFileLoreFrontmatter(fileCache?.frontmatter)
+            && (fileCache?.headings?.some(h => h.level === 2) ?? false);
 
         const entryBookPath = plugin.characterManager.getBookPathForFile(entry.file);
         const normEntryBook = (!entryBookPath || entryBookPath === '/') ? '' : entryBookPath.replace(/^\/+|\/+$/g, '');

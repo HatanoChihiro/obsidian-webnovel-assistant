@@ -1,5 +1,5 @@
 import { Modal, Setting, type App } from 'obsidian';
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import {
 	getTimelineNodeDisplayTime,
 	getTimelineNodeRef,
@@ -169,7 +169,7 @@ export class TimelineSpanModal extends Modal {
 						this.isSaving = false;
 						deleteBtn.disabled = false;
 						const msg = err instanceof Error ? err.message : String(err);
-						showPluginNotice(t('modal.save-failed', { error: msg }));
+						showWarningNotice(t('modal.save-failed', { error: msg }));
 					});
 			};
 		}
@@ -193,14 +193,14 @@ export class TimelineSpanModal extends Modal {
 			if (this.isSaving) return;
 			const title = titleInput.value.trim();
 			if (!title) {
-				showPluginNotice(t('timeline.please-fill-major-event-title'));
+				showWarningNotice(t('timeline.please-fill-major-event-title'));
 				titleInput.focus();
 				return;
 			}
 			const startNode = startSelect.getValue().trim();
 			const endNode = endSelect.getValue().trim() || startNode;
 			if (!startNode) {
-				showPluginNotice(t('timeline.no-nodes-available'));
+				showWarningNotice(t('timeline.no-nodes-available'));
 				return;
 			}
 			const finalType = (customTypeInput.value.trim() || selectedType).trim() || undefined;
@@ -227,7 +227,7 @@ export class TimelineSpanModal extends Modal {
 					saveBtn.disabled = false;
 					cancelBtn.disabled = false;
 					const msg = err instanceof Error ? err.message : String(err);
-					showPluginNotice(t('modal.save-failed', { error: msg }));
+					showWarningNotice(t('modal.save-failed', { error: msg }));
 				});
 		};
 

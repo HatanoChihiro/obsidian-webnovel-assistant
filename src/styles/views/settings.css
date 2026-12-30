@@ -73,7 +73,7 @@ button.wn-slot-del {
 	box-shadow: none;
 	border: none;
 	color: var(--text-error);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	padding: 0 5px;
 	height: auto;
 }
@@ -166,7 +166,7 @@ button.wn-slot-del:hover {
 .wn-settings-order-btn {
 	font-size: 0.7em;
 	padding: 1px 5px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	line-height: 1.2;
 }
 
@@ -201,7 +201,7 @@ button.wn-slot-del:hover {
 	padding: 4px 12px;
 	border-radius: 6px;
 	border: 1px solid var(--background-modifier-border);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	background-color: var(--background-secondary);
 	color: var(--text-muted);
@@ -281,7 +281,7 @@ button.wn-slot-del:hover {
 	box-shadow: none;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 6px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-family: var(--font-interface);
 	transition: background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -357,6 +357,29 @@ button.wn-slot-del:hover {
 	font-variant-numeric: tabular-nums;
 }
 
+.wn-slider-unit {
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.setting-item.wn-settings-sublabel {
+	padding: 12px 4px 4px;
+	margin: 4px 0 0;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	min-height: 0;
+}
+
+.setting-item.wn-settings-sublabel .setting-item-name {
+	font-size: var(--font-ui-small);
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
 .setting-item.wn-manuscript-status-subsetting {
 	padding-left: 16px;
 	border-left: 2px solid var(--background-modifier-border);
@@ -383,7 +406,7 @@ button.wn-slot-del:hover {
 	width: auto;
 	font-size: var(--font-ui-small);
 	color: var(--text-normal);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	white-space: nowrap;
 }
@@ -395,7 +418,7 @@ button.wn-slot-del:hover {
 	height: var(--checkbox-size, 16px);
 	flex: 0 0 auto;
 	margin: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 body.is-phone .setting-item.wn-manuscript-status-subsetting .setting-item-control,
@@ -438,7 +461,7 @@ body.is-phone .setting-item.wn-manuscript-status-subsetting .wn-manuscript-statu
 	padding: 10px 14px;
 	margin: 0;
 	border-top: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	background-color: var(--background-secondary);
 	transition: background-color 0.15s ease;

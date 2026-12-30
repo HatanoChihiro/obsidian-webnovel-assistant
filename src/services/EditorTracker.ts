@@ -62,6 +62,10 @@ export class EditorTracker {
 
 		// 非工作区文件只更新显示，保留已有的增量追踪边界。
 		if (view.file && !this.plugin.cacheManager.isEligibleForWordCount(view.file)) {
+			if (!this.plugin.settings.showGoal) {
+				this.clearStatusBar();
+				return;
+			}
 			const content = view.getViewData();
 			this.displayWordCount(view, content, this.plugin.calculateAccurateWords(content));
 			return;
@@ -249,19 +253,38 @@ export class EditorTracker {
 		else this.plugin.mobileFloatingStats?.update();
 	}
 
+	private clearStatusBar(): void {
+		const el = this.plugin.statusBarItemEl;
+		if (!el) return;
+		el.setText('');
+		el.toggleClass?.('wn-hidden', true);
+	}
+
+	private setStatusBarText(text: string): void {
+		const el = this.plugin.statusBarItemEl;
+		if (!el) return;
+		el.setText(text);
+		el.toggleClass?.('wn-hidden', text.length === 0);
+	}
+
 	/**
 	 * 更新状态栏字数显示
 	 */
 	updateWordCount(): void {
+		if (!this.plugin.settings.showGoal) {
+			this.clearStatusBar();
+			return;
+		}
+
 		const view = this.resolveTrackedView();
 		if (!view) {
-			this.plugin.statusBarItemEl.setText('');
+			this.clearStatusBar();
 			return;
 		}
 
 		if (isMobile() && this.plugin.settings.showMobileFloatingStats
 			&& (!view.file || this.plugin.cacheManager.isEligibleForWordCount(view.file))) {
-			this.plugin.statusBarItemEl.setText('');
+			this.clearStatusBar();
 			return;
 		}
 
@@ -271,23 +294,28 @@ export class EditorTracker {
 	}
 
 	private displayWordCount(view: MarkdownView, content: string, totalCount: number): void {
+		if (!this.plugin.settings.showGoal) {
+			this.clearStatusBar();
+			return;
+		}
+
 		// 非工作区/非章节文件：只显示基本字数，不显示追踪和进度
 		if (view.file && !this.plugin.cacheManager.isEligibleForWordCount(view.file)) {
 			const cnChars = (content.match(REGEX_PATTERNS.CHINESE()) || []).length;
-			this.plugin.statusBarItemEl.setText(t('common.word-count-status', { count: String(totalCount), cnCount: String(cnChars) }));
+			this.setStatusBarText(t('common.word-count-status', { count: String(totalCount), cnCount: String(cnChars) }));
 			return;
 		}
 
 		// 移动端：如果启用了浮动字数统计窗口，则隐藏状态栏显示（避免重复）
 		if (isMobile() && this.plugin.settings.showMobileFloatingStats) {
-			this.plugin.statusBarItemEl.setText('');
+			this.clearStatusBar();
 			return;
 		}
 
 		const displaySessionWords = Math.max(0, this.plugin.sessionAddedWords);
 		const stateStr = this.plugin.isTracking ? t('status.tracking-active') : t('status.tracking-paused');
 
-		if (this.plugin.settings.showGoal && view.file) {
+		if (view.file) {
 			const cache = this.app.metadataCache.getFileCache(view.file);
 			let targetGoal = this.plugin.settings.defaultGoal;
 			const fmGoal = parseGoal(cache?.frontmatter?.['word-goal']);
@@ -296,12 +324,12 @@ export class EditorTracker {
 			if (targetGoal > 0) {
 				const percent = Math.min(Math.round((totalCount / targetGoal) * 100), 100);
 				const status = percent >= 100 ? t('status.completed') : '';
-				this.plugin.statusBarItemEl.setText(t('common.status-bar-format', { state: stateStr, status: `${status} ${t('common.word-count-progress', { current: String(totalCount), target: String(targetGoal), percent: String(percent) })} | ${t('common.net-increase', { count: String(displaySessionWords) })}` }));
+				this.setStatusBarText(t('common.status-bar-format', { state: stateStr, status: `${status} ${t('common.word-count-progress', { current: String(totalCount), target: String(targetGoal), percent: String(percent) })} | ${t('common.net-increase', { count: String(displaySessionWords) })}` }));
 				return;
 			}
 		}
 
 		const cnChars = (content.match(REGEX_PATTERNS.CHINESE()) || []).length;
-		this.plugin.statusBarItemEl.setText(t('common.status-bar-format', { state: stateStr, status: `${t('common.word-count-status', { count: String(totalCount), cnCount: String(cnChars) })} | ${t('common.net-increase', { count: String(displaySessionWords) })}` }));
+		this.setStatusBarText(t('common.status-bar-format', { state: stateStr, status: `${t('common.word-count-status', { count: String(totalCount), cnCount: String(cnChars) })} | ${t('common.net-increase', { count: String(displaySessionWords) })}` }));
 	}
 }

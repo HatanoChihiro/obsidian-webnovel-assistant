@@ -377,6 +377,12 @@ describe('GraphInteractionController focus lock & edge label priority', () => {
 			removeEventListener: vi.fn((type: string, fn: (e: unknown) => void) => {
 				listeners.get(type)?.delete(fn);
 			}),
+			classList: {
+				toggle: vi.fn(),
+				remove: vi.fn(),
+				add: vi.fn(),
+				contains: vi.fn(() => false)
+			},
 			setCssStyles: vi.fn(),
 			dispatch: (type: string, event: unknown) => {
 				listeners.get(type)?.forEach(fn => fn(event));
@@ -476,7 +482,7 @@ describe('GraphInteractionController focus lock & edge label priority', () => {
 		canvas.dispatch('mousemove', { clientX: 200, clientY: 200, preventDefault: vi.fn() });
 		expect(state.hoveredNode).toBeNull();
 		expect(callbacks.onNodeHover).not.toHaveBeenCalled();
-		expect(canvas.setCssStyles).toHaveBeenCalledWith({ cursor: 'pointer' });
+		expect(canvas.classList.toggle).toHaveBeenCalledWith('is-pointer', true);
 
 		canvas.dispatch('mousedown', { button: 0, clientX: 200, clientY: 200, preventDefault: vi.fn() });
 		expect(state.selectedNode).toBe(hero);
@@ -595,6 +601,12 @@ describe('GraphInteractionController touch pinch-to-zoom', () => {
 			removeEventListener: vi.fn((type: string, fn: (e: unknown) => void) => {
 				listeners.get(type)?.delete(fn);
 			}),
+			classList: {
+				toggle: vi.fn(),
+				remove: vi.fn(),
+				add: vi.fn(),
+				contains: vi.fn(() => false)
+			},
 			setCssStyles: vi.fn(),
 			dispatch: (type: string, event: unknown) => {
 				listeners.get(type)?.forEach(fn => fn(event));

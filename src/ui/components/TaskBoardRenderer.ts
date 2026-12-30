@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../services/PluginNoticeService';
 import { Modal, Setting, setIcon, setTooltip, type App } from 'obsidian';
 import type { TaskEntry, TaskSettings } from '../../types/task';
 import type { TaskManager } from '../../services/TaskManager';
@@ -230,7 +230,7 @@ export class TaskBoardRenderer {
                                     reloadBoard();
                                 } catch (err) {
                                     window.console.error(err);
-                                    showPluginNotice(t('task.complete-failed'));
+                                    showWarningNotice(t('task.complete-failed'));
                                 }
                             })();
                         }
@@ -257,7 +257,7 @@ export class TaskBoardRenderer {
                                     reloadBoard();
                                 } catch (err) {
                                     window.console.error(err);
-                                    showPluginNotice(t('task.abandon-failed'));
+                                    showWarningNotice(t('task.abandon-failed'));
                                 }
                             })();
                         }

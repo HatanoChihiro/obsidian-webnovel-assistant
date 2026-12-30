@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import type { App } from 'obsidian';
 import { FuzzySuggestModal, TFile } from 'obsidian';
 import { t } from '../i18n';
@@ -43,7 +43,7 @@ export class ImmersiveReferenceSearchModal extends FuzzySuggestModal<TFile> {
 	onChooseItem(file: TFile): void {
 		const vaultFile = this.app.vault?.getAbstractFileByPath?.(file?.path);
 		if (!(vaultFile instanceof TFile) || vaultFile.extension !== 'md') {
-			showPluginNotice(t('immersive.reference-file-invalid'));
+			showWarningNotice(t('immersive.reference-file-invalid'));
 			return;
 		}
 		this.isChosen = true;

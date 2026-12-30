@@ -50,7 +50,7 @@
 
 .wn-daily-stats-date-nav .wn-daily-stats-date-button:disabled {
 	opacity: 0.35;
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 }
 
 .wn-daily-stats-date-button:focus-visible {
@@ -107,7 +107,7 @@ body.is-phone .wn-daily-stats-card {
 }
 
 .wn-daily-stats-trigger {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-daily-stats-trigger:focus-visible {

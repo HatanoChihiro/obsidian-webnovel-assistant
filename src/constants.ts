@@ -145,6 +145,7 @@ import type {
 	MobileImmersiveAuxViewType
 } from './types/settings';
 import type { ProofreadingSettings } from './types/proofreading';
+import { DEFAULT_CLOUD_S3_SNAPSHOT_SETTINGS } from './types/cloudSnapshot';
 
 export const DEFAULT_MANUSCRIPT_VISIBLE_STATUSES: readonly ManuscriptChapterStatusKey[] = [
 	'unwritten',
@@ -407,6 +408,9 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 			vaultName: '',
 			apiToken: '',
 		},
+		cloudS3: {
+			...DEFAULT_CLOUD_S3_SNAPSHOT_SETTINGS,
+		},
 	},
 
 	// 创作主页默认设置
@@ -414,6 +418,7 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 	openHomepageOnStartup: false,
 	homepagePath: '',
 	homepageWelcome: '',
+	lastSeenReleaseNoteVersion: '',
 	heatmapStartDate: '',
 	heatmapEndDate: '',
 	novelInfo: { fileName: '作品信息' },
@@ -431,6 +436,7 @@ export const DEFAULT_SETTINGS: AccurateCountSettings = {
 	loreFolderName: '设定',
 	seriesLoreFolderName: '系列',
 	loreTemplateHistory: [],
+	addLoreSingleFile: false,
 	lorePopoverCollapse: false,
 	loreCardPreviewEnabled: false,
 	loreCardHoverPreview: false,

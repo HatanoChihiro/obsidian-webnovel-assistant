@@ -107,17 +107,37 @@ export class MobileFloatingStats {
 		}
 	}
 
+	private getWorkspaceDocument(): Document {
+		const workspaceDoc = (this.app.workspace as { containerEl?: { ownerDocument?: Document | null } } | undefined)
+			?.containerEl?.ownerDocument;
+		return workspaceDoc ?? (typeof activeDocument !== 'undefined' ? activeDocument : document);
+	}
+
+	private getWorkspaceWindow(doc?: Document): Window {
+		const targetDoc = doc ?? this.getWorkspaceDocument();
+		const docWithWin = targetDoc as Document & { win?: Window };
+		return docWithWin.defaultView
+			?? docWithWin.win
+			?? (typeof activeWindow !== 'undefined' ? activeWindow : window);
+	}
+
 	/**
 	 * 加载浮窗
 	 */
 	load(): void {
-		if (this.containerEl) return;
+		const targetDoc = this.getWorkspaceDocument();
+		if (this.containerEl) {
+			if (this.containerEl.isConnected !== false && this.ownerDocument === targetDoc) {
+				return;
+			}
+			this.unload();
+		}
 
-		const container = activeDocument.body.createDiv({
+		const container = targetDoc.body.createDiv({
 			cls: 'wn-mobile-floating-stats'
 		});
-		const ownerDoc = container.ownerDocument;
-		const ownerWin = ownerDoc.win;
+		const ownerDoc = container.ownerDocument ?? targetDoc;
+		const ownerWin = this.getWorkspaceWindow(ownerDoc);
 
 		this.ownerDocument = ownerDoc;
 		this.ownerWindow = ownerWin;
@@ -554,14 +574,15 @@ export class MobileFloatingStats {
 	private loadPosition(): void {
 		const saved = this.plugin.settings.mobileFloatingStatsState;
 		if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
+			const win = this.getWorkspaceWindow();
 			// 校验位置不超过当前屏幕范围，防止大屏设备保存的位置在小屏设备上导致浮窗不可见
 			this.position = {
-				x: Math.min(saved.x, activeWindow.innerWidth - 100),
-				y: Math.min(saved.y, activeWindow.innerHeight - 50)
+				x: Math.min(saved.x, win.innerWidth - 100),
+				y: Math.min(saved.y, win.innerHeight - 50)
 			};
 			if (saved.isDocked) {
 				this.isDocked = true;
-				this.dockEdge = saved.dockEdge || (this.position.x < activeWindow.innerWidth / 2 ? 'left' : 'right');
+				this.dockEdge = saved.dockEdge || (this.position.x < win.innerWidth / 2 ? 'left' : 'right');
 			} else {
 				this.isDocked = false;
 				this.dockEdge = null;

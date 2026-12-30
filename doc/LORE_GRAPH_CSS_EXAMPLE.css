@@ -50,19 +50,28 @@
 	--wna-rg-node-radius: 3.5;
 	--wna-rg-node-highlight-radius: 5.5;
 	--wna-rg-node-font-size: 10;
+	--wna-rg-node-font-weight: 400;
+	--wna-rg-node-stroke-width: 0;
+	/* 节点外框描边与贴纸白边（默认宽度 0 不绘制） / Node outline & sticker stroke (hidden when width is 0) */
+	/* --wna-rg-node-stroke-color: var(--background-primary); */
+	/* --wna-rg-node-highlight-stroke-color: var(--interactive-accent); */
+	--wna-rg-node-text-stroke-width: 0;
+	/* --wna-rg-node-text-stroke-color: var(--background-primary); */
 	--wna-rg-node-shadow-blur-selected: 15;
 	--wna-rg-node-shadow-blur-hover: 10;
 
 	/* ---------- 关系连线 / Relation Edges ---------- */
 	--wna-rg-line-color: var(--graph-line, var(--background-modifier-border));
 	--wna-rg-line-width: 0.5;
+	/* 可选虚线样式（如 3, 3） / Optional dash pattern (e.g. 3, 3) */
+	/* --wna-rg-line-dash: 3, 3; */
 	--wna-rg-line-gradient-start-alpha: 0.25;
 	--wna-rg-line-gradient-end-alpha: 0.95;
 	--wna-rg-line-bidi-mid-alpha: 0.45;
 	--wna-rg-node-gap: 3.5;
 	--wna-rg-curve-offset: 20;
 
-	/* 可选值 / Options: ring | dot | arrow | none.
+	/* 可选值 / Options: ring | dot | arrow | star | heart | none.
 	   单向关系分别使用起点/终点标记；双向关系两端均使用终点标记。
 	   One-way links use source/target markers; bidirectional links use target on both ends. */
 	--wna-rg-source-marker: ring;
@@ -76,9 +85,14 @@
 
 	/* ---------- 关系标签 / Edge Labels ---------- */
 	--wna-rg-label-font-size: 6;
+	--wna-rg-label-font-weight: 400;
 	--wna-rg-label-padding-x: 4;
 	--wna-rg-label-padding-y: 3;
 	--wna-rg-label-gap: 4;
+	/* 设为 999 可变成圆润胶囊标签 / Set to 999 for rounded pill edge labels */
+	--wna-rg-label-radius: 0;
+	--wna-rg-label-border-width: 0.5;
+	/* --wna-rg-label-bg: var(--background-primary); */
 
 	/* ---------- 聚焦连线流光 / Focused Edge Pulse Glow ---------- */
 	/* 默认不设置颜色时跟随当前关系线；周期越小速度越快；trail-ratio 控制拖尾占比。
@@ -101,14 +115,22 @@
 	--wna-rg-diff-changed-color: var(--interactive-accent);
 	--wna-rg-diff-removed-color: var(--wn-status-failed, var(--text-error));
 	--wna-rg-important-badge-color: var(--text-warning, var(--interactive-accent));
+	/* 可选值 / Options: dot | star | heart */
+	--wna-rg-important-badge-style: dot;
 	--wna-rg-exited-ring-color: var(--text-muted);
 	--wna-rg-exited-node-alpha: 0.52;
 
-	/* ---------- 工具栏、状态条与图例/提示浮层 / Toolbar, Status Strip & Overlay Badges ---------- */
+	/* ---------- 画布底纹、工具栏、状态条与图例/提示浮层 / Canvas Background, Toolbar, Status Strip & Overlay Badges ---------- */
 	/* 关键节点、筛选与关系演变浮层继承 THEME_CSS_EXAMPLE.css 中的 --wn-popover-* 变量。 */
 	/* Milestone, filter, and evolution popovers inherit --wn-popover-* from THEME_CSS_EXAMPLE.css. */
 	/* 设定分类节点形状（共 8 种）与语言无关，按书自动分配并可在筛选浮层中点击形状图标切换。 */
 	/* 8 language-agnostic category shapes auto-assign per book and can be cycled in the Filter popover. */
+	/* 支持纯色、渐变或点阵手账纸背景 / Supports solid color, gradients, or dot-grid patterns */
+	--wn-graph-canvas-bg: transparent;
+	/* 可选自定义画布光标 / Optional custom canvas cursors */
+	/* --wn-graph-cursor-default: default; */
+	/* --wn-graph-cursor-pointer: pointer; */
+	/* --wn-graph-cursor-grabbing: grabbing; */
 	--wn-graph-toolbar-bg: transparent;
 	--wn-graph-status-strip-bg: color-mix(in srgb, var(--background-secondary-alt) 65%, transparent);
 	--wn-graph-overlay-bg: color-mix(in srgb, var(--background-primary) 92%, transparent);

@@ -1,5 +1,6 @@
 import type { TFile, MarkdownView } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
+import { MultiTermMatcher } from '../utils/MultiTermMatcher';
 
 export interface LoreSyncStats {
 	total: number;
@@ -9,7 +10,7 @@ export interface LoreSyncStats {
 
 export class LoreSyncService {
 	private plugin: WebNovelAssistantPlugin;
-	private regexCache = new Map<string, { version: number, regex: RegExp }>();
+	private matcherCache = new Map<string, { version: number; matcher: MultiTermMatcher<string> }>();
 	private _bulkPromise: Promise<LoreSyncStats> | null = null;
 
 	private syncQueue = new Map<string, Promise<void>>();
@@ -27,7 +28,7 @@ export class LoreSyncService {
 		}
 		this.syncQueue.clear();
 		this.dirtyFlags.clear();
-		this.regexCache.clear();
+		this.matcherCache.clear();
 	}
 
 	constructor(plugin: WebNovelAssistantPlugin) {
@@ -188,30 +189,25 @@ export class LoreSyncService {
 		}
 
 		const currentVersion = this.plugin.characterManager.cacheVersion;
-		let cached = this.regexCache.get(bookPath);
+		let cached = this.matcherCache.get(bookPath);
 		
 		if (!cached || cached.version !== currentVersion) {
 			const validNames = loreNames.filter(name => name.length >= 1);
 			if (validNames.length > 0) {
-				const escapedNames = validNames.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-				const megaRegex = new RegExp(`(${escapedNames.join('|')})`, 'g');
-				cached = { version: currentVersion, regex: megaRegex };
-				this.regexCache.set(bookPath, cached);
+				const matcher = new MultiTermMatcher<string>();
+				for (const name of validNames) {
+					matcher.insert(name, name, true);
+				}
+				matcher.build();
+				cached = { version: currentVersion, matcher };
+				this.matcherCache.set(bookPath, cached);
 			} else {
 				await this.updateFrontmatterLore(file, []);
 				return;
 			}
 		}
 
-		const megaRegex = cached.regex;
-		megaRegex.lastIndex = 0;
-
-		const matchCounts = new Map<string, number>();
-		let regexMatch;
-		while ((regexMatch = megaRegex.exec(textToScan)) !== null) {
-			const foundName = regexMatch[1];
-			matchCounts.set(foundName, (matchCounts.get(foundName) || 0) + 1);
-		}
+		const matchCounts = cached.matcher.countLeftmostLongest(textToScan);
 
 		const loreCounts = new Map<string, number>();
 		for (const [name, count] of matchCounts.entries()) {

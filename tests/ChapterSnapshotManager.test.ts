@@ -2442,17 +2442,20 @@ describe('snapshot diff navigation and compact display regressions', () => {
 
 			const panelInternal = panel as unknown as {
 				replayScrubberEl: { setAttribute: (k: string, v: string) => void };
-				replaySpeedBtns: Array<{ setAttribute: (k: string, v: string) => void }>;
+				replaySpeedDropdown: {
+					getValue: () => string;
+					buttonEl: { setAttribute?: (k: string, v: string) => void; dataset?: Record<string, string>; textContent?: string; };
+				};
 				replayEntryBtnEl: { disabled: boolean };
 			};
 
 			// Replay entry is disabled when list is empty
 			expect(panelInternal.replayEntryBtnEl.disabled).toBe(true);
 			expect(panelInternal.replayScrubberEl.setAttribute).toHaveBeenCalledWith('aria-label', 'snapshot.replay-position');
-			panelInternal.replaySpeedBtns.forEach((button, index) => {
-				expect(button.setAttribute).toHaveBeenCalledWith('aria-pressed', String(index === 0));
-				expect(button.setAttribute).toHaveBeenCalledWith('aria-label', `${[1, 3, 5][index]}x snapshot.replay-speed`);
-			});
+			expect(panelInternal.replaySpeedDropdown.getValue()).toBe('1');
+			const speedGroup = (panel as unknown as { bodyEl: { children: unknown[] } }).bodyEl;
+			expect(speedGroup).toBeTruthy();
+			expect(panelInternal.replaySpeedDropdown.buttonEl).toBeTruthy();
 
 			panel.destroy();
 		});
@@ -3099,13 +3102,13 @@ describe('snapshot diff navigation and compact display regressions', () => {
 			});
 			const panel = mgr.getPanel(env.ownerDoc)! as unknown as {
 				enterReplayMode(): Promise<void>;
-				onReplayStateChange(state: { isPlaying: boolean; currentIndex: number; total: number; currentMeta: { key: number; path: string; ts: number } | null; speed: 1 | 3 | 5; error: string | null }): void;
+				onReplayStateChange(state: { isPlaying: boolean; currentIndex: number; total: number; currentMeta: { key: number; path: string; ts: number } | null; speed: 1 | 3 | 5 | 10; error: string | null }): void;
 				replayExportBtnEl: { disabled: boolean; onclick: (() => void) | null };
 				replayRestoreBtnEl: { disabled: boolean; onclick: (() => void) | null };
 				replayPlayBtnEl: { disabled: boolean };
 				replayNextBtnEl: { disabled: boolean };
 				replayScrubberEl: { disabled: boolean };
-				replaySpeedBtns: Array<{ disabled: boolean }>;
+				replaySpeedDropdown: { buttonEl: { disabled: boolean } };
 			};
 			await panel.enterReplayMode();
 
@@ -3139,7 +3142,7 @@ describe('snapshot diff navigation and compact display regressions', () => {
 			expect(panel.replayPlayBtnEl.disabled).toBe(true);
 			expect(panel.replayNextBtnEl.disabled).toBe(true);
 			expect(panel.replayScrubberEl.disabled).toBe(true);
-			expect(panel.replaySpeedBtns.every(b => b.disabled)).toBe(true);
+			expect(panel.replaySpeedDropdown.buttonEl.disabled).toBe(true);
 			panel.replayRestoreBtnEl.onclick?.();
 			panel.replayExportBtnEl.onclick?.();
 			expect(mockOpenModals.length).toBe(1);

@@ -1,0 +1,711 @@
+/* ==========================================================================
+ * WebNovel Assistant — 温润豆沙茶绿 / 暖灰松林护眼主题 CSS Snippet（明暗双模式）
+ * 浅色：温润豆沙茶绿（#E5ECE1 / #D9E3D4 / #5A825F — 降白度、降蓝光、柔对比）
+ * 深色：暖灰松林暗绿（#232B24 / #1E251F / #79AB7E — 去纯黑、低眩光、柔米绿字）
+ *
+ * 使用方法：
+ * 在 Obsidian「设置 → 外观 → CSS 代码片段」中启用本文件即可（建议先关闭其他冲突主题片段）。
+ * ========================================================================== */
+
+/* ==========================================================================
+ * 1. 浅色模式：温润豆沙茶绿护眼
+ * ========================================================================== */
+body.theme-light {
+  /* Obsidian 基础表面与文字（压低白度与蓝光，柔和墨苔字） */
+  --background-primary: #E5ECE1;
+  --background-primary-alt: #DFE8DA;
+  --background-secondary: #D9E3D4;
+  --background-secondary-alt: #D0DCCB;
+
+  --text-normal: #313D32;
+  --text-muted: #5B6B5C;
+  --text-faint: #849485;
+
+  /* 强制覆写 Obsidian 外观主题色（暖苔绿，免去切换片段时手动改外观强调色） */
+  --accent-h: 128 !important;
+  --accent-s: 18% !important;
+  --accent-l: 43% !important;
+  --color-accent-hsl: 128, 18%, 43% !important;
+  --color-accent: #5A825F !important;
+  --color-accent-1: #4A6E4F !important;
+  --color-accent-2: #6B9470 !important;
+  --interactive-accent-hsl: 128, 18%, 43% !important;
+  --interactive-accent: #5A825F !important;
+  --interactive-accent-hover: #6B9470 !important;
+  --text-accent: #4C7151 !important;
+  --text-accent-hover: #3E5E43 !important;
+  --text-on-accent: #F4F7F1;
+
+  --background-modifier-border: rgba(90, 130, 95, 0.18);
+  --background-modifier-border-hover: rgba(90, 130, 95, 0.32);
+  --background-modifier-hover: rgba(90, 130, 95, 0.09);
+  --text-selection: rgba(107, 148, 112, 0.25);
+
+  /* Obsidian 原生 8 色板与语义状态色（低蓝光草木矿石柔和调） */
+  --color-red: #B35B55;
+  --color-red-rgb: 179, 91, 85;
+  --color-orange: #B87B3E;
+  --color-orange-rgb: 184, 123, 62;
+  --color-yellow: #B38838;
+  --color-yellow-rgb: 179, 136, 56;
+  --color-green: #4F8259;
+  --color-green-rgb: 79, 130, 89;
+  --color-cyan: #4D7E82;
+  --color-cyan-rgb: 77, 126, 130;
+  --color-blue: #537892;
+  --color-blue-rgb: 83, 120, 146;
+  --color-purple: #7C6E94;
+  --color-purple-rgb: 124, 110, 148;
+  --color-pink: #AF6F78;
+  --color-pink-rgb: 175, 111, 120;
+
+  --text-success: var(--color-green);
+  --text-warning: var(--color-yellow);
+  --text-error: var(--color-red);
+  --text-error-hover: #994943;
+  --background-modifier-error: var(--color-red);
+  --background-modifier-error-rgb: var(--color-red-rgb);
+  --background-modifier-error-hover: #9D4B45;
+  --background-modifier-success: var(--color-green);
+  --background-modifier-success-rgb: var(--color-green-rgb);
+
+  --line-height-normal: 1.75;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+
+  /* 徽章圆角 */
+  --wn-badge-radius: 6px;
+
+  /* 无状态卡片：柔雾茶绿微玻璃 + 极淡苔绿描边 */
+  --wn-glass-card-bg: linear-gradient(
+    145deg,
+    rgba(237, 242, 233, 0.92),
+    rgba(224, 233, 219, 0.88)
+  );
+  --wn-glass-card-blur: 10px;
+  --wn-glass-card-border: 1px solid rgba(90, 130, 95, 0.16);
+  --wn-glass-card-shadow:
+    0 3px 10px rgba(49, 61, 50, 0.06),
+    0 1px 2px rgba(49, 61, 50, 0.03),
+    inset 0 1px 0 rgba(246, 250, 242, 0.58);
+  --wn-glass-card-shadow-hover:
+    0 6px 16px rgba(49, 61, 50, 0.10),
+    0 2px 5px rgba(90, 130, 95, 0.10),
+    inset 0 1px 0 rgba(246, 250, 242, 0.72);
+
+  /* 重要卡片与星标：温和麦芽琥珀金 */
+  --wn-important-color: #B5893A;
+  --wn-important-border: color-mix(in srgb, var(--wn-important-color) 62%, var(--background-modifier-border));
+  --wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 80%, var(--background-modifier-border));
+  --wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 18%, transparent);
+  --wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 28%, transparent);
+
+  /* 浮层表面 */
+  --wn-popover-bg: #EBF0E7;
+  --wn-popover-border: rgba(90, 130, 95, 0.24);
+  --wn-popover-shadow: 0 10px 26px rgba(49, 61, 50, 0.12), 0 2px 6px rgba(49, 61, 50, 0.05);
+  --wn-popover-radius: 10px;
+
+  /* 多分类 OKLCH 色盘旋钮：暖苔绿锚点 + 柔和低疲劳色度 */
+  --wn-palette-anchor: #5A825F;
+  --wn-palette-chroma-min: 0.06;
+  --wn-palette-chroma-max: 0.10;
+  --wn-palette-lore-chroma-min: 0.06;
+  --wn-palette-lore-chroma-max: 0.10;
+
+  /* 便签壳体与 9 组豆沙茶纸低疲劳色槽 */
+  --wn-note-border: rgba(49, 61, 50, 0.12);
+  --wn-note-shadow: 0 8px 22px rgba(49, 61, 50, 0.10), 0 1px 3px rgba(49, 61, 50, 0.04);
+  --wn-note-shadow-hover: 0 12px 28px rgba(49, 61, 50, 0.14), 0 2px 6px rgba(49, 61, 50, 0.06);
+  --wn-note-radius: 10px;
+  --wn-note-header-bg: rgba(49, 61, 50, 0.04);
+  --wn-note-header-border: rgba(49, 61, 50, 0.08);
+  --wn-note-btn-hover-bg: rgba(90, 130, 95, 0.14);
+  --wn-note-btn-active-bg: rgba(90, 130, 95, 0.20);
+  --wn-note-swatch-border: rgba(49, 61, 50, 0.18);
+  --wn-note-swatch-border-hover: rgba(90, 130, 95, 0.65);
+  --wn-note-card-shadow: 0 4px 10px rgba(49, 61, 50, 0.08);
+  --wn-note-card-header-bg: rgba(49, 61, 50, 0.045);
+  --wn-note-card-header-border: rgba(49, 61, 50, 0.09);
+
+  --wn-note-slot-1-bg: #D7E4D3; /* 豆沙茶青 */
+  --wn-note-slot-1-text: #2D3D2E;
+  --wn-note-slot-2-bg: #E9E8CF; /* 嫩稻浅黄 */
+  --wn-note-slot-2-text: #3E4026;
+  --wn-note-slot-3-bg: #D4E3DF; /* 晴岚浅碧 */
+  --wn-note-slot-3-text: #283E3A;
+  --wn-note-slot-4-bg: #E9DCDA; /* 陶雾浅粉 */
+  --wn-note-slot-4-text: #4B3332;
+  --wn-note-slot-5-bg: #DFDCE8; /* 暮云浅紫 */
+  --wn-note-slot-5-text: #3A364C;
+  --wn-note-slot-6-bg: #EAE0D0; /* 杏仁麦米 */
+  --wn-note-slot-6-text: #483A28;
+  --wn-note-slot-7-bg: #D5E2E6; /* 竹露灰蓝 */
+  --wn-note-slot-7-text: #293D43;
+  --wn-note-slot-8-bg: #DCE3DA; /* 青苔暖灰 */
+  --wn-note-slot-8-text: #323D33;
+  --wn-note-slot-9-bg: #E3E6D0; /* 茶芽淡橄榄 */
+  --wn-note-slot-9-text: #3D4128;
+
+  /* 护眼编辑区背景 */
+  --wn-eye-care-bg: #E2EADF;
+
+  /* 沉浸模式 */
+  --wn-immersive-bg: #DCE5D8;
+  --wn-immersive-panel-bg: #E9EFE5;
+  --wn-immersive-panel-border: 1px solid rgba(90, 130, 95, 0.20);
+  --wn-immersive-panel-radius: 12px;
+  --wn-immersive-panel-shadow: 0 4px 14px rgba(49, 61, 50, 0.06);
+  --wn-immersive-panel-shadow-hover: 0 6px 20px rgba(49, 61, 50, 0.10);
+  --wn-immersive-topbar-bg: #5A825F;
+  --wn-immersive-topbar-color: #F4F7F1;
+  --wn-immersive-topbar-shadow: 0 2px 10px rgba(49, 61, 50, 0.12);
+  --wn-immersive-topbar-pill-bg: rgba(244, 247, 241, 0.18);
+  --wn-immersive-topbar-focus-bg: rgba(188, 224, 186, 0.28);
+  --wn-immersive-topbar-slack-bg: rgba(232, 206, 150, 0.30);
+
+  /* 正文编辑器装饰（设定用全包裹微圆角细框，与校对 2px 底部下划线彻底分离） */
+  --wn-lore-match-border: 1px solid rgba(90, 130, 95, 0.50);
+  --wn-lore-match-bg: rgba(90, 130, 95, 0.07);
+  --wn-lore-match-hover-bg: rgba(90, 130, 95, 0.15);
+  --wn-lore-match-color: inherit;
+
+  --wn-proofreading-wrong-color: #B35B55;
+  --wn-proofreading-wrong-hover-bg: rgba(179, 91, 85, 0.13);
+  --wn-proofreading-sensitive-color: #B38838;
+  --wn-proofreading-sensitive-hover-bg: rgba(179, 136, 56, 0.13);
+  --wn-proofreading-synonym-color: #537892;
+  --wn-proofreading-synonym-hover-bg: rgba(83, 120, 146, 0.14);
+  --wn-proofreading-grammar-color: #6B7C6C;
+  --wn-proofreading-grammar-hover-bg: rgba(107, 124, 108, 0.13);
+  --wn-proofreading-punctuation-color: #537A83;
+  --wn-proofreading-punctuation-hover-bg: rgba(83, 122, 131, 0.13);
+
+  --wn-ref-timeline-bg: rgba(90, 130, 95, 0.14);
+  --wn-ref-timeline-hover-bg: rgba(90, 130, 95, 0.23);
+  --wn-ref-foreshadowing-bg: rgba(181, 137, 58, 0.14);
+  --wn-ref-foreshadowing-hover-bg: rgba(181, 137, 58, 0.24);
+  --wn-ref-merged-bg: rgba(83, 122, 131, 0.15);
+  --wn-ref-merged-hover-bg: rgba(83, 122, 131, 0.24);
+
+  --wn-word-count-gutter-bg: #5A825F;
+  --wn-word-count-gutter-color: #F4F7F1;
+  --wn-word-count-gutter-radius: 5px;
+  --wn-word-count-inline-bg: rgba(90, 130, 95, 0.13);
+  --wn-word-count-inline-color: #45684A;
+
+  --wn-typewriter-active-line-bg: rgba(90, 130, 95, 0.06);
+
+  /* 热力图、柱状图与移动端悬浮状态条 */
+  --wn-heat-negative: #BC6D66;
+  --wn-heat-0: #D5E0D0;
+  --wn-heat-1: #BACFB5;
+  --wn-heat-2: #8CB08A;
+  --wn-heat-3: #5A825F;
+
+  --wn-bar-negative: #BC6D66;
+  --wn-bar-minimal: #CFDACA;
+  --wn-bar-low: #AAC2A6;
+  --wn-bar-medium: #7EA380;
+  --wn-bar-high: #5A825F;
+
+  --wn-floating-stats-bg: #DFE8DA;
+  --wn-floating-stats-border: rgba(90, 130, 95, 0.24);
+  --wn-floating-stats-shadow: 0 4px 12px rgba(49, 61, 50, 0.10);
+  --wn-floating-stats-radius: 14px;
+  --wn-floating-stats-item-bg: rgba(90, 130, 95, 0.12);
+  --wn-floating-stats-focus-bg: rgba(90, 130, 95, 0.22);
+  --wn-floating-stats-slack-bg: rgba(181, 137, 58, 0.20);
+}
+
+/* ==========================================================================
+ * 2. 深色模式：暖灰松林暗绿护眼（Everforest 风格）
+ * ========================================================================== */
+body.theme-dark {
+  /* Obsidian 基础表面与文字（去纯黑高反差，消除夜间眩光） */
+  --background-primary: #232B24;
+  --background-primary-alt: #283129;
+  --background-secondary: #1E251F;
+  --background-secondary-alt: #1A201B;
+
+  --text-normal: #D2DCD0;
+  --text-muted: #98A697;
+  --text-faint: #6D7B6D;
+
+  /* 强制覆写 Obsidian 外观主题色（柔和松芽暖绿，免去切换片段时手动改外观强调色） */
+  --accent-h: 122 !important;
+  --accent-s: 23% !important;
+  --accent-l: 57% !important;
+  --color-accent-hsl: 122, 23%, 57% !important;
+  --color-accent: #79AB7E !important;
+  --color-accent-1: #8CB990 !important;
+  --color-accent-2: #9FC7A3 !important;
+  --interactive-accent-hsl: 122, 23%, 57% !important;
+  --interactive-accent: #79AB7E !important;
+  --interactive-accent-hover: #8CB990 !important;
+  --text-accent: #88B68C !important;
+  --text-accent-hover: #9FC7A3 !important;
+  --text-on-accent: #182219;
+
+  --background-modifier-border: rgba(121, 171, 126, 0.18);
+  --background-modifier-border-hover: rgba(121, 171, 126, 0.34);
+  --background-modifier-hover: rgba(121, 171, 126, 0.10);
+  --text-selection: rgba(121, 171, 126, 0.24);
+
+  /* Obsidian 原生 8 色板与语义状态色（Everforest 低眩光柔和调） */
+  --color-red: #D68079;
+  --color-red-rgb: 214, 128, 121;
+  --color-orange: #D49B63;
+  --color-orange-rgb: 212, 155, 99;
+  --color-yellow: #CFA657;
+  --color-yellow-rgb: 207, 166, 87;
+  --color-green: #7EB382;
+  --color-green-rgb: 126, 179, 130;
+  --color-cyan: #76A8AC;
+  --color-cyan-rgb: 118, 168, 172;
+  --color-blue: #7FA3BE;
+  --color-blue-rgb: 127, 163, 190;
+  --color-purple: #A998C2;
+  --color-purple-rgb: 169, 152, 194;
+  --color-pink: #CE919B;
+  --color-pink-rgb: 206, 145, 155;
+
+  --text-success: var(--color-green);
+  --text-warning: var(--color-yellow);
+  --text-error: var(--color-red);
+  --text-error-hover: #E39892;
+  --background-modifier-error: #C8716A;
+  --background-modifier-error-rgb: 200, 113, 106;
+  --background-modifier-error-hover: #D68079;
+  --background-modifier-success: var(--color-green);
+  --background-modifier-success-rgb: var(--color-green-rgb);
+
+  --line-height-normal: 1.75;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
+
+  /* 徽章圆角 */
+  --wn-badge-radius: 6px;
+
+  /* 无状态卡片：暖灰暗松雾面微玻璃 */
+  --wn-glass-card-bg: linear-gradient(
+    145deg,
+    rgba(44, 54, 45, 0.90),
+    rgba(35, 43, 36, 0.86)
+  );
+  --wn-glass-card-blur: 10px;
+  --wn-glass-card-border: 1px solid rgba(121, 171, 126, 0.16);
+  --wn-glass-card-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.22),
+    0 1px 3px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(210, 220, 208, 0.06);
+  --wn-glass-card-shadow-hover:
+    0 8px 20px rgba(0, 0, 0, 0.30),
+    0 2px 6px rgba(121, 171, 126, 0.10),
+    inset 0 1px 0 rgba(210, 220, 208, 0.10);
+
+  /* 重要卡片与星标：柔光琥珀金 */
+  --wn-important-color: #CFA657;
+  --wn-important-border: color-mix(in srgb, var(--wn-important-color) 62%, var(--background-modifier-border));
+  --wn-important-border-hover: color-mix(in srgb, var(--wn-important-color) 82%, var(--background-modifier-border));
+  --wn-important-shadow: color-mix(in srgb, var(--wn-important-color) 20%, transparent);
+  --wn-important-shadow-hover: color-mix(in srgb, var(--wn-important-color) 30%, transparent);
+
+  /* 浮层表面 */
+  --wn-popover-bg: #29332A;
+  --wn-popover-border: rgba(121, 171, 126, 0.24);
+  --wn-popover-shadow: 0 12px 30px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.22);
+  --wn-popover-radius: 10px;
+
+  /* 多分类 OKLCH 色盘旋钮 */
+  --wn-palette-anchor: #79AB7E;
+  --wn-palette-chroma-min: 0.06;
+  --wn-palette-chroma-max: 0.11;
+  --wn-palette-lore-chroma-min: 0.06;
+  --wn-palette-lore-chroma-max: 0.10;
+
+  /* 便签壳体与 9 组暖松暗绿护眼色槽 */
+  --wn-note-border: rgba(210, 220, 208, 0.12);
+  --wn-note-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+  --wn-note-shadow-hover: 0 14px 34px rgba(0, 0, 0, 0.44);
+  --wn-note-radius: 10px;
+  --wn-note-header-bg: rgba(255, 255, 255, 0.04);
+  --wn-note-header-border: rgba(255, 255, 255, 0.07);
+  --wn-note-btn-hover-bg: rgba(121, 171, 126, 0.18);
+  --wn-note-btn-active-bg: rgba(121, 171, 126, 0.24);
+  --wn-note-swatch-border: rgba(210, 220, 208, 0.22);
+  --wn-note-swatch-border-hover: rgba(121, 171, 126, 0.80);
+  --wn-note-card-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --wn-note-card-header-bg: rgba(255, 255, 255, 0.04);
+  --wn-note-card-header-border: rgba(255, 255, 255, 0.08);
+
+  --wn-note-slot-1-bg: #2C3A2E; /* 暖松苔绿 */
+  --wn-note-slot-1-text: #D3DFD1;
+  --wn-note-slot-2-bg: #3A3929; /* 麦穗暗黄 */
+  --wn-note-slot-2-text: #E8E5CE;
+  --wn-note-slot-3-bg: #263836; /* 深潭青碧 */
+  --wn-note-slot-3-text: #CEE3DF;
+  --wn-note-slot-4-bg: #3D2F31; /* 暗蔷薇雾 */
+  --wn-note-slot-4-text: #EAD5D8;
+  --wn-note-slot-5-bg: #323040; /* 暮岚灰紫 */
+  --wn-note-slot-5-text: #DDD9EA;
+  --wn-note-slot-6-bg: #3C3328; /* 胡桃暖棕 */
+  --wn-note-slot-6-text: #EAE0D2;
+  --wn-note-slot-7-bg: #27353C; /* 松雾暗蓝 */
+  --wn-note-slot-7-text: #D1E2E8;
+  --wn-note-slot-8-bg: #2E3630; /* 苔影深灰 */
+  --wn-note-slot-8-text: #D3DDD5;
+  --wn-note-slot-9-bg: #353A2A; /* 暗茶橄榄 */
+  --wn-note-slot-9-text: #E1E5CE;
+
+  /* 护眼编辑区背景 */
+  --wn-eye-care-dark-bg: #252E26;
+
+  /* 沉浸模式 */
+  --wn-immersive-bg: #1B221C;
+  --wn-immersive-panel-bg: #232B24;
+  --wn-immersive-panel-border: 1px solid rgba(121, 171, 126, 0.20);
+  --wn-immersive-panel-radius: 12px;
+  --wn-immersive-panel-shadow: 0 6px 20px rgba(0, 0, 0, 0.26);
+  --wn-immersive-panel-shadow-hover: 0 8px 26px rgba(0, 0, 0, 0.34);
+  --wn-immersive-topbar-bg: #364B39;
+  --wn-immersive-topbar-color: #DCE5DA;
+  --wn-immersive-topbar-shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
+  --wn-immersive-topbar-pill-bg: rgba(220, 229, 218, 0.12);
+  --wn-immersive-topbar-focus-bg: rgba(121, 171, 126, 0.28);
+  --wn-immersive-topbar-slack-bg: rgba(207, 166, 87, 0.26);
+
+  /* 正文编辑器装饰（设定用全包裹微圆角细框，与校对 2px 底部下划线彻底分离） */
+  --wn-lore-match-border: 1px solid rgba(121, 171, 126, 0.48);
+  --wn-lore-match-bg: rgba(121, 171, 126, 0.08);
+  --wn-lore-match-hover-bg: rgba(121, 171, 126, 0.18);
+  --wn-lore-match-color: inherit;
+
+  --wn-proofreading-wrong-color: #D68079;
+  --wn-proofreading-wrong-hover-bg: rgba(214, 128, 121, 0.16);
+  --wn-proofreading-sensitive-color: #CFA657;
+  --wn-proofreading-sensitive-hover-bg: rgba(207, 166, 87, 0.16);
+  --wn-proofreading-synonym-color: #7FA3BE;
+  --wn-proofreading-synonym-hover-bg: rgba(127, 163, 190, 0.18);
+  --wn-proofreading-grammar-color: #93A092;
+  --wn-proofreading-grammar-hover-bg: rgba(147, 160, 146, 0.16);
+  --wn-proofreading-punctuation-color: #7AA6B0;
+  --wn-proofreading-punctuation-hover-bg: rgba(122, 166, 176, 0.16);
+
+  --wn-ref-timeline-bg: rgba(121, 171, 126, 0.16);
+  --wn-ref-timeline-hover-bg: rgba(121, 171, 126, 0.26);
+  --wn-ref-foreshadowing-bg: rgba(207, 166, 87, 0.16);
+  --wn-ref-foreshadowing-hover-bg: rgba(207, 166, 87, 0.26);
+  --wn-ref-merged-bg: rgba(122, 166, 176, 0.18);
+  --wn-ref-merged-hover-bg: rgba(122, 166, 176, 0.28);
+
+  --wn-word-count-gutter-bg: #79AB7E;
+  --wn-word-count-gutter-color: #182219;
+  --wn-word-count-gutter-radius: 5px;
+  --wn-word-count-inline-bg: rgba(121, 171, 126, 0.15);
+  --wn-word-count-inline-color: #A2C7A5;
+
+  --wn-typewriter-active-line-bg: rgba(121, 171, 126, 0.065);
+
+  /* 热力图、柱状图与移动端悬浮状态条 */
+  --wn-heat-negative: #CE7E78;
+  --wn-heat-0: #2C362D;
+  --wn-heat-1: #3B523E;
+  --wn-heat-2: #577C5B;
+  --wn-heat-3: #79AB7E;
+
+  --wn-bar-negative: #CE7E78;
+  --wn-bar-minimal: #303B32;
+  --wn-bar-low: #446148;
+  --wn-bar-medium: #5F8663;
+  --wn-bar-high: #79AB7E;
+
+  --wn-floating-stats-bg: #29332A;
+  --wn-floating-stats-border: rgba(121, 171, 126, 0.24);
+  --wn-floating-stats-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  --wn-floating-stats-radius: 14px;
+  --wn-floating-stats-item-bg: rgba(121, 171, 126, 0.14);
+  --wn-floating-stats-focus-bg: rgba(121, 171, 126, 0.26);
+  --wn-floating-stats-slack-bg: rgba(207, 166, 87, 0.24);
+}
+
+/* ==========================================================================
+ * 3. 状态栏与侧栏微调
+ * ========================================================================== */
+.status-bar {
+  background-color: var(--background-secondary);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.workspace-ribbon.mod-left {
+  opacity: 0.80;
+}
+
+/* ==========================================================================
+ * 4. 正文设定按分类 / 类型 / 重要度区分（全包裹微圆角细框，不同分类不同颜色）
+ * ========================================================================== */
+.wn-character-match {
+  border: var(--wn-lore-match-border);
+  border-radius: 4px;
+  padding: 0 2px;
+  margin: 0 1px;
+  background-color: var(--wn-lore-match-bg, color-mix(in srgb, var(--interactive-accent) 7%, transparent));
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.wn-character-match:hover {
+  background-color: var(--wn-lore-match-hover-bg);
+}
+
+.wn-character-match[data-lore-category="人物设定"],
+.wn-character-match[data-lore-category="人物"],
+.wn-character-match[data-lore-category="角色"],
+.wn-character-match[data-lore-category="Characters"] {
+  --wn-lore-match-color: var(--text-accent);
+  --wn-lore-match-border: 1px solid color-mix(in srgb, var(--interactive-accent) 52%, transparent);
+  --wn-lore-match-bg: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+  --wn-lore-match-hover-bg: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+}
+
+.wn-character-match[data-lore-category="地点设定"],
+.wn-character-match[data-lore-category="地点"],
+.wn-character-match[data-lore-category="Locations"] {
+  --wn-lore-match-color: var(--color-cyan);
+  --wn-lore-match-border: 1px solid color-mix(in srgb, var(--color-cyan) 52%, transparent);
+  --wn-lore-match-bg: color-mix(in srgb, var(--color-cyan) 7%, transparent);
+  --wn-lore-match-hover-bg: color-mix(in srgb, var(--color-cyan) 16%, transparent);
+}
+
+.wn-character-match[data-lore-category="物品设定"],
+.wn-character-match[data-lore-category="道具"],
+.wn-character-match[data-lore-category="物品"],
+.wn-character-match[data-lore-category="Items"] {
+  --wn-lore-match-color: var(--color-yellow);
+  --wn-lore-match-border: 1px solid color-mix(in srgb, var(--color-yellow) 54%, transparent);
+  --wn-lore-match-bg: color-mix(in srgb, var(--color-yellow) 8%, transparent);
+  --wn-lore-match-hover-bg: color-mix(in srgb, var(--color-yellow) 17%, transparent);
+}
+
+.wn-character-match[data-lore-category="势力设定"],
+.wn-character-match[data-lore-category="势力"],
+.wn-character-match[data-lore-category="Factions"] {
+  --wn-lore-match-color: var(--color-purple);
+  --wn-lore-match-border: 1px solid color-mix(in srgb, var(--color-purple) 52%, transparent);
+  --wn-lore-match-bg: color-mix(in srgb, var(--color-purple) 8%, transparent);
+  --wn-lore-match-hover-bg: color-mix(in srgb, var(--color-purple) 17%, transparent);
+}
+
+.wn-character-match[data-lore-type="主角"] {
+  --wn-lore-match-color: var(--text-accent);
+  --wn-lore-match-border: 1px solid color-mix(in srgb, var(--interactive-accent) 78%, transparent);
+  --wn-lore-match-bg: color-mix(in srgb, var(--interactive-accent) 13%, transparent);
+  --wn-lore-match-hover-bg: color-mix(in srgb, var(--interactive-accent) 21%, transparent);
+  font-weight: 600;
+}
+
+.wn-character-match[data-lore-important="true"] {
+  --wn-lore-match-color: var(--text-accent);
+  font-weight: 500;
+}
+
+/* 正文时间线与伏笔高亮（柔和手账荧光笔底纹，与设定细框、校对 2px 下划线三层分离） */
+.wn-reference-match {
+  --wn-ref-hl-top: 56%;
+  --wn-ref-hl-color: var(--wn-ref-timeline-bg);
+  --wn-ref-hl-hover: var(--wn-ref-timeline-hover-bg);
+  background-color: transparent;
+  background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-hl-color) 8%, var(--wn-ref-hl-color) var(--wn-ref-hl-top), transparent var(--wn-ref-hl-top));
+  border-radius: 3px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.wn-reference-match.wn-reference-timeline,
+.wn-reference-match.wn-reference-foreshadowing,
+.wn-reference-match.wn-reference-merged {
+  background-color: transparent;
+}
+
+.wn-reference-match.wn-reference-timeline {
+  --wn-ref-hl-color: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+  --wn-ref-hl-hover: var(--wn-ref-timeline-hover-bg);
+}
+
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="支线"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="支線"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="回忆"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="回憶"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="暗线"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="暗線"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="Subplot"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="Flashback"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="Hidden"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="サブ"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="回想"] {
+  --wn-ref-hl-color: color-mix(in srgb, var(--color-cyan) 15%, transparent);
+  --wn-ref-hl-hover: color-mix(in srgb, var(--color-cyan) 24%, transparent);
+}
+
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="主线"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="主線"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="Main"],
+.wn-reference-match.wn-reference-timeline[data-timeline-type~="メイン"] {
+  --wn-ref-hl-color: color-mix(in srgb, var(--interactive-accent) 23%, transparent);
+  --wn-ref-hl-hover: color-mix(in srgb, var(--interactive-accent) 32%, transparent);
+}
+
+.wn-reference-match.wn-reference-foreshadowing {
+  --wn-ref-hl-color: color-mix(in srgb, var(--color-yellow) 20%, transparent);
+  --wn-ref-hl-hover: var(--wn-ref-foreshadowing-hover-bg);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status~="partially_recovered"],
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-kind~="recovery"] {
+  --wn-ref-hl-color: color-mix(in srgb, var(--color-green) 20%, transparent);
+  --wn-ref-hl-hover: color-mix(in srgb, var(--color-green) 29%, transparent);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-foreshadowing-status="recovered"] {
+  --wn-ref-hl-color: color-mix(in srgb, var(--text-faint) 18%, transparent);
+  --wn-ref-hl-hover: color-mix(in srgb, var(--text-faint) 28%, transparent);
+}
+
+.wn-reference-match.wn-reference-merged {
+  --wn-ref-hl-hover: var(--wn-ref-merged-hover-bg);
+  background-color: transparent;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--interactive-accent) 21%, transparent), color-mix(in srgb, var(--color-yellow) 21%, transparent));
+  background-size: 100% 48%;
+  background-position: 0 86%;
+  background-repeat: no-repeat;
+}
+
+.wn-reference-match[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+  --wn-ref-hl-top: 66%;
+}
+
+.wn-reference-match.wn-reference-timeline[data-ref-important="true"] {
+  --wn-ref-hl-color: color-mix(in srgb, var(--interactive-accent) 28%, transparent);
+  --wn-ref-hl-hover: color-mix(in srgb, var(--interactive-accent) 36%, transparent);
+}
+
+.wn-reference-match.wn-reference-foreshadowing[data-ref-important="true"]:not([data-foreshadowing-status="recovered"]) {
+  --wn-ref-hl-color: color-mix(in srgb, var(--color-yellow) 27%, transparent);
+  --wn-ref-hl-hover: color-mix(in srgb, var(--color-yellow) 36%, transparent);
+}
+
+.wn-reference-match.wn-reference-merged[data-ref-important="true"] {
+  background-size: 100% 58%;
+  background-position: 0 84%;
+}
+
+.wn-reference-match.wn-reference-timeline:hover,
+.wn-reference-match.wn-reference-foreshadowing:hover {
+  background-color: transparent;
+  background-image: linear-gradient(to top, transparent 8%, var(--wn-ref-hl-hover) 8%, var(--wn-ref-hl-hover) var(--wn-ref-hl-top), transparent var(--wn-ref-hl-top));
+}
+
+.wn-reference-match.wn-reference-merged:hover {
+  background-color: transparent;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--interactive-accent) 31%, transparent), color-mix(in srgb, var(--color-yellow) 31%, transparent));
+}
+
+/* ==========================================================================
+ * 5. 未匹配色槽便签兜底 & 设定图谱全面协调
+ * ========================================================================== */
+body.theme-light .wn-my-floating-sticky-note:not([data-note-slot]),
+body.theme-light .webnovel-immersive-note-card:not([data-note-slot]),
+body.theme-light .wn-sticky-note-list-card:not([data-note-slot]) {
+  --note-bg-color: #D7E4D3;
+  --note-text-color: #2D3D2E;
+}
+
+body.theme-dark .wn-my-floating-sticky-note:not([data-note-slot]),
+body.theme-dark .webnovel-immersive-note-card:not([data-note-slot]),
+body.theme-dark .wn-sticky-note-list-card:not([data-note-slot]) {
+  --note-bg-color: #2C3A2E;
+  --note-text-color: #D3DFD1;
+}
+
+body.theme-light .wna-relation-graph-container,
+body.theme-light .wn-lore-graph-container {
+  --wn-graph-canvas-bg: radial-gradient(rgba(90, 130, 95, 0.14) 1px, transparent 1px) 0 0 / 24px 24px, #E5ECE1;
+  --graph-line: rgba(90, 130, 95, 0.34);
+  --graph-text: #313D32;
+
+  --wna-rg-node-stroke-width: 1.0;
+  --wna-rg-node-stroke-color: #E5ECE1;
+  --wna-rg-node-highlight-stroke-color: #5A825F;
+  --wna-rg-node-font-weight: 500;
+  --wna-rg-node-text-stroke-width: 2.2;
+  --wna-rg-node-text-stroke-color: #E5ECE1;
+
+  --wna-rg-line-width: 0.75;
+  --wna-rg-line-gradient-start-alpha: 0.16;
+  --wna-rg-source-marker: ring;
+  --wna-rg-target-marker: dot;
+  --wna-rg-important-badge-style: star;
+  --wna-rg-important-badge-color: #B5893A;
+
+  --wna-rg-label-radius: 6;
+  --wna-rg-label-bg: #EBF0E7;
+  --wna-rg-label-border-width: 0.7;
+  --wna-rg-label-font-weight: 500;
+
+  --wna-rg-pulse-color: #5A825F;
+  --wna-rg-pulse-glow-alpha: 0.24;
+
+  --wn-graph-toolbar-bg: transparent;
+  --wn-graph-status-strip-bg: #D9E3D4;
+  --wn-graph-overlay-bg: #EBF0E7;
+  --wn-graph-overlay-border: rgba(90, 130, 95, 0.24);
+  --wn-graph-overlay-radius: 10px;
+}
+
+body.theme-dark .wna-relation-graph-container,
+body.theme-dark .wn-lore-graph-container {
+  --wn-graph-canvas-bg: radial-gradient(rgba(121, 171, 126, 0.12) 1px, transparent 1px) 0 0 / 24px 24px, #232B24;
+  --graph-line: rgba(121, 171, 126, 0.32);
+  --graph-text: #D2DCD0;
+
+  --wna-rg-node-stroke-width: 1.0;
+  --wna-rg-node-stroke-color: #232B24;
+  --wna-rg-node-highlight-stroke-color: #79AB7E;
+  --wna-rg-node-font-weight: 500;
+  --wna-rg-node-text-stroke-width: 2.2;
+  --wna-rg-node-text-stroke-color: #232B24;
+
+  --wna-rg-line-width: 0.75;
+  --wna-rg-line-gradient-start-alpha: 0.20;
+  --wna-rg-source-marker: ring;
+  --wna-rg-target-marker: dot;
+  --wna-rg-important-badge-style: star;
+  --wna-rg-important-badge-color: #CFA657;
+
+  --wna-rg-label-radius: 6;
+  --wna-rg-label-bg: #29332A;
+  --wna-rg-label-border-width: 0.7;
+  --wna-rg-label-font-weight: 500;
+
+  --wna-rg-pulse-color: #79AB7E;
+  --wna-rg-pulse-glow-alpha: 0.28;
+
+  --wn-graph-toolbar-bg: transparent;
+  --wn-graph-status-strip-bg: #1E251F;
+  --wn-graph-overlay-bg: #29332A;
+  --wn-graph-overlay-border: rgba(121, 171, 126, 0.24);
+  --wn-graph-overlay-radius: 10px;
+}
+
+body.theme-light .wn-lore-graph-wrapper {
+  border: 1px solid rgba(90, 130, 95, 0.20);
+  border-radius: 12px;
+}
+
+body.theme-dark .wn-lore-graph-wrapper {
+  border: 1px solid rgba(121, 171, 126, 0.20);
+  border-radius: 12px;
+}

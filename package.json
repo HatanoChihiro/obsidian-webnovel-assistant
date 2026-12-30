@@ -1,10 +1,10 @@
 {
 	"name": "web-novel-assistant",
-	"version": "4.3.5",
+	"version": "4.3.6",
 	"description": "An all-in-one writing studio for novel and story writers — accurate word count, goal tracking, story timeline, foreshadowing manager, chapter corkboard, and lore graphs",
 	"main": "main.js",
 	"scripts": {
-		"build:css": "esbuild src/styles/index.css --bundle --minify-whitespace --outfile=styles.css",
+		"build:css": "esbuild src/styles/index.css --bundle --minify --outfile=styles.css",
 		"build:js": "esbuild main.ts --bundle --format=cjs --external:obsidian --external:@codemirror/* --minify --charset=utf8 --outfile=main.js",
 		"check:css": "npm run build:css && stylelint \"src/styles/**/*.css\" --max-warnings 0 && tsx scripts/css-audit.ts --strict-orphans",
 		"dev:js": "esbuild main.ts --bundle --format=cjs --external:obsidian --external:@codemirror/* --outfile=main.js --watch",
@@ -14,8 +14,11 @@
 		"prebuild": "npm run type-check && npm run lint",
 		"build": "esbuild main.ts --bundle --format=cjs --external:obsidian --external:@codemirror/* --minify --charset=utf8 --outfile=main.js",
 		"test": "vitest run",
+		"test:quiet": "vitest run --reporter=dot",
 		"test:coverage": "vitest run --coverage",
 		"test:watch": "vitest",
+		"check:l2": "tsx scripts/check-l2.ts",
+		"index:symbols": "tsx scripts/gen-symbol-index.ts",
 		"lint": "npm run check:css && eslint --cache --max-warnings=0 src/ main.ts && tsx scripts/obsidian-audit.ts && tsx scripts/i18n-audit.ts --strict-orphans",
 		"audit:deadcode": "knip --include files,exports,types,dependencies && tsx scripts/css-audit.ts --strict-orphans && tsx scripts/i18n-audit.ts --strict-orphans"
 	},

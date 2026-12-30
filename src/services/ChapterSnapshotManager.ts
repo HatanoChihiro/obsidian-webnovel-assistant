@@ -428,7 +428,20 @@ export class ChapterSnapshotManager {
 						throw new ReplayActionError(t('snapshot.replay-restore-content-changed'));
 					}
 
-					if (this.nativeSnapshotService.getActiveProvider?.() === 'fast-note-sync') {
+					const activeProvider = this.nativeSnapshotService.getActiveProvider?.();
+					if (activeProvider === 'cloud-s3') {
+						try {
+							await this.nativeSnapshotService.saveSnapshot(file.path, currentText);
+						} catch (backupErr) {
+							Logger.error('[ChapterSnapshotManager] Failed to backup current content to cloud S3 before restore:', backupErr);
+							throw new ReplayActionError(t('snapshot.replay-restore-backup-failed'));
+						}
+						try {
+							await this.nativeSnapshotService.saveLocalBackupIfAvailable?.(file.path, currentText);
+						} catch (localErr) {
+							Logger.warn('[ChapterSnapshotManager] Optional local backup before cloud S3 restore failed:', localErr);
+						}
+					} else if (activeProvider === 'fast-note-sync') {
 						try {
 							await this.nativeSnapshotService.saveLocalBackupIfAvailable?.(file.path, currentText);
 						} catch (backupErr) {

@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { MarkdownView, TFile, type WorkspaceLeaf } from 'obsidian';
 import { isDesktop } from '../utils/platform';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
@@ -14,6 +14,8 @@ import { AdvancedSearchModal } from '../ui/AdvancedSearchModal';
 import { WorkbenchView } from '../ui/WorkbenchView';
 import { AddLoreModal } from '../ui/AddLoreModal';
 import { t } from '../i18n';
+import { CloudLatestChapterSyncModal } from '../ui/cloud/CloudLatestChapterSyncModal';
+import { CloudDataSyncModal } from '../ui/cloud/CloudDataSyncModal';
 import { getDefaultFileName, getForeshadowingStatusText } from '../i18n/data-keys';
 import { GoalModal } from '../ui/GoalModal';
 import { resolveChapterTemplateContent } from '../utils/template';
@@ -104,7 +106,7 @@ export class CommandManager {
 	private adjustBodyFontSize(delta: number): void {
 		const typography = this.plugin.settings.typography;
 		if (!typography.enableBodyFontSize) {
-			showPluginNotice(t('notice.body-font-size-disabled'));
+			showWarningNotice(t('notice.body-font-size-disabled'));
 			return;
 		}
 		const current = Number.isFinite(typography.bodyFontSize) && typography.bodyFontSize > 0
@@ -248,7 +250,7 @@ export class CommandManager {
 			showPluginNotice(successNotice);
 		} catch (error) {
 			Logger.error('[CommandManager] 更新今日写作统计失败:', error);
-			showPluginNotice(t('notice.daily-stats-update-failed'));
+			showWarningNotice(t('notice.daily-stats-update-failed'));
 		}
 	}
 
@@ -313,6 +315,123 @@ export class CommandManager {
 						allJourneyEvents: result?.status === 'valid' ? result.log?.events : []
 					});
 				})().catch(err => Logger.error('[CommandManager] Failed to open snapshot comparison:', err));
+				return true;
+			}
+		});
+
+		this.plugin.addCommand({
+			id: 'capture-cloud-chapter-snapshot',
+			name: t('command.capture-cloud-chapter-snapshot'),
+			icon: 'cloud-upload',
+			checkCallback: (checking: boolean) => {
+				if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return false;
+				const cloudSnap = this.plugin.services?.getOptional?.('CloudSnapshotService');
+				const snapshotMgr = this.plugin.services?.getOptional?.('ChapterSnapshotManager');
+				if (!cloudSnap || !snapshotMgr) return false;
+				const ctx = snapshotMgr.resolveCommandContext();
+				if (!ctx.file || !this.plugin.cacheManager.isEligibleForChapterList(ctx.file)) return false;
+				if (checking) return true;
+
+				const targetFile = ctx.file;
+				void (async () => {
+					try {
+						const res = await cloudSnap.captureSnapshotNow(targetFile);
+						if (res.skippedUnchanged) {
+							showPluginNotice(t('notice.cloud-s3-snapshot-unchanged'));
+						} else {
+							showPluginNotice(t('notice.cloud-s3-snapshot-saved'));
+						}
+					} catch (err) {
+						showWarningNotice(t('notice.cloud-s3-snapshot-failed', {
+							error: err instanceof Error ? err.message : String(err),
+						}));
+					}
+				})();
+				return true;
+			}
+		});
+
+		this.plugin.addCommand({
+			id: 'backup-important-data-to-cloud',
+			name: t('command.backup-important-data-to-cloud'),
+			icon: 'database-backup',
+			checkCallback: (checking: boolean) => {
+				if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return false;
+				const backupService = this.plugin.services?.getOptional?.('CloudDataBackupService');
+				if (!backupService) return false;
+				if (checking) return true;
+
+				void (async () => {
+					try {
+						await backupService.createBackupNow({ force: true });
+						showPluginNotice(t('notice.cloud-backup-success'));
+					} catch (err) {
+						showWarningNotice(t('notice.cloud-backup-failed', {
+							error: err instanceof Error ? err.message : String(err),
+						}));
+					}
+				})();
+				return true;
+			}
+		});
+
+		this.plugin.addCommand({
+			id: 'sync-latest-cloud-chapters',
+			name: t('command.sync-latest-cloud-chapters'),
+			icon: 'cloud-download',
+			checkCallback: (checking: boolean) => {
+				if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return false;
+				const cloudSnap = this.plugin.services?.getOptional?.('CloudSnapshotService');
+				const relayService = this.plugin.services?.getOptional?.('CloudChapterRelayService');
+				if (!cloudSnap || !relayService) return false;
+				if (checking) return true;
+				new CloudLatestChapterSyncModal(this.plugin.app, cloudSnap, relayService).open();
+				return true;
+			}
+		});
+
+		this.plugin.addCommand({
+			id: 'sync-cloud-important-data',
+			name: t('command.sync-cloud-important-data'),
+			icon: 'refresh-cw',
+			checkCallback: (checking: boolean) => {
+				if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return false;
+				const dataSyncService = this.plugin.services?.getOptional?.('CloudDataSyncService');
+				if (!dataSyncService) return false;
+				if (checking) return true;
+				new CloudDataSyncModal(this.plugin.app, dataSyncService).open();
+				return true;
+			}
+		});
+
+		this.plugin.addCommand({
+			id: 'bulk-backup-chapters-to-cloud',
+			name: t('command.bulk-backup-chapters-to-cloud'),
+			icon: 'folder-up',
+			checkCallback: (checking: boolean) => {
+				if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return false;
+				const cloudSnap = this.plugin.services?.getOptional?.('CloudSnapshotService');
+				if (!cloudSnap) return false;
+				if (checking) return true;
+
+				void (async () => {
+					try {
+						const res = await cloudSnap.backupAllChaptersInitial({
+							getEligibleFiles: () => this.plugin.app.vault
+								.getMarkdownFiles()
+								.filter(f => this.plugin.cacheManager.isEligibleForChapterList(f)),
+						});
+						showPluginNotice(t('notice.cloud-bulk-init-done', {
+							uploaded: res.uploaded,
+							skipped: res.skipped,
+							failed: res.failed,
+						}));
+					} catch (err) {
+						showWarningNotice(t('notice.cloud-bulk-init-failed', {
+							error: err instanceof Error ? err.message : String(err),
+						}));
+					}
+				})();
 				return true;
 			}
 		});
@@ -389,7 +508,7 @@ export class CommandManager {
 						});
 					} catch (err) {
 						Logger.error('[CommandManager] Unexpected error splitting chapter:', err);
-						showPluginNotice(t('notice.split-chapter-create-failed', { error: String(err) }));
+						showWarningNotice(t('notice.split-chapter-create-failed', { error: String(err) }));
 					}
 				})();
 
@@ -403,7 +522,7 @@ export class CommandManager {
 			icon: 'database',
 			callback: async () => {
 				if (!this.plugin.settings.showExplorerCounts) {
-					showPluginNotice(t('notice.enable-explorer-counts-first'));
+					showWarningNotice(t('notice.enable-explorer-counts-first'));
 					return;
 				}
 
@@ -420,7 +539,7 @@ export class CommandManager {
 					showPluginNotice(t('notice.cache-rebuild-complete'));
 				} catch (error) {
 					notice?.hide();
-					showPluginNotice(t('notice.cache-rebuild-failed', { error: String(error) }));
+					showWarningNotice(t('notice.cache-rebuild-failed', { error: String(error) }));
 					console.error('[Plugin] 缓存重建失败:', error);
 				}
 			}
@@ -432,7 +551,7 @@ export class CommandManager {
 			icon: 'sort-asc',
 			callback: () => {
 				if (!this.plugin.settings.enableSmartChapterSort) {
-					showPluginNotice(t('notice.enable-smart-sort-first'));
+					showWarningNotice(t('notice.enable-smart-sort-first'));
 					return;
 				}
 				this.plugin.fileExplorerPatcher.refreshManually();
@@ -522,7 +641,7 @@ export class CommandManager {
 
 		const suggestedFileName = ChapterSorter.getNextChapterName(currentFile.basename, siblingNames);
 		if (!suggestedFileName) {
-			showPluginNotice(t('notice.chapter-number-unrecognized'));
+			showWarningNotice(t('notice.chapter-number-unrecognized'));
 			return;
 		}
 		const newFileName = suggestedFileName.replace(/\.md$/i, '').trimEnd() + '.md';
@@ -557,7 +676,7 @@ export class CommandManager {
 			newFile = await this.plugin.app.vault.create(newFilePath, templateContent);
 		} catch (error) {
 			Logger.error('[CommandManager] Failed to create next chapter:', error);
-			showPluginNotice(t('notice.chapter-create-failed', { error: String(error) }));
+			showWarningNotice(t('notice.chapter-create-failed', { error: String(error) }));
 			return;
 		}
 
@@ -627,7 +746,7 @@ export class CommandManager {
 							}
 						} catch (err) {
 							console.error('[ForeshadowingManager] addForeshadowing failed:', err);
-							showPluginNotice(t('notice.foreshadowing-mark-failed', { error: String(err) }));
+							showWarningNotice(t('notice.foreshadowing-mark-failed', { error: String(err) }));
 						}
 					})();
 				};
@@ -701,11 +820,11 @@ export class CommandManager {
 										const links = selectedChapters.map(c => `[[${c}]]`).join('、');
 										showPluginNotice(t('notice.foreshadowing-recovered', { links }));
 									} else {
-										showPluginNotice(t('notice.foreshadowing-entry-not-found'));
+										showWarningNotice(t('notice.foreshadowing-entry-not-found'));
 									}
 								} catch (err) {
 									console.error('[CommandManager] markAsRecovered failed:', err);
-									showPluginNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
+									showWarningNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
 								}
 							})();
 						},
@@ -733,7 +852,7 @@ export class CommandManager {
 				const folderPath = findBookRoot(this.plugin.app, this.plugin, file) || '';
 				const foreshadowFile = fm.findForeshadowingFile(folderPath);
 				if (!foreshadowFile) {
-					showPluginNotice(t('notice.no-recoverable-foreshadowing'));
+					showWarningNotice(t('notice.no-recoverable-foreshadowing'));
 					return true;
 				}
 
@@ -747,7 +866,7 @@ export class CommandManager {
 								|| entry.status === ForeshadowingStatus.PartiallyRecovered
 						);
 						if (recoverableEntries.length === 0) {
-							showPluginNotice(t('notice.no-recoverable-foreshadowing'));
+							showWarningNotice(t('notice.no-recoverable-foreshadowing'));
 							return;
 						}
 
@@ -785,11 +904,11 @@ export class CommandManager {
 													? t('common.status-updated', { status: getForeshadowingStatusText(ForeshadowingStatus.PartiallyRecovered) })
 													: t('notice.foreshadowing-recovered', { links: recoveryFileNames.map(c => `[[${c}]]`).join('、') }));
 											} else {
-												showPluginNotice(t('notice.foreshadowing-entry-not-found'));
+												showWarningNotice(t('notice.foreshadowing-entry-not-found'));
 											}
 										} catch (err) {
 											console.error('[CommandManager] recover-foreshadowing-here failed:', err);
-											showPluginNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
+											showWarningNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
 										}
 									})();
 								}
@@ -797,7 +916,7 @@ export class CommandManager {
 						).open();
 					} catch (err) {
 						console.error('[CommandManager] load foreshadowings for recovery failed:', err);
-						showPluginNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
+						showWarningNotice(t('notice.foreshadowing-recovery-failed', { error: String(err) }));
 					}
 				})();
 				return true;
@@ -922,7 +1041,7 @@ export class CommandManager {
 				} catch (error) {
 					notice?.hide();
 					console.error('[CommandManager] 重建设定缓存失败:', error);
-					showPluginNotice(t('notice.lore-cache-refresh-failed', { error: String(error) }));
+					showWarningNotice(t('notice.lore-cache-refresh-failed', { error: String(error) }));
 				}
 			}
 		});
@@ -1019,7 +1138,7 @@ export class CommandManager {
 						await this.plugin.proofreadingManager.prepareDictionaryForEditing();
 						new AnnotateDictModal(this.plugin.app, this.plugin, selection.trim()).open();
 					} catch {
-						showPluginNotice(t('notice.proofreading-prepare-failed'));
+						showWarningNotice(t('notice.proofreading-prepare-failed'));
 					}
 				})();
 
@@ -1057,7 +1176,7 @@ export class CommandManager {
 		} catch (error) {
 			this.plugin.settings.editorTypewriter.enabled = previousState;
 			Logger.error('[CommandManager] 切换普通编辑打字机滚动失败:', error);
-			showPluginNotice(t('notice.save-settings-failed'));
+			showWarningNotice(t('notice.save-settings-failed'));
 			return;
 		}
 
@@ -1066,7 +1185,7 @@ export class CommandManager {
 		} catch (error) {
 			Logger.error('[CommandManager] 刷新普通编辑打字机状态失败:', error);
 		}
-		showPluginNotice(
+		showWarningNotice(
 			nextState
 				? t('notice.editor-typewriter-enabled')
 				: t('notice.editor-typewriter-disabled')

@@ -36,6 +36,7 @@ desktop.ini
 # 备份文件
 *.backup
 *.bak
+*.bak.*
 *.tmp
 *.temp
 *.log

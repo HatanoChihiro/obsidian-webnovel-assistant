@@ -1,6 +1,56 @@
 import { setIcon, setTooltip } from 'obsidian';
 import { t } from '../../../i18n';
 import type { GraphEdge } from '../../../services/RelationGraphManager';
+import type { LoreRelationTimelineEntry } from '../../../services/lore/LoreEvolutionService';
+
+export interface BidirectionalEvolutionStep extends LoreRelationTimelineEntry {
+	direction: 'both' | 'forward' | 'reverse';
+}
+
+function buildHistoryStepKey(step: LoreRelationTimelineEntry): string {
+	return `${(step.scopeLabel ?? '').trim()}|${step.label.trim()}|${step.removed ? '1' : '0'}|${(step.removedAtLabel ?? '').trim()}`;
+}
+
+/**
+ * Merges `source → target` and `target → source` evolution histories for bidirectional edges.
+ * Identical symmetric stages are deduplicated with `direction: 'both'`, while asymmetric stages
+ * preserve their direction (`'forward'` or `'reverse'`).
+ */
+export function buildBidirectionalEvolutionSteps(edge: GraphEdge): BidirectionalEvolutionStep[] {
+	const forward = edge.evolutionHistory ?? [];
+	const reverse = edge.reverseEvolutionHistory ?? [];
+	if (reverse.length === 0) {
+		return forward.map(step => ({ ...step, direction: 'both' }));
+	}
+	if (forward.length === 0) {
+		return reverse.map(step => ({ ...step, direction: 'reverse' }));
+	}
+
+	const reverseMap = new Map<string, LoreRelationTimelineEntry>();
+	for (const step of reverse) {
+		const key = buildHistoryStepKey(step);
+		if (!reverseMap.has(key)) reverseMap.set(key, step);
+	}
+
+	const matchedReverseKeys = new Set<string>();
+	const merged: BidirectionalEvolutionStep[] = [];
+	for (const step of forward) {
+		const key = buildHistoryStepKey(step);
+		if (reverseMap.has(key)) {
+			matchedReverseKeys.add(key);
+			merged.push({ ...step, direction: 'both' });
+		} else {
+			merged.push({ ...step, direction: 'forward' });
+		}
+	}
+	for (const step of reverse) {
+		const key = buildHistoryStepKey(step);
+		if (!matchedReverseKeys.has(key)) {
+			merged.push({ ...step, direction: 'reverse' });
+		}
+	}
+	return merged;
+}
 
 export interface GraphEdgeEvolutionPopoverOptions {
 	parentEl: HTMLElement;
@@ -31,7 +81,8 @@ export class GraphEdgeEvolutionPopover {
 		const pop = parentEl.createDiv({ cls: 'wn-graph-evo-popover' });
 		this.popoverEl = pop;
 
-		// Header: source › target + close button
+		// Header: source › target (or ⇄ for bidirectional) + close button
+		const isBi = Boolean(edge.isBidirectional);
 		const header = pop.createDiv({ cls: 'wn-graph-evo-header' });
 		const title = header.createDiv({ cls: 'wn-graph-evo-title' });
 		title.createSpan({ cls: 'wn-graph-evo-node-name', text: edge.source });
@@ -39,8 +90,14 @@ export class GraphEdgeEvolutionPopover {
 			cls: 'wn-graph-evo-chevron',
 			attr: { 'aria-hidden': 'true' }
 		});
-		setIcon(arrowIcon, 'chevron-right');
+		setIcon(arrowIcon, isBi ? 'arrow-left-right' : 'chevron-right');
 		title.createSpan({ cls: 'wn-graph-evo-node-name', text: edge.target });
+		if (isBi) {
+			title.createSpan({
+				cls: 'wn-graph-evo-bi-badge',
+				text: t('relation-graph.evo-bidirectional-badge')
+			});
+		}
 
 		const closeBtn = header.createEl('button', {
 			cls: 'wn-graph-evo-close-btn clickable-icon',
@@ -59,9 +116,11 @@ export class GraphEdgeEvolutionPopover {
 
 		// Body: chronological evolution steps
 		const body = pop.createDiv({ cls: 'wn-graph-evo-body' });
-		const history = edge.evolutionHistory;
-		if (history && history.length > 0) {
-			for (const step of history) {
+		const renderSteps = isBi
+			? buildBidirectionalEvolutionSteps(edge)
+			: (edge.evolutionHistory ?? []).map(step => ({ ...step, direction: 'both' as const }));
+		if (renderSteps.length > 0) {
+			for (const step of renderSteps) {
 				const isCurrent = !step.removed && step.label === edge.label && edge.diffStatus !== 'removed_now';
 				const isRemoved = Boolean(step.removed || (edge.diffStatus === 'removed_now' && step.label === edge.label));
 				const row = body.createDiv({ cls: 'wn-graph-evo-row' });
@@ -69,50 +128,48 @@ export class GraphEdgeEvolutionPopover {
 				if (isRemoved) row.addClass('is-removed');
 
 				const left = row.createDiv({ cls: 'wn-graph-evo-step-main' });
-				const scopeText = step.scopeLabel?.trim() || t('relation-graph.mode-initial');
-				left.createSpan({ cls: 'wn-graph-evo-scope', text: scopeText });
-				const stepChevron = left.createSpan({
-					cls: 'wn-graph-evo-chevron',
-					attr: { 'aria-hidden': 'true' }
-				});
-				setIcon(stepChevron, 'chevron-right');
-				left.createSpan({ cls: 'wn-graph-evo-label', text: step.label });
+				const head = left.createDiv({ cls: 'wn-graph-evo-step-head' });
+				if (isBi && step.direction !== 'both') {
+					const dirText = step.direction === 'forward'
+						? `${edge.source} › ${edge.target}`
+						: `${edge.target} › ${edge.source}`;
+					head.createSpan({ cls: 'wn-graph-evo-direction-tag', text: dirText });
+				}
+				head.createSpan({ cls: 'wn-graph-evo-label', text: step.label });
 
 				if (isRemoved && step.removedAtLabel) {
-					row.createSpan({
+					left.createSpan({
 						cls: 'wn-graph-evo-badge is-removed',
 						text: `${step.removedAtLabel} ${t('relation-graph.edge-removed-suffix')}`
 					});
 				} else if (isRemoved) {
-					row.createSpan({
+					left.createSpan({
 						cls: 'wn-graph-evo-badge is-removed',
 						text: t('relation-graph.edge-removed-suffix')
 					});
 				} else if (isCurrent) {
-					row.createSpan({
+					left.createSpan({
 						cls: 'wn-graph-evo-badge is-current',
 						text: t('relation-graph.evo-active-badge')
 					});
 				}
+
+				const scopeText = step.scopeLabel?.trim() || t('relation-graph.mode-initial');
+				row.createDiv({ cls: 'wn-graph-evo-scope', text: scopeText });
 			}
 		} else {
 			const row = body.createDiv({ cls: 'wn-graph-evo-row is-current' });
 			const left = row.createDiv({ cls: 'wn-graph-evo-step-main' });
-			left.createSpan({ cls: 'wn-graph-evo-scope', text: t('relation-graph.evo-single-label') });
-			const stepChevron = left.createSpan({
-				cls: 'wn-graph-evo-chevron',
-				attr: { 'aria-hidden': 'true' }
-			});
-			setIcon(stepChevron, 'chevron-right');
-			left.createSpan({ cls: 'wn-graph-evo-label', text: edge.label });
+			const head = left.createDiv({ cls: 'wn-graph-evo-step-head' });
+			head.createSpan({ cls: 'wn-graph-evo-label', text: edge.label });
 			if (edge.diffStatus === 'removed_now') {
 				row.addClass('is-removed');
-				row.createSpan({
+				left.createSpan({
 					cls: 'wn-graph-evo-badge is-removed',
 					text: t('relation-graph.edge-removed-suffix')
 				});
 			} else {
-				row.createSpan({
+				left.createSpan({
 					cls: 'wn-graph-evo-badge is-current',
 					text: t('relation-graph.evo-active-badge')
 				});

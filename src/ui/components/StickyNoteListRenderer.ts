@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../services/PluginNoticeService';
 import { Component, FuzzySuggestModal, MarkdownRenderer, TFile, setIcon, type App } from 'obsidian';
 import type { StickyNoteState, ThemeScheme } from '../../types/settings';
 import { t } from '../../i18n';
@@ -16,6 +16,8 @@ import {
 export { getStickyNoteEditorContent } from './StickyNoteParagraphEditor';
 
 export type StickyNoteListMode = 'immersive' | 'side-panel';
+
+const FALLBACK_NOTE_THEMES: readonly ThemeScheme[] = [{ bg: '#FDF3B8', text: '#2C3E50' }];
 
 interface StickyNoteListRendererOptions {
 	mode: StickyNoteListMode;
@@ -95,6 +97,8 @@ export class StickyNoteListRenderer {
 	private isDestroyed = false;
 	private resizeObserver: ResizeObserver | null = null;
 	private pendingFocusRaf: { win: Window; id: number } | null = null;
+	private activePaletteCleanup: (() => void) | null = null;
+	private activePaletteNoteId: string | null = null;
 
 	private cancelPendingFocusRaf(): void {
 		if (!this.pendingFocusRaf) return;
@@ -129,6 +133,7 @@ export class StickyNoteListRenderer {
 	render(): void {
 		if (this.isDestroyed) return;
 
+		this.closePalettePopover();
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
 		for (const comp of this.cardComponents.values()) {
@@ -174,6 +179,7 @@ export class StickyNoteListRenderer {
 
 	destroy(): void {
 		this.isDestroyed = true;
+		this.closePalettePopover();
 		this.cancelPendingFocusRaf();
 		this.plugin.adaptiveDebounceManager.cancel?.(this.syncKey);
 		this.resizeObserver?.disconnect();
@@ -186,17 +192,23 @@ export class StickyNoteListRenderer {
 	}
 
 	private observeImmersiveGrid(dockContainer: HTMLElement): void {
-		if (typeof ResizeObserver === 'undefined') return;
+		const win = dockContainer.ownerDocument?.defaultView;
+		const ResizeObserverCtor = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null | undefined)?.ResizeObserver
+			?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
+		if (!ResizeObserverCtor) return;
 
-		this.resizeObserver = new ResizeObserver(() => this.updateImmersiveGrid(dockContainer));
+		this.resizeObserver = new ResizeObserverCtor(() => this.updateImmersiveGrid(dockContainer));
 		this.resizeObserver.observe(dockContainer, { box: 'border-box' });
 		this.updateImmersiveGrid(dockContainer);
 	}
 
 	private observeSidePanelGrid(dockContainer: HTMLElement): void {
-		if (typeof ResizeObserver === 'undefined') return;
+		const win = dockContainer.ownerDocument?.defaultView;
+		const ResizeObserverCtor = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null | undefined)?.ResizeObserver
+			?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
+		if (!ResizeObserverCtor) return;
 
-		this.resizeObserver = new ResizeObserver(() => this.updateSidePanelGrid(dockContainer));
+		this.resizeObserver = new ResizeObserverCtor(() => this.updateSidePanelGrid(dockContainer));
 		this.resizeObserver.observe(dockContainer, { box: 'border-box' });
 		this.updateSidePanelGrid(dockContainer);
 	}
@@ -318,10 +330,17 @@ export class StickyNoteListRenderer {
 
 			const isNoteEditing = !!note.isEditing;
 			const hasEditorInDOM = card.querySelector('.wn-sticky-note-paragraph-editor') !== null;
+			const hadFilePath = card.dataset.hasFilePath === '1';
+			const hasFilePath = Boolean(note.filePath);
 
-			if (isNoteEditing !== hasEditorInDOM) {
+			if (hadFilePath !== hasFilePath || isNoteEditing !== hasEditorInDOM) {
 				this.renderNoteCard(dockContainer as HTMLElement, note, card);
 				return;
+			}
+
+			const saveBtn = card.querySelector<HTMLButtonElement>('button[data-action="save-note"]');
+			if (saveBtn && !isNoteEditing) {
+				saveBtn.classList.remove('is-active');
 			}
 
 			if (isNoteEditing) {
@@ -388,7 +407,7 @@ export class StickyNoteListRenderer {
 					.then(content => this.createNewNote(file.path, content, file.basename))
 					.catch(error => {
 						Logger.error('[StickyNoteListRenderer] 读取便签文件失败:', error);
-						showPluginNotice(t('modal.save-failed', { error: String(error) }));
+						showWarningNotice(t('modal.save-failed', { error: String(error) }));
 					});
 			}).open();
 		};
@@ -431,7 +450,7 @@ export class StickyNoteListRenderer {
 			.catch(error => {
 				if (this.isDestroyed) return;
 				Logger.error('[StickyNoteListRenderer] 保存便签失败:', error);
-				showPluginNotice(t('modal.save-failed', { error: String(error) }));
+				showWarningNotice(t('modal.save-failed', { error: String(error) }));
 			});
 		void this.plugin.saveSettings();
 	}
@@ -460,6 +479,7 @@ export class StickyNoteListRenderer {
 
 		noteCard.className = 'wn-immersive-sticky-card webnovel-immersive-note-card wn-sticky-note-list-card';
 		noteCard.dataset.noteId = noteData.id;
+		noteCard.dataset.hasFilePath = noteData.filePath ? '1' : '0';
 		const slotIndex = resolveNoteSlotIndex(noteData, this.plugin.settings.noteThemes || []);
 		if (slotIndex >= 0) {
 			noteCard.dataset.noteSlot = String(slotIndex + 1);
@@ -495,6 +515,20 @@ export class StickyNoteListRenderer {
 		}
 
 		const isEditing = !!noteData.isEditing;
+		const lastSaved = this.lastSavedContents.get(noteData.id) ?? (noteData.content || '');
+		const isDirty = !this.plugin.settings.stickyNoteAutoSave && (noteData.content || '') !== lastSaved;
+		const saveBtn = actionsEl.createEl('button', {
+			cls: `clickable-icon wn-sticky-note-card-action-btn wn-sticky-note-save${isDirty ? ' is-active' : ''}`,
+			attr: { type: 'button' }
+		});
+		saveBtn.dataset.action = 'save-note';
+		setIcon(saveBtn, 'save');
+		saveBtn.setAttribute('aria-label', t('common.note-save-content'));
+		saveBtn.onclick = (e: MouseEvent) => {
+			e.stopPropagation();
+			void this.saveNote(noteData.id);
+		};
+
 		if (noteData.filePath) {
 			const syncBtn = actionsEl.createEl('button', {
 				cls: 'clickable-icon wn-sticky-note-card-action-btn wn-sticky-note-sync'
@@ -513,6 +547,22 @@ export class StickyNoteListRenderer {
 		const toggleLabel = isEditing ? t('immersive.done-editing-tooltip') : t('immersive.edit-note-tooltip');
 		setIcon(toggleBtn, isEditing ? 'eye' : 'pencil');
 		toggleBtn.setAttribute('aria-label', toggleLabel);
+
+		const paletteBtn = actionsEl.createEl('button', {
+			cls: 'clickable-icon wn-sticky-note-card-action-btn wn-sticky-note-palette',
+			attr: {
+				type: 'button',
+				'aria-haspopup': 'menu',
+				'aria-expanded': 'false'
+			}
+		});
+		paletteBtn.dataset.action = 'change-color';
+		setIcon(paletteBtn, 'palette');
+		paletteBtn.setAttribute('aria-label', t('common.note-change-color'));
+		paletteBtn.onclick = (e: MouseEvent) => {
+			e.stopPropagation();
+			this.togglePalettePopover(noteData.id, paletteBtn);
+		};
 
 		const closeBtn = actionsEl.createEl('button', {
 			cls: 'clickable-icon wn-sticky-note-card-action-btn webnovel-immersive-note-close'
@@ -550,10 +600,17 @@ export class StickyNoteListRenderer {
 					};
 					this.plugin.stickyNoteManager.updateNote(updatedNote, true);
 
+					const isNowDirty = !this.plugin.settings.stickyNoteAutoSave
+						&& (updatedNote.content || '') !== (this.lastSavedContents.get(updatedNote.id) ?? '');
+					saveBtn.classList.toggle('is-active', isNowDirty);
+
 					if (this.plugin.settings.stickyNoteAutoSave) {
 						this.plugin.adaptiveDebounceManager.debounceFixed(`sticky-note-list-save-${updatedNote.id}`, () => {
 							void this.plugin.stickyNoteManager.saveNotes(this.plugin.stickyNoteManager.getNotes());
-							if (!this.isDestroyed) this.lastSavedContents.set(updatedNote.id, updatedNote.content || '');
+							if (!this.isDestroyed) {
+								this.lastSavedContents.set(updatedNote.id, updatedNote.content || '');
+								saveBtn.classList.remove('is-active');
+							}
 							if (updatedNote.filePath) {
 								const file = this.app.vault.getAbstractFileByPath(updatedNote.filePath);
 								if (file instanceof TFile) void this.app.vault.process(file, () => updatedNote.content || '');
@@ -612,6 +669,234 @@ export class StickyNoteListRenderer {
 		return noteCard;
 	}
 
+	private async saveNote(noteId: string): Promise<void> {
+		try {
+			const currentNote = this.plugin.stickyNoteManager.getNotes().find(item => item.id === noteId);
+			if (!currentNote) return;
+
+			const dock = this.container.querySelector('.wn-immersive-sticky-dock, .wn-sticky-note-list-grid');
+			const card = dock?.querySelector<HTMLElement>(`[data-note-id="${noteId}"]`);
+			const editor = card?.querySelector<HTMLElement>('.wn-sticky-note-paragraph-editor');
+			const frontmatter = this.getFrontmatter(currentNote.content || '');
+			const fullContent = editor
+				? frontmatter + getStickyNoteEditorContent(editor)
+				: (currentNote.content || '');
+
+			if (currentNote.filePath) {
+				const file = this.app.vault.getAbstractFileByPath(currentNote.filePath);
+				if (!(file instanceof TFile)) {
+					showWarningNotice(t('modal.save-failed', { error: currentNote.filePath }));
+					return;
+				}
+
+				const updatedNote: StickyNoteState = {
+					...currentNote,
+					content: fullContent
+				};
+				this.plugin.stickyNoteManager.updateNote(updatedNote);
+				await this.plugin.stickyNoteManager.saveNotes(this.plugin.stickyNoteManager.getNotes());
+				await this.app.vault.process(file, () => fullContent);
+				if (this.isDestroyed) return;
+
+				this.lastSavedContents.set(noteId, fullContent);
+				card?.querySelector<HTMLButtonElement>('button[data-action="save-note"]')?.classList.remove('is-active');
+				showPluginNotice(t('modal.note-synced-to-doc'));
+				return;
+			}
+
+			if (fullContent !== (currentNote.content || '')) {
+				this.plugin.stickyNoteManager.updateNote({ ...currentNote, content: fullContent });
+			}
+
+			new SaveStickyNoteModal(this.app, async (fileName: string, folderPath: string) => {
+				const normalizedName = fileName.endsWith('.md') ? fileName : `${fileName}.md`;
+				const fullPath = folderPath ? `${folderPath}/${normalizedName}` : normalizedName;
+				if (this.app.vault.getAbstractFileByPath(fullPath)) {
+					showWarningNotice(t('modal.file-already-exists', { path: fullPath }));
+					return;
+				}
+
+				const file = await this.app.vault.create(fullPath, fullContent);
+				const latestNote = this.plugin.stickyNoteManager.getNotes().find(item => item.id === noteId) || currentNote;
+				const linkedNote: StickyNoteState = {
+					...latestNote,
+					filePath: file.path,
+					title: file.basename,
+					content: fullContent
+				};
+				this.plugin.stickyNoteManager.updateNote(linkedNote);
+				await this.plugin.stickyNoteManager.saveNotes(this.plugin.stickyNoteManager.getNotes());
+				if (!this.isDestroyed) {
+					this.lastSavedContents.set(noteId, fullContent);
+					const latestDock = this.container.querySelector('.wn-immersive-sticky-dock, .wn-sticky-note-list-grid');
+					const latestCard = latestDock?.querySelector<HTMLElement>(`[data-note-id="${noteId}"]`);
+					if (latestDock && latestCard) {
+						this.renderNoteCard(latestDock as HTMLElement, linkedNote, latestCard);
+					} else {
+						this.render();
+					}
+				}
+				showPluginNotice(t('modal.saved-as', { path: fullPath }));
+			}).open();
+		} catch (error) {
+			if (this.isDestroyed) return;
+			Logger.error('[StickyNoteListRenderer] 保存便签失败:', error);
+			showWarningNotice(t('modal.save-failed', { error: String(error) }));
+		}
+	}
+
+	private closePalettePopover(): void {
+		const cleanup = this.activePaletteCleanup;
+		this.activePaletteCleanup = null;
+		this.activePaletteNoteId = null;
+		cleanup?.();
+	}
+
+	private togglePalettePopover(noteId: string, anchorEl: HTMLButtonElement): void {
+		if (this.activePaletteNoteId === noteId) {
+			this.closePalettePopover();
+			return;
+		}
+		this.closePalettePopover();
+
+		const doc = anchorEl.ownerDocument;
+		const win = doc?.defaultView ?? window;
+		if (!doc?.body) return;
+
+		const currentNote = this.plugin.stickyNoteManager.getNotes().find(item => item.id === noteId);
+		if (!currentNote) return;
+
+		const themes = this.plugin.settings.noteThemes?.length
+			? this.plugin.settings.noteThemes
+			: FALLBACK_NOTE_THEMES;
+		const activeSlotIndex = resolveNoteSlotIndex(currentNote, themes);
+
+		const popoverEl = doc.body.createDiv({
+			cls: 'wn-sticky-note-list-palette-popup',
+			attr: {
+				role: 'menu',
+				'aria-label': t('common.note-change-color')
+			}
+		});
+
+		themes.forEach((theme, index) => {
+			const swatch = popoverEl.createEl('button', {
+				cls: `wn-my-sticky-swatch wn-sticky-note-list-swatch${index === activeSlotIndex ? ' is-selected' : ''}`,
+				text: 'Aa',
+				attr: {
+					type: 'button',
+					role: 'menuitem',
+					'aria-label': t('setting.theme-note-preset', { index: String(index + 1) })
+				}
+			});
+			swatch.dataset.noteSlot = String(index + 1);
+			swatch.setCssProps({
+				'--wn-note-fallback-bg': theme.bg,
+				'--wn-note-fallback-text': theme.text
+			});
+			swatch.onclick = (e: MouseEvent) => {
+				e.stopPropagation();
+				this.applyNoteTheme(noteId, theme, index);
+				this.closePalettePopover();
+			};
+		});
+
+		this.positionPalettePopover(anchorEl, popoverEl, win);
+		anchorEl.setAttribute('aria-expanded', 'true');
+		this.activePaletteNoteId = noteId;
+
+		const onPointerDown = (event: PointerEvent) => {
+			const target = event.target && typeof event.target === 'object' && 'nodeType' in event.target
+				? (event.target as Node)
+				: null;
+			if (target && (popoverEl.contains(target) || anchorEl.contains(target))) {
+				return;
+			}
+			this.closePalettePopover();
+		};
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				this.closePalettePopover();
+				anchorEl.focus?.({ preventScroll: true });
+			}
+		};
+		const onScroll = (event: Event) => {
+			const target = event.target && typeof event.target === 'object' && 'nodeType' in event.target
+				? (event.target as Node)
+				: null;
+			if (target && popoverEl.contains(target)) return;
+			this.closePalettePopover();
+		};
+		const onResize = () => this.closePalettePopover();
+		const onWindowUnload = () => this.closePalettePopover();
+
+		doc.addEventListener('pointerdown', onPointerDown, true);
+		doc.addEventListener('keydown', onKeyDown);
+		win.addEventListener('scroll', onScroll, true);
+		win.addEventListener('resize', onResize);
+		win.addEventListener('unload', onWindowUnload);
+
+		this.activePaletteCleanup = () => {
+			doc.removeEventListener('pointerdown', onPointerDown, true);
+			doc.removeEventListener('keydown', onKeyDown);
+			win.removeEventListener('scroll', onScroll, true);
+			win.removeEventListener('resize', onResize);
+			win.removeEventListener('unload', onWindowUnload);
+			if (anchorEl.isConnected !== false) {
+				anchorEl.setAttribute('aria-expanded', 'false');
+			}
+			popoverEl.remove();
+		};
+	}
+
+	private positionPalettePopover(anchorEl: HTMLElement, popoverEl: HTMLElement, win: Window): void {
+		if (typeof anchorEl.getBoundingClientRect !== 'function') return;
+
+		const rect = anchorEl.getBoundingClientRect();
+		const padding = 8;
+		const gap = 4;
+		const estimatedWidth = 114;
+		const estimatedHeight = 114;
+		const viewportWidth = win.innerWidth || 360;
+		const viewportHeight = win.innerHeight || 640;
+
+		const preferredLeft = rect.right - estimatedWidth;
+		const left = Math.max(padding, Math.min(preferredLeft, viewportWidth - estimatedWidth - padding));
+		const spaceBelow = Math.max(0, viewportHeight - rect.bottom - gap - padding);
+		const spaceAbove = Math.max(0, rect.top - gap - padding);
+		const openBelow = spaceBelow >= estimatedHeight || spaceBelow >= spaceAbove;
+
+		const props: Record<string, string> = {
+			'--wn-palette-left': `${Math.round(left)}px`
+		};
+		if (openBelow) {
+			props['--wn-palette-top'] = `${Math.round(rect.bottom + gap)}px`;
+		} else {
+			props['--wn-palette-bottom'] = `${Math.round(viewportHeight - rect.top + gap)}px`;
+		}
+		popoverEl.toggleClass('is-dropup', !openBelow);
+		popoverEl.setCssProps(props);
+	}
+
+	private applyNoteTheme(noteId: string, theme: ThemeScheme, index: number): void {
+		const currentNote = this.plugin.stickyNoteManager.getNotes().find(item => item.id === noteId);
+		if (!currentNote) return;
+
+		const updatedNote: StickyNoteState = {
+			...currentNote,
+			color: theme.bg,
+			textColor: theme.text,
+			themeIndex: index
+		};
+		this.plugin.stickyNoteManager.updateNote(updatedNote);
+		void this.plugin.stickyNoteManager.saveNotes(this.plugin.stickyNoteManager.getNotes())
+			.catch(error => {
+				Logger.error('[StickyNoteListRenderer] 保存便签主题失败:', error);
+			});
+		this.syncNotesFromManager();
+	}
+
 	private async syncNoteFromFile(noteId: string): Promise<void> {
 		try {
 			const note = this.plugin.stickyNoteManager.getNotes().find(item => item.id === noteId);
@@ -645,7 +930,7 @@ export class StickyNoteListRenderer {
 		} catch (error) {
 			if (this.isDestroyed) return;
 			Logger.error('[StickyNoteListRenderer] 从关联文档同步便签失败:', error);
-			showPluginNotice(t('modal.save-failed', { error: String(error) }));
+			showWarningNotice(t('modal.save-failed', { error: String(error) }));
 		}
 	}
 
@@ -722,7 +1007,7 @@ export class StickyNoteListRenderer {
 		} catch (error) {
 			if (this.isDestroyed) return;
 			Logger.error('[StickyNoteListRenderer] 完成便签编辑保存失败:', error);
-			showPluginNotice(t('modal.save-failed', { error: String(error) }));
+			showWarningNotice(t('modal.save-failed', { error: String(error) }));
 		}
 	}
 
@@ -774,7 +1059,7 @@ export class StickyNoteListRenderer {
 			new SaveStickyNoteModal(this.app, async (fileName: string, folderPath: string) => {
 				const fullPath = `${folderPath ? `${folderPath}/` : ''}${fileName.endsWith('.md') ? fileName : `${fileName}.md`}`;
 				if (this.app.vault.getAbstractFileByPath(fullPath)) {
-					showPluginNotice(t('modal.file-already-exists', { path: fullPath }));
+					showWarningNotice(t('modal.file-already-exists', { path: fullPath }));
 					return;
 				}
 				await this.app.vault.create(fullPath, currentContent);

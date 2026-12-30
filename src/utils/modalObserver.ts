@@ -217,13 +217,15 @@ export function observeModalState(doc: Document): () => void {
 		return element.matches(MODAL_SELECTOR)
 			|| (element.childElementCount > 0 && !!element.querySelector(MODAL_SELECTOR));
 	};
-	const observer = new MutationObserver(records => {
+	const MutationObserverCtor = (win as (Window & { MutationObserver?: typeof MutationObserver }) | null | undefined)?.MutationObserver
+		?? MutationObserver;
+	const observer = new MutationObserverCtor(records => {
 		if (records.some(record => Array.from(record.addedNodes).some(containsModal)
 			|| Array.from(record.removedNodes).some(containsModal))) schedule();
 	});
 	// Modal containers are mounted directly under doc.body; containsModal checks nested elements within added/removed roots.
 	observer.observe(doc.body, { childList: true });
-	const bodyObserver = new MutationObserver(() => {
+	const bodyObserver = new MutationObserverCtor(() => {
 		const nextPopout = doc.body.classList.contains('is-popout-modal');
 		if (nextPopout === popout) return;
 		popout = nextPopout;

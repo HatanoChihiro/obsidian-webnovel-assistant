@@ -53,7 +53,7 @@
 .wn-timeline-form-input.is-disabled,
 .wn-timeline-form-input:disabled {
 	opacity: 0.55;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 .wn-timeline-chapter-picker-btn {
@@ -64,7 +64,7 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-timeline-chapter-picker-btn.is-placeholder {
@@ -82,14 +82,14 @@
 	gap: 6px;
 	font-size: 0.85em;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	font-family: var(--font-interface);
 }
 
 .wn-timeline-time-pending-checkbox {
 	margin: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 

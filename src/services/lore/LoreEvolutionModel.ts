@@ -39,6 +39,8 @@ export interface LoreRelationItem {
 	showRemovedOnTimeline?: boolean;
 	/** Whether the projected timeline evolution card is marked important */
 	important?: boolean;
+	/** True when this relation is marked bidirectional (symmetric) and mirrored on target lore */
+	bidirectional?: boolean;
 }
 
 export interface LoreEvolutionAttributeChange {
@@ -87,6 +89,7 @@ const WN_END_NODE_COMMENT_REGEX = /\s*<!--\s*wn-end-node:\s*([a-zA-Z0-9_-]+)\s*-
 const WN_TIMELINE_SHOW_COMMENT_REGEX = /\s*<!--\s*wn-tl:\s*([01])\s*-->\s*$/;
 const WN_END_TIMELINE_SHOW_COMMENT_REGEX = /\s*<!--\s*wn-end-tl:\s*([01])\s*-->\s*$/;
 const WN_INLINE_IMPORTANT_COMMENT_REGEX = /\s*<!--\s*wn-important\s*-->\s*$/;
+const WN_BIDIRECTIONAL_COMMENT_REGEX = /\s*<!--\s*wn-bi\s*-->\s*$/;
 const SCOPE_SUFFIX_REGEX = /\s*[（(]\s*(章节|章節|Chapter|Ch|章|卷|Volume|Vol|巻|时间线|時間線|Timeline|タイムライン)\s*[:：]\s*([^）)]+?)\s*[）)]\s*$/i;
 const RELATION_COMBINED_SUFFIX_REGEX = /\s*[（(]\s*([^）)]+?)\s*[）)]\s*$/;
 const REMOVED_PREFIX_REGEX = /^(?:解除|End)\s*[:：]\s*(.+)$/i;
@@ -126,13 +129,21 @@ function stripInlineMetaComments(rawText: string): {
 	showOnTimeline?: boolean;
 	showRemovedOnTimeline?: boolean;
 	important?: boolean;
+	bidirectional?: boolean;
 } {
 	let working = rawText.trimEnd();
 	let showOnTimeline: boolean | undefined;
 	let showRemovedOnTimeline: boolean | undefined;
 	let important: boolean | undefined;
+	let bidirectional: boolean | undefined;
 
-	for (let pass = 0; pass < 4; pass++) {
+	for (let pass = 0; pass < 6; pass++) {
+		const biMatch = working.match(WN_BIDIRECTIONAL_COMMENT_REGEX);
+		if (biMatch) {
+			bidirectional = true;
+			working = working.slice(0, biMatch.index).trimEnd();
+			continue;
+		}
 		const impMatch = working.match(WN_INLINE_IMPORTANT_COMMENT_REGEX);
 		if (impMatch) {
 			important = true;
@@ -158,7 +169,8 @@ function stripInlineMetaComments(rawText: string): {
 		text: working,
 		...(showOnTimeline !== undefined ? { showOnTimeline } : {}),
 		...(showRemovedOnTimeline !== undefined ? { showRemovedOnTimeline } : {}),
-		...(important ? { important: true } : {})
+		...(important ? { important: true } : {}),
+		...(bidirectional ? { bidirectional: true } : {})
 	};
 }
 
@@ -167,9 +179,13 @@ function formatInlineMetaComments(
 	showOnTimeline: boolean | undefined,
 	important: boolean | undefined,
 	removedAt?: LoreScopeBinding,
-	showRemovedOnTimeline?: boolean
+	showRemovedOnTimeline?: boolean,
+	bidirectional?: boolean
 ): string {
 	let comments = '';
+	if (bidirectional) {
+		comments += '<!-- wn-bi -->';
+	}
 	if (showOnTimeline === true && isBoundScope(scope)) {
 		comments += '<!-- wn-tl:1 -->';
 	}
@@ -629,7 +645,8 @@ export function parseRelationLine(
 				...(removedAt ? { removedAt: cloneScopeBinding(removedAt) } : {}),
 				...(meta.showOnTimeline !== undefined ? { showOnTimeline: meta.showOnTimeline } : {}),
 				...(meta.showRemovedOnTimeline !== undefined ? { showRemovedOnTimeline: meta.showRemovedOnTimeline } : {}),
-				...(meta.important ? { important: true } : {})
+				...(meta.important ? { important: true } : {}),
+				...(meta.bidirectional ? { bidirectional: true } : {})
 			});
 		}
 	}
@@ -649,7 +666,8 @@ export function formatRelationLine(rel: LoreRelationItem, formattedTarget: strin
 		rel.showOnTimeline,
 		rel.important,
 		rel.removed ? rel.removedAt : undefined,
-		rel.removed ? rel.showRemovedOnTimeline : undefined
+		rel.removed ? rel.showRemovedOnTimeline : undefined,
+		rel.bidirectional
 	);
 
 	if (rel.removed && isBoundScope(rel.removedAt)) {

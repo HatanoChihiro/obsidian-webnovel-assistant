@@ -71,7 +71,7 @@
 	width: 100%;
 	max-width: var(--wn-type-max-width, var(--file-line-width, 760px));
 	margin-inline: auto;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 }
 
@@ -104,7 +104,7 @@
 	font-size: var(--font-text-size);
 	line-height: var(--line-height-normal);
 	color: var(--text-normal);
-	cursor: text;
+	cursor: var(--wn-cursor-text, text);
 	user-select: text;
 }
 

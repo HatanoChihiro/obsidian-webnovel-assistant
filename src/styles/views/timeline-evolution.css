@@ -1,0 +1,232 @@
+/* ========== Timeline Projected Lore Evolution Cards ========== */
+.wn-timeline-item-desc-shell.is-lore-evolution {
+	cursor: var(--wn-cursor-pointer, pointer);
+	border-width: 1px;
+	border-style: dashed;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-state-evo {
+	--wn-timeline-type-color: var(--color-cyan);
+
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 11%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
+	border-left-width: 1px;
+	border-left-style: dashed;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-relation-evo {
+	--wn-timeline-type-color: var(--color-pink);
+
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 11%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
+	border-left-width: 1px;
+	border-left-style: dashed;
+}
+
+.wn-timeline-item-row.is-lore-evolution.is-exit-evo {
+	min-height: 0;
+	height: auto;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo {
+	--wn-timeline-type-color: var(--wn-status-failed);
+
+	min-height: 0;
+	height: auto;
+	background: color-mix(in srgb, var(--wn-timeline-type-color) 10%, var(--background-secondary-alt));
+	border-color: color-mix(in srgb, var(--wn-timeline-type-color) 36%, var(--background-modifier-border));
+	border-left-width: 1px;
+	border-left-style: dashed;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution.is-exit-evo .wn-timeline-item-type-row.is-evo-top {
+	padding: 6px 10px;
+	min-height: 34px;
+}
+
+.wn-timeline-item-desc-shell.is-lore-evolution:hover,
+.wn-timeline-item-desc-shell.is-lore-evolution:focus-visible {
+	border-style: solid;
+	border-left-style: solid;
+	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
+	outline: none;
+}
+
+.wn-timeline-item-desc-shell .wn-timeline-item-type-row.is-evo-top {
+	padding: 6px 10px 2px;
+	min-height: 30px;
+	flex-wrap: nowrap;
+	overflow: hidden;
+}
+
+.wn-timeline-item-type-row.is-evo-top .wn-lore-badge {
+	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wn-timeline-item-desc.is-lore-evolution {
+	cursor: var(--wn-cursor-pointer, pointer);
+	white-space: normal;
+	text-align: left;
+	padding-top: 4px;
+	padding-bottom: 8px;
+}
+
+.wn-timeline-evo-chips {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	width: 100%;
+}
+
+.wn-timeline-evo-chip {
+	--wn-evo-accent: var(--wn-timeline-type-color, var(--interactive-accent));
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	box-sizing: border-box;
+	padding: 5px 8px;
+	border-radius: var(--radius-s);
+	border: none;
+	background: color-mix(in srgb, var(--background-primary) 54%, transparent);
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	line-height: 1.4;
+}
+
+.wn-timeline-evo-chip.is-rel {
+	flex-direction: row;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 6px;
+}
+
+.wn-timeline-evo-chip.is-rel.is-bidirectional {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 2px;
+}
+
+.wn-evo-bi-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--wn-evo-accent, var(--interactive-accent));
+	flex-shrink: 0;
+	align-self: center;
+}
+
+.wn-evo-bi-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+.wn-timeline-evo-chip.is-removed .wn-evo-key:only-child {
+	text-decoration: line-through;
+	color: var(--text-faint);
+}
+
+.wn-evo-key {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: var(--wn-font-badge);
+	line-height: 1.3;
+	color: var(--text-muted);
+}
+
+.wn-evo-key::before {
+	content: '';
+	width: 4px;
+	height: 4px;
+	border-radius: 999px;
+	background: var(--wn-evo-accent, var(--interactive-accent));
+	opacity: 0.78;
+	flex-shrink: 0;
+}
+
+.wn-evo-key.is-bidirectional::before {
+	display: none;
+}
+
+.wn-evo-flow {
+	display: block;
+	font-size: var(--wn-font-badge);
+	line-height: 1.45;
+	color: var(--text-normal);
+	overflow-wrap: anywhere;
+}
+
+.wn-timeline-evo-chip.is-rel:not(.is-bidirectional) .wn-evo-flow,
+.wn-trajectory-evo-chip.is-rel .wn-evo-flow {
+	display: inline;
+	flex: 1 1 120px;
+	min-width: 0;
+}
+
+.wn-evo-old {
+	color: var(--text-muted);
+	opacity: 0.85;
+}
+
+.wn-evo-lead {
+	display: inline;
+	white-space: nowrap;
+}
+
+.wn-evo-chevron {
+	display: inline-flex;
+	align-items: center;
+	vertical-align: -1.5px;
+	margin: 0 3px 0 4px;
+	color: var(--wn-evo-accent, var(--interactive-accent));
+	line-height: 1;
+}
+
+.wn-evo-chevron svg {
+	width: 11px;
+	height: 11px;
+	stroke-width: 2.25px;
+}
+
+.wn-evo-new {
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+.wn-evo-anchor {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 5px;
+	border-radius: 4px;
+	font-size: var(--wn-font-badge);
+	font-weight: 600;
+	line-height: 1.4;
+	color: color-mix(in srgb, var(--wn-evo-accent, var(--interactive-accent)) 76%, var(--text-normal));
+	background: color-mix(in srgb, var(--wn-evo-accent, var(--interactive-accent)) 12%, transparent);
+	white-space: nowrap;
+}
+
+.wn-evo-removed {
+	text-decoration: line-through;
+	color: var(--text-faint);
+	font-size: var(--wn-font-badge);
+}
+
+.wn-timeline-item-type-row .wn-timeline-evo-kind-badge {
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	white-space: nowrap;
+	line-height: 1.35;
+	background: color-mix(in srgb, var(--wn-timeline-type-color, var(--interactive-accent)) 12%, transparent);
+	border-color: var(--wn-timeline-type-color, var(--interactive-accent));
+	color: var(--wn-timeline-type-color, var(--interactive-accent));
+}

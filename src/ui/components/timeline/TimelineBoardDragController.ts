@@ -1,6 +1,6 @@
 import type { App, Component } from 'obsidian';
 import { TFile } from 'obsidian';
-import { showPluginNotice } from '../../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../../services/PluginNoticeService';
 import {
 	deepCloneEntry,
 	deepClonePendingEvent,
@@ -513,7 +513,7 @@ export function createTimelineBoardDragController(
 			const isTimePending = Boolean(pendingCheckbox.checked);
 			const time = isTimePending ? '' : timeInput.value.trim();
 			if (!isTimePending && !time) {
-				showPluginNotice(t('modal.please-fill-time-point'));
+				showWarningNotice(t('modal.please-fill-time-point'));
 				timeInput.focus();
 				return;
 			}
@@ -552,7 +552,7 @@ export function createTimelineBoardDragController(
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
 					if (!msg.includes(t('timeline.conflict-notice')) && !msg.includes(t('modal.please-fill-time-point'))) {
-						showPluginNotice(t('modal.save-failed', { error: msg }));
+						showWarningNotice(t('modal.save-failed', { error: msg }));
 					}
 					Logger.error('[TimelineBoard] inline createNode 失败:', err);
 				} finally {

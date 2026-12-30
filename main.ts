@@ -450,12 +450,14 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 	}
 
 	public registerEditorExtensions(): void {
-		this.registerEditorExtension(buildCharacterHoverExtension(this.app, this));
-		this.registerEditorExtension(selectionCountTooltipExtension(this));
-		this.registerEditorExtension(createTypewriterExtension(this));
-		this.registerEditorExtension(buildProofreadingExtension(this.app, this));
-		this.registerEditorExtension(buildChapterReferenceExtension(this.app, this));
-		this.registerEditorExtension(createTypographyImeIndentFixExtension(this));
+		this.registerEditorExtension([
+			buildCharacterHoverExtension(this.app, this),
+			selectionCountTooltipExtension(this),
+			createTypewriterExtension(this),
+			buildProofreadingExtension(this.app, this),
+			buildChapterReferenceExtension(this.app, this),
+			createTypographyImeIndentFixExtension(this),
+		]);
 	}
 
 	public registerEditorContextMenu(): void {
@@ -619,8 +621,11 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 
 
 	async saveSettings() {
-		this.services.getOptional('ChapterReferenceService')?.refreshSettings();
+		this.services.getIfInstantiated('ChapterReferenceService')?.refreshSettings();
 		await this.settingsManager.saveSettings();
+		if (this.settings?.snapshot?.provider === 'cloud-s3') {
+			this.services.getOptional('CloudDataBackupService')?.startAutoBackupScheduler();
+		}
 	}
 
 	async onExternalSettingsChange(): Promise<void> {
@@ -631,7 +636,7 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 		ChapterSorter.setCustomRules(this.settings.chapterNamingRules || []);
 		this.historyManager?.reloadFromSettings();
 		this.stickyNoteManager?.reloadFromSettings();
-		this.services.getOptional('ChapterReferenceService')?.refreshSettings();
+		this.services.getIfInstantiated('ChapterReferenceService')?.refreshSettings();
 		this.refreshStatusViews();
 		this.mobileFloatingStats?.update();
 		this.fileExplorerPatcher?.refreshFolderCounts();

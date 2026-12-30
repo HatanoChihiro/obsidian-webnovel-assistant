@@ -85,11 +85,43 @@ export interface FastNoteSyncSnapshotRef {
 	historyId?: number;
 }
 
-export type ChapterSnapshotRef = FileRecoverySnapshotRef | FastNoteSyncSnapshotRef;
+export interface CloudS3SnapshotRef {
+	provider: 'cloud-s3';
+	bucket: string;
+	prefix: string;
+	objectKey: string;
+	path: string;
+	ts: number;
+	digest: string;
+	snapshotKey?: number;
+}
+
+export type ChapterSnapshotRef = FileRecoverySnapshotRef | FastNoteSyncSnapshotRef | CloudS3SnapshotRef;
+
+/**
+ * 将云端快照 objectKey 确定性映射为 52 位正安全整数 key（跨设备一致）
+ */
+export function computeCloudSnapshotKey(objectKey: string): number {
+	let h1 = 0x811c9dc5;
+	let h2 = 0x01000193;
+	for (let i = 0; i < objectKey.length; i++) {
+		const ch = objectKey.charCodeAt(i);
+		h1 ^= ch;
+		h1 = Math.imul(h1, 0x01000193) >>> 0;
+		h2 ^= ch + (i & 0xff);
+		h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+	}
+	// 高 20 位 + 低 32 位 = 52 位安全整数，确保范围为 1 .. 4503599627370495
+	const high = h1 & 0x0fffff;
+	const combined = high * 0x100000000 + (h2 >>> 0);
+	return combined > 0 ? combined : 1;
+}
 
 export function getSnapshotRefKey(ref: ChapterSnapshotRef | null | undefined): number | undefined {
 	if (!ref) return undefined;
-	return ref.provider === 'file-recovery' ? ref.key : ref.historyId;
+	if (ref.provider === 'file-recovery') return ref.key;
+	if (ref.provider === 'fast-note-sync') return ref.historyId;
+	return ref.snapshotKey ?? computeCloudSnapshotKey(ref.objectKey);
 }
 
 export interface ChapterStatusChangedEvent extends BaseJourneyEvent {
@@ -370,6 +402,29 @@ export function parseWritingJourneyLog(raw: unknown): WritingJourneyParseResult 
 							ts: snapRec.ts,
 							digest: snapRec.digest,
 							...(hasHistoryId ? { historyId: snapRec.historyId as number } : {})
+						};
+					} else if (snapRec.provider === 'cloud-s3') {
+						const hasSnapshotKey = snapRec.snapshotKey !== undefined;
+						if (
+							typeof snapRec.bucket !== 'string' || snapRec.bucket.trim().length === 0 ||
+							typeof snapRec.prefix !== 'string' ||
+							typeof snapRec.objectKey !== 'string' || snapRec.objectKey.trim().length === 0 ||
+							typeof snapRec.path !== 'string' || snapRec.path.trim().length === 0 ||
+							typeof snapRec.ts !== 'number' || !Number.isFinite(snapRec.ts) || snapRec.ts <= 0 ||
+							typeof snapRec.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(snapRec.digest) ||
+							(hasSnapshotKey && (typeof snapRec.snapshotKey !== 'number' || !Number.isSafeInteger(snapRec.snapshotKey) || snapRec.snapshotKey <= 0))
+						) {
+							return { status: 'malformed', log: null, error: `Event at index ${i} has malformed cloud-s3 snapshot ref fields` };
+						}
+						validatedStatusEvent.snapshot = {
+							provider: 'cloud-s3',
+							bucket: snapRec.bucket,
+							prefix: snapRec.prefix,
+							objectKey: snapRec.objectKey,
+							path: snapRec.path,
+							ts: snapRec.ts,
+							digest: snapRec.digest,
+							...(hasSnapshotKey ? { snapshotKey: snapRec.snapshotKey as number } : {})
 						};
 					} else {
 						return { status: 'malformed', log: null, error: `Event at index ${i} has unsupported snapshot provider: ${String(snapRec.provider)}` };

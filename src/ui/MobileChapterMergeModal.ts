@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import { ChapterMergeDirectoryModal, ChapterMergeSelectionModal, mergeChapterChoices } from './ChapterMergeSelectionModal';
 import { ChapterMergePreview } from './ChapterMergePreview';
 import type { App, TFolder } from 'obsidian';
@@ -316,7 +316,7 @@ export class MobileChapterMergeModal extends Modal {
 			this.isSubmitting = false;
 			this.updateSelectionUI();
 			Logger.error('[MobileChapterMergeModal] Export merged failed:', error);
-			showPluginNotice(t('notice.merge-failed'));
+			showWarningNotice(t('notice.merge-failed'));
 		}
 	}
 

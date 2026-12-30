@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import type { App } from 'obsidian';
 import { Modal, Setting, type ButtonComponent } from 'obsidian';
 import { t } from '../i18n';
@@ -112,7 +112,7 @@ export class SetSeriesModal extends Modal {
 			this.close();
 		} catch (error) {
 			console.error('[SetSeriesModal] 保存作品系列失败:', error);
-			showPluginNotice(t('notice.series-update-failed'));
+			showWarningNotice(t('notice.series-update-failed'));
 			this.isSubmitting = false;
 			if (this.saveButton) this.saveButton.setDisabled(false);
 			if (this.clearButton) this.clearButton.setDisabled(false);

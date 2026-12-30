@@ -311,7 +311,7 @@ export class ForeshadowingParser {
 		// 如果没找到，退化到旧格式：寻找 **说明**：说明
 		// 正则意图：多语言兼容匹配旧版说明加粗字段，如 "**说明**：宝库钥匙下落"
 		if (!match) {
-			const oldDescPattern = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${t('foreshadowing.description')})\\*\\*：${escapeRegex(description)}`, 'm');
+			const oldDescPattern = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${escapeRegex(t('foreshadowing.description'))})\\*\\*[：:]\\s*${escapeRegex(description)}\\s*$`, 'm');
 			match = oldDescPattern.exec(content);
 			isNewFormat = false;
 		}
@@ -335,7 +335,7 @@ export class ForeshadowingParser {
 		
 		// 向下找下一个条目(## )或文件末尾，或者当前条目的 ---
 		const afterStart = content.slice(startPos);
-		const endMatch = afterStart.match(/\n---\n/);
+		const endMatch = afterStart.match(/\r?\n---[ \t]*(?:\r?\n|$)/);
 		let endPos = -1;
 		if (endMatch && endMatch.index !== undefined) {
 			endPos = startPos + endMatch.index + endMatch[0].length;
@@ -407,8 +407,8 @@ export class ForeshadowingParser {
 		const statusRegex = new RegExp(`\\*\\*(?:状态|狀態|ステータス|Status|${escapeRegex(t('foreshadowing.status'))})\\*\\*[：:](.+)`);
 		const expectedRecoveryRegex = /\*\*(?:预计回收|預計回收|回収予定|Planned Recovery)\*\*[：:](.+)/;
 		const recoveredLabel = escapeRegex(t('foreshadowing.recovered-at'));
-		const recoveryListRegex = new RegExp(`\\*\\*(?:回收于|回收於|回收记录|回收記錄|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*：\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\*\\*|\\r?\\n---|\\r?\\n## |$)`);
-		const singleRecoveryRegex = new RegExp(`\\*\\*(?:回收于|回收於|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*：\\[\\[(.+?)\\]\\](?:\\s*-\\s*(.+))?`);
+		const recoveryListRegex = new RegExp(`\\*\\*(?:回收于|回收於|回收记录|回收記錄|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*[：:]\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\*\\*|\\r?\\n---|\\r?\\n## |$)`);
+		const singleRecoveryRegex = new RegExp(`\\*\\*(?:回收于|回收於|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*[：:]\\s*\\[\\[(.+?)\\]\\](?:\\s*-\\s*(.+))?`);
 
 		for (const segment of segments) {
 			let blockStart = segment.start;

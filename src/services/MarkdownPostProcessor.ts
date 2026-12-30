@@ -1,4 +1,4 @@
-import { showPluginNotice } from './PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from './PluginNoticeService';
 import type { MarkdownPostProcessorContext} from 'obsidian';
 import { TFile, setTooltip } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
@@ -129,7 +129,7 @@ export class MarkdownPostProcessor {
 								const fileList = recoveryFileNames.map(f => `[[${f}]]`).join('、');
 												showPluginNotice(t('notice.foreshadowing-recovered', { links: fileList }));
 							} else {
-								showPluginNotice(t('notice.foreshadowing-entry-not-found'));
+								showWarningNotice(t('notice.foreshadowing-entry-not-found'));
 							}
 						});
 					}, 'final').open();

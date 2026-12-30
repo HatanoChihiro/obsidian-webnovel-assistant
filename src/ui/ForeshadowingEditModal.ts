@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { Modal, Setting, setIcon, setTooltip } from 'obsidian';
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type {
 	ForeshadowingExpectedRecovery,
 	ForeshadowingRecoveryLog,
@@ -261,7 +261,7 @@ export class ForeshadowingEditModal extends Modal {
 		const description = this.descriptionEl.value.trim();
 		if (!description) {
 			this.descriptionEl.addClass('wn-border-error');
-			showPluginNotice(t('modal.please-fill-note'));
+			showWarningNotice(t('modal.please-fill-note'));
 			this.descriptionEl.focus();
 			return;
 		}

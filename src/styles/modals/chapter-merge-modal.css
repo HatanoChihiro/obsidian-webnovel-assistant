@@ -89,7 +89,7 @@ body .wn-merge-toc-item {
 	border-radius: 4px;
 	font-size: 0.85em;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.15s, color 0.15s;
 	border-left: 3px solid transparent;
 }
@@ -117,7 +117,7 @@ body .wn-merge-toc-item.is-active {
 	margin-right: 8px;
 	font-size: 0.85em;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	transition: color 0.15s ease;
 }
@@ -129,7 +129,7 @@ body .wn-merge-toc-item.is-active {
 
 
 .wn-merge-checkbox-input {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	accent-color: var(--interactive-accent);
 }
 

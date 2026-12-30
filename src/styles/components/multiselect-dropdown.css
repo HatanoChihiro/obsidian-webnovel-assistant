@@ -78,7 +78,7 @@ button.wn-multiselect-popover-item {
 	font-weight: 400;
 	line-height: 1.3;
 	text-align: left;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 button.wn-multiselect-popover-item:hover {
@@ -121,7 +121,7 @@ button.wn-multiselect-popover-all {
 
 button.wn-multiselect-popover-item:disabled {
 	opacity: 0.45;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 button.wn-single-select-trigger {
@@ -142,15 +142,20 @@ button.wn-single-select-trigger {
 	font-size: var(--font-ui-small);
 	font-weight: 500;
 	line-height: 1.2;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	box-sizing: border-box;
 	min-width: 0;
 }
 
-button.wn-single-select-trigger:hover {
+button.wn-single-select-trigger:hover:not(:disabled) {
 	background: var(--background-primary);
 	border-color: color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border));
 	box-shadow: none;
+}
+
+button.wn-single-select-trigger:disabled {
+	opacity: 0.5;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 button.wn-single-select-trigger:focus-visible {

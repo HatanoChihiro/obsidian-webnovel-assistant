@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../../services/PluginNoticeService';
 import type { TFile } from 'obsidian';
 import { setIcon, setTooltip, Menu } from 'obsidian';
 import {
@@ -177,7 +177,10 @@ export class TimelineBoardRenderer {
 				: null;
 			if (activeLoreFilterSet && activeLoreFilterSet.size > 0) {
 				for (const [nodeIdx, cards] of rawMap.entries()) {
-					const filtered = cards.filter(c => activeLoreFilterSet.has(c.loreName));
+					const filtered = cards.filter((c) => {
+						const names = c.associatedLoreNames?.length ? c.associatedLoreNames : [c.loreName];
+						return names.some(n => activeLoreFilterSet.has(n));
+					});
 					if (filtered.length > 0) {
 						evolutionCardsByNodeIdx.set(nodeIdx, filtered);
 						totalEvolutionCardCount += filtered.length;
@@ -210,7 +213,7 @@ export class TimelineBoardRenderer {
 					}
 				} catch (e) {
 					console.error('[TimelineBoardRenderer] 创建时间线文件失败:', e);
-					showPluginNotice(t('notice.timeline-file-create-failed'));
+					showWarningNotice(t('notice.timeline-file-create-failed'));
 					return;
 				}
 			}
@@ -248,7 +251,7 @@ export class TimelineBoardRenderer {
 		const openCreateSpanModal = (beforeSave?: () => Promise<boolean>): void => {
 			if (!timelineManager.addSpan) return;
 			if (nodeRefOptions.length === 0) {
-				showPluginNotice(t('timeline.no-nodes-available'));
+				showWarningNotice(t('timeline.no-nodes-available'));
 				return;
 			}
 			new TimelineSpanModal(app, {
@@ -379,7 +382,7 @@ export class TimelineBoardRenderer {
 
 		const openTimelineEntry = async (entry: TimelineEntry, entryIndex: number): Promise<void> => {
 			if (!timelineFile) {
-				showPluginNotice(t('common.file-not-found', { name: t('common.default-timeline-filename') }));
+				showWarningNotice(t('common.file-not-found', { name: t('common.default-timeline-filename') }));
 				return;
 			}
 			const content = await app.vault.cachedRead(timelineFile);
@@ -719,7 +722,7 @@ export class TimelineBoardRenderer {
 										Logger.error('[TimelineBoard] 删除时间节点失败:', err);
 										const msg = err instanceof Error ? err.message : String(err);
 										if (msg !== t('timeline.conflict-notice')) {
-											showPluginNotice(t('modal.save-failed', { error: msg }));
+											showWarningNotice(t('modal.save-failed', { error: msg }));
 										}
 										shouldReload = true;
 									} finally {
@@ -813,7 +816,7 @@ export class TimelineBoardRenderer {
 										Logger.error('[TimelineBoard] 在节点下新增事件卡片失败:', err);
 										const msg = err instanceof Error ? err.message : String(err);
 										if (msg !== t('timeline.conflict-notice')) {
-											showPluginNotice(t('modal.save-failed', { error: msg }));
+											showWarningNotice(t('modal.save-failed', { error: msg }));
 										}
 									} finally {
 										onSaveStateChange(false);
@@ -925,17 +928,16 @@ export class TimelineBoardRenderer {
 						).open();
 					};
 
-					// 顶部元信息行：设定徽章 -> 演变/退场徽章（重要星标与持续图标置于右侧操作栏）
+					// 顶部元信息行：设定徽章（退场卡保留退场徽章）
 					const topMetaRow = descShell.createDiv('wn-timeline-item-type-row is-evo-top');
-					renderLoreBadges(topMetaRow, [evoCard.loreName], bookFolder, plugin, true, 0, { colorizeByName: true });
-					topMetaRow.createSpan({
-						cls: `wn-timeline-type-badge wn-timeline-item-type-badge wn-timeline-evo-kind-badge ${evoTypeCls}`,
-						text: isExitEvo
-							? t('timeline.lore-evolution-exit-badge')
-							: (isRelationEvo
-								? t('timeline.lore-evolution-relation-badge')
-								: t('timeline.lore-evolution-state-badge'))
-					});
+					const badgeNames = evoCard.associatedLoreNames?.length ? evoCard.associatedLoreNames : [evoCard.loreName];
+					renderLoreBadges(topMetaRow, badgeNames, bookFolder, plugin, true, 0, { colorizeByName: true });
+					if (isExitEvo) {
+						topMetaRow.createSpan({
+							cls: `wn-timeline-type-badge wn-timeline-item-type-badge wn-timeline-evo-kind-badge ${evoTypeCls}`,
+							text: t('timeline.lore-evolution-exit-badge')
+						});
+					}
 
 					let descEl: HTMLElement | null = null;
 					if (evoCard.changes.length > 0) {
@@ -944,7 +946,8 @@ export class TimelineBoardRenderer {
 						);
 						renderLoreEvolutionChanges(descEl, evoCard.changes, {
 							wrapCls: 'wn-timeline-evo-chips',
-							rowCls: 'wn-timeline-evo-chip'
+							rowCls: 'wn-timeline-evo-chip',
+							hideRelTarget: Boolean(evoCard.isBidirectional)
 						});
 					}
 
@@ -965,12 +968,19 @@ export class TimelineBoardRenderer {
 									descShell.toggleClass('is-important', nextImportant);
 									onSaveStateChange(true);
 									try {
+										const secondary = evoCard.secondaryLoreEntry && evoCard.secondarySourceIndices?.length
+											? {
+												entry: evoCard.secondaryLoreEntry,
+												sourceIndices: evoCard.secondarySourceIndices
+											}
+											: undefined;
 										await plugin.characterManager.toggleLoreEvolutionCardImportance!(
 											evoCard.loreEntry,
 											evoCard.targetTab,
 											evoCard.sourceIndices,
 											nextImportant,
-											currentBookPath
+											currentBookPath,
+											secondary
 										);
 									} catch (err) {
 										evoCard.important = previousImportant;
@@ -1789,8 +1799,10 @@ export class TimelineBoardRenderer {
 
 			let lastObservedWidth = 0;
 			let lastObservedHeight = 0;
-			let resizeObserver: ResizeObserver | null = typeof ResizeObserver !== 'undefined'
-				? new ResizeObserver((entries) => {
+			const ResizeObserverCtor = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver
+				?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : undefined);
+			let resizeObserver: ResizeObserver | null = ResizeObserverCtor
+				? new ResizeObserverCtor((entries) => {
 					for (const entry of entries) {
 						const { width, height } = entry.contentRect;
 						if (Math.abs(width - lastObservedWidth) > 1 || Math.abs(height - lastObservedHeight) > 1) {

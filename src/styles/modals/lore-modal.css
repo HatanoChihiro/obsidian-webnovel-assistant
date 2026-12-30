@@ -78,7 +78,7 @@
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -199,7 +199,7 @@
 	font-family: var(--font-interface);
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-medium);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -299,7 +299,7 @@
 	background: transparent;
 	box-shadow: none;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	flex-shrink: 0;
 }
 
@@ -339,6 +339,7 @@
 	color: var(--text-muted);
 }
 
+.wn-add-lore-modal .wn-lore-relation-bi-btn,
 .wn-add-lore-modal .wn-lore-relation-strike-btn {
 	height: 30px;
 	min-height: 30px;
@@ -351,16 +352,23 @@
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 4px;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
 }
 
+.wn-add-lore-modal .wn-lore-relation-bi-btn:hover,
 .wn-add-lore-modal .wn-lore-relation-strike-btn:hover {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
+}
+
+.wn-add-lore-modal .wn-lore-relation-bi-btn.is-active {
+	background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+	border-color: color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+	color: var(--interactive-accent);
 }
 
 .wn-add-lore-modal .wn-lore-relation-strike-btn.is-active {
@@ -369,6 +377,7 @@
 	color: var(--wn-status-failed);
 }
 
+.wn-add-lore-modal .wn-lore-relation-bi-btn svg,
 .wn-add-lore-modal .wn-lore-relation-strike-btn svg {
 	width: 14px;
 	height: 14px;
@@ -502,7 +511,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 :is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn:hover:not(:disabled) {
@@ -518,7 +527,7 @@
 
 :is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn:disabled {
 	opacity: 0.4;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 :is(.wn-add-lore-modal, .wn-edit-lore-modal) .wn-lore-evolution-icon-btn svg {
@@ -560,7 +569,7 @@
 	box-shadow: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 :is(.wn-add-lore-modal, .wn-edit-lore-modal) button.wn-lore-evolution-add-attr-btn:hover {
@@ -667,13 +676,13 @@
 	gap: 6px;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 }
 
 .wn-add-lore-modal .wn-lore-timeline-toggle input[type='checkbox'] {
 	margin: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-add-lore-modal .wn-lore-exit-section {

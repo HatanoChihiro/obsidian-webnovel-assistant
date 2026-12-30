@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type { App, TFile } from 'obsidian';
 import { Modal, Setting, MarkdownView } from 'obsidian';
 import type { ForeshadowingExpectedRecovery, ForeshadowingStatus, ParsedForeshadowingEntry } from '../types/foreshadowing';
@@ -221,7 +221,7 @@ export class ForeshadowingInputModal extends Modal {
 		const description = this.descriptionEl.value.trim();
 		if (!description) {
 			this.descriptionEl.addClass('wn-border-error');
-			showPluginNotice(t('modal.please-fill-note'));
+			showWarningNotice(t('modal.please-fill-note'));
 			this.descriptionEl.focus();
 			return;
 		}
@@ -339,7 +339,7 @@ class ChapterMultiSelectModal extends Modal {
 		const confirmBtn = btnContainer.createEl('button', { text: t('common.confirm'), cls: 'mod-cta' });
 		confirmBtn.onclick = () => {
 			if (this.selectedValues.size === 0) {
-				showPluginNotice(t('modal.please-select-chapter'));
+				showWarningNotice(t('modal.please-select-chapter'));
 				return;
 			}
 			this.onSubmit(Array.from(this.selectedValues));
@@ -657,14 +657,14 @@ export class ForeshadowingRecoveryModal extends Modal {
 	private submit() {
 		if (this.options?.selectableEntries && !this.selectedDescription) {
 			this.foreshadowingSelect?.inputEl.addClass('wn-border-error');
-			showPluginNotice(t('modal.please-select-foreshadowing'));
+			showWarningNotice(t('modal.please-select-foreshadowing'));
 			this.foreshadowingSelect?.inputEl.focus();
 			return;
 		}
 		const value = this.inputEl.value.trim().replace(/\.md$/gi, '');
 		if (!value) {
 			this.inputEl.addClass('wn-border-error');
-			showPluginNotice(t('modal.please-enter-recovery-chapter'));
+			showWarningNotice(t('modal.please-enter-recovery-chapter'));
 			this.inputEl.focus();
 			return;
 		}

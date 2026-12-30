@@ -18,7 +18,7 @@
 	font-size: 0.68em;
 	user-select: none;
 	touch-action: none;
-	cursor: move;
+	cursor: var(--wn-cursor-move, move);
 	opacity: 0.92;
 	transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease, background-color 0.15s ease, box-shadow 0.3s ease;
 }
@@ -155,7 +155,7 @@ body.webnovel-modal-active .wn-mobile-floating-stats {
 	justify-content: center;
 	padding: 2px 3px;
 	border-radius: 4px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	touch-action: manipulation;
 	line-height: 1;

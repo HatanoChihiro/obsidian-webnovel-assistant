@@ -85,17 +85,25 @@
 	justify-content: center;
 	font-size: var(--wn-font-title);
 	line-height: 1.2;
-	padding: 5px 12px;
+	padding: 4px 11px;
 	border-radius: 4px;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	cursor: pointer;
-	font-weight: 500;
-	transition: filter 0.2s;
+	box-sizing: border-box;
+	background-color: color-mix(in srgb, var(--interactive-accent) 22%, var(--background-primary));
+	color: var(--text-normal);
+	border: 1px solid var(--interactive-accent);
+	cursor: var(--wn-cursor-pointer, pointer);
+	font-weight: 600;
+	transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .wn-homepage-add-novel-btn:hover {
-	filter: brightness(1.1);
+	background-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-primary));
+	color: var(--text-normal);
+}
+
+.wn-homepage-add-novel-btn:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }
 
 .wn-homepage-add-novel-btn.wn-desktop-add-btn {
@@ -123,7 +131,7 @@
 	border: var(--wn-glass-card-border, none);
 	margin-bottom: 16px;
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
@@ -189,7 +197,7 @@
 .wn-homepage-ongoing-name {
 	font-size: 1.15em;
 	font-weight: 700;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	color: var(--text-normal);
 	transition: color 0.2s;
 }
@@ -304,7 +312,7 @@
 	padding: 14px 18px;
 	border: var(--wn-glass-card-border, none);
 	box-shadow: var(--wn-glass-card-shadow);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -346,7 +354,7 @@
 .wn-homepage-completed-name {
 	font-size: 1.0em;
 	font-weight: 600;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	color: var(--text-normal);
 	margin-bottom: 10px;
 	transition: color 0.2s;
@@ -641,7 +649,7 @@
 	border-radius: 2px 2px 0 0;
 	opacity: 0.85;
 	transition: opacity 0.2s;
-	cursor: crosshair;
+	cursor: var(--wn-cursor-crosshair, crosshair);
 }
 
 .wn-homepage-chart-bar:hover {
@@ -649,7 +657,7 @@
 }
 
 .wn-homepage-chart-bar.wn-daily-stats-trigger {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 /* JS dynamic toggle: fallback to single column when panel width < 800px */

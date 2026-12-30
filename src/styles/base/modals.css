@@ -129,7 +129,7 @@ body .modal.wn-plugin-modal select:focus-visible {
 
 body .modal.wn-plugin-modal select:disabled {
 	opacity: 0.55;
-	cursor: not-allowed;
+	cursor: var(--wn-cursor-not-allowed, not-allowed);
 }
 
 .wn-base-tag-button-container button.wn-base-tag-button {
@@ -141,7 +141,7 @@ body .modal.wn-plugin-modal select:disabled {
 	color: var(--interactive-accent);
 	background: transparent;
 	box-shadow: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-size: 0.85em;
 }
 
@@ -221,7 +221,7 @@ body .modal.wn-plugin-modal select:disabled {
 .webnovel-modal-chapter-item {
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--background-modifier-border);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -249,7 +249,7 @@ body .modal.wn-plugin-modal select:disabled {
 
 .webnovel-chapter-label {
 	flex: 1;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .webnovel-btn-row {
@@ -267,7 +267,7 @@ body .modal.wn-plugin-modal select:disabled {
 	color: var(--interactive-accent);
 	background: transparent;
 	box-shadow: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .modal.wn-plugin-modal button.webnovel-select-btn:hover {
@@ -294,7 +294,7 @@ body .modal.wn-plugin-modal select:disabled {
 	gap: 6px;
 	font-size: 0.85em;
 	color: var(--text-muted);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	transition: color 0.15s ease;
 }
@@ -305,7 +305,7 @@ body .modal.wn-plugin-modal select:disabled {
 
 .webnovel-radio-label input[type="radio"] {
 	margin: 0;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 /* ==========================================================================
@@ -406,8 +406,14 @@ body .modal.wn-plugin-modal select:disabled {
 
 .modal.wn-modal-pinned-shell > .modal-content > .wn-modal-pinned-footer {
 	margin-top: 12px;
-	padding-top: 12px;
+	padding: 12px 4px 4px;
 	border-top: 1px solid var(--background-modifier-border);
+	box-sizing: border-box;
+}
+
+.modal.wn-modal-pinned-shell > .modal-content > :is(.wn-base-button-container, .webnovel-btn-container-end, .wn-modal-button-container, .modal-button-container) {
+	padding: 3px 4px 4px;
+	box-sizing: border-box;
 }
 
 .modal.wn-modal-pinned-shell > .modal-content > .wn-modal-pinned-footer > .setting-item {

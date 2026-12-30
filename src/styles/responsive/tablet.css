@@ -175,3 +175,26 @@ body.is-tablet .wn-history-stats-modal .wn-stats-large-chart-container.wn-stats-
 	min-width: 24px;
 	max-width: 24px;
 }
+
+/* ========== Tablet Chapter Snapshot Replay Scrubber ========== */
+body.is-tablet .wn-snapshot-replay-scrubber-group {
+	row-gap: 2px;
+}
+
+body.is-tablet input[type="range"].wn-snapshot-replay-scrubber {
+	--slider-track-height: 10px;
+	--slider-thumb-height: 22px;
+	height: var(--slider-track-height);
+	margin: 8px 0;
+}
+
+body.is-tablet:not(.is-android) input[type="range"].wn-snapshot-replay-scrubber {
+	--slider-track-height: 6px;
+	--slider-thumb-width: 22px;
+	--slider-thumb-height: 22px;
+	margin: 10px 0;
+}
+
+body.is-tablet input[type="range"].wn-snapshot-replay-scrubber::-webkit-slider-thumb {
+	height: var(--slider-thumb-height);
+}

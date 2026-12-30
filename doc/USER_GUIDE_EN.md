@@ -83,13 +83,13 @@ Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web 
 3. Place the downloaded files in that folder
 4. Restart Obsidian and enable the plugin in Settings → Community plugins
 
-> ⚠️ **Data Backup Notice**: On desktop, if you only need writing history and focus statistics, use **Settings → WebNovel Assistant → Data Output → History Data Backup** to export them, then restore the backup from the same location after reinstalling. This backup does not include plugin settings or sticky notes. To preserve settings or sticky notes that were not saved as Markdown files—or when using mobile—we still recommend closing Obsidian normally and backing up the complete `.obsidian/plugins/web-novel-assistant/data.json` file.
+> ⚠️ **Data Backup Notice**: On desktop, if you only need writing history and focus statistics, use **Settings → WebNovel Assistant → Data & Backup → Export or Restore History Data** to export them, then restore the backup from the same location after reinstalling. This backup does not include plugin settings or sticky notes. Optional encrypted cloud plugin data backup is also available in the same tab. To preserve local settings or sticky notes that were not saved as Markdown files—or when using mobile—we still recommend closing Obsidian normally and backing up the complete `.obsidian/plugins/web-novel-assistant/data.json` file.
 
 ### First Use
 
 1. Open **Settings → WebNovel Assistant → General** and choose your workspace scope. Enter parent directories containing works, one per line, or leave empty for vault-wide use.
 2. Open an existing chapter, or right-click the first workspace folder to create or import a work. Existing works do not need to be imported again.
-3. View word counts in the desktop status bar. Run **Set Chapter Word Count Goal**, or use the file menu, to set a goal. **Show Status Bar Progress** is off by default and must be enabled to show goal progress there.
+3. Desktop and tablet status bar word count, chapter progress, and focus timer status are hidden by default; enable **Show Status Bar Word Count & Timer** in settings. Run **Set Chapter Word Count Goal**, or use the file menu, to set a goal.
 4. Run **Toggle Writing Workbench View** to manage chapters and references. Enable typography, proofreading, ordinary-editor typewriter scrolling, the mobile widget, or immersive manuscript mode as needed.
 5. Use the search field at the top of plugin settings to find an option and jump to it. On phones and tablets, immersive writing options are under **Immersive Mode**.
 
@@ -350,13 +350,13 @@ This way `番外1` → number 1, `番外2` → number 2, and they are automatica
 - **Real-Time Word Count Reminders**: Displays cumulative word count reminders on the left side of the editor in real time (see [Real-Time Word Count Reminders](#real-time-word-count-reminders))
 
 #### How to Use
-1. Open any Markdown file
-2. The status bar automatically displays the word count: `1,234 words | Net: +56 words`
-3. Run **Set Chapter Word Count Goal** or use the file menu; enable **Show Status Bar Progress** to display goal progress
+1. Enable **Show Status Bar Word Count & Timer**, then open any Markdown file
+2. The status bar automatically displays the word count, net increase, and focus timer status: `1,234 words | Net: +56 words`
+3. Run **Set Chapter Word Count Goal** or use the file menu to display chapter goal progress in the status bar
 
 #### Related Settings
 - **Workspace Folder**: Limits the counting scope (see [Workspace Settings](#workspace-settings))
-- **Non-Workspace Files**: Files outside the workspace scope still display basic word counts in the status bar (without tracking state and net word count)
+- **Non-Workspace Files**: When **Show Status Bar Word Count & Timer** is enabled, files outside the workspace scope still display basic word counts in the status bar (without tracking state and net word count)
 
 - Counted: Chinese characters, English words, numbers
 - Excluded by default: Markdown formatting markers, code blocks, YAML frontmatter, footnotes, and `%%…%%` comments; footnotes and comments can be included with the setting below
@@ -427,7 +427,7 @@ To restore counting, choose **Include in Word Count** from the same location. Th
 ##### Related Settings
 - **Default Chapter Goal**: Default target for new files (default: 3000 words)
 - **Daily Word Goal**: Today's writing target (default: 5000 words)
-- **Show Status Bar Progress**: Whether to display progress in the status bar (desktop only, off by default)
+- **Show Status Bar Word Count & Timer**: Whether to display word count, chapter progress, and focus timer status in the status bar (desktop and tablet, off by default)
 
 ###### Viewing Progress
 - **Status Bar**: Displays current file progress
@@ -507,7 +507,7 @@ If word counts are displayed incorrectly:
 #### Related Settings
 - **Idle Timeout Threshold**: How many seconds without keyboard input count as slack time (default: 60 seconds)
 
-> **Mobile** – Focus timing is available by default on phones and tablets. Use the floating widget’s play/pause button or the button beside Today’s Status in the Writing Status Panel. The timer excludes screen-off and background time, and data syncs with desktop. Under **Settings → Data Output**, you can adjust **Precise Focus Judgment Threshold** and, under **Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget** and configure its displayed stats independently from the immersive mode top bar.
+> **Mobile** – Focus timing is available by default on phones and tablets. Use the floating widget’s play/pause button or the button beside Today’s Status in the Writing Status Panel. The timer excludes screen-off and background time, and data syncs with desktop. Under **Settings → Word Count**, you can adjust **Focus timer idle threshold** and, under **Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget** and configure its displayed stats independently from the immersive mode top bar.
 
 ---
 
@@ -538,7 +538,7 @@ Use the links after each panel title to jump to its detailed feature documentati
    - Consolidates timed writing tasks into a grid card view directly inside the workbench.
    - Provides a voluntary **Abandon Task** button with a confirmation modal for incomplete tasks, setting status to `abandoned` while preserving word count records.
 6. **Writing Journey Panel** (see [Writing Journey](#writing-journey)):
-   - Records important work and chapter changes over time, with filtering, ordering, and chapter navigation; when using the Fast Note Sync cloud snapshot provider, snapshot comparisons from journey events also work across devices.
+   - Records important work and chapter changes over time, with filtering, ordering, and chapter navigation; when using Object Storage (Koinu Cloud / self-hosted R2, OSS, S3) or the Fast Note Sync cloud snapshot provider, snapshot comparisons from journey events also work across devices.
 
 - **Split-Pane Navigation**: Opening chapters, lore, timeline entries, or foreshadowing entries from the Workbench prefers an available unpinned editor split and avoids pinned tabs for side-by-side reference.
 - **Full-Text Filtering & Unified Search Bar**: All Chapters filters chapter titles, synopses, and body text; Lore filters titles, aliases, and body text; Foreshadowing filters titles, source quotes, tags, and resolution notes. The same unified search bar (with Enter-to-add keyword tags, shared recent search history, and star filtering) is also integrated into **Chapter Overview**, **Lore Overview**, and the **Foreshadowing** sidebar. Use the clear button, press Esc, or run **Workbench: Clear Search Filter** to restore the full list.
@@ -578,7 +578,7 @@ Use the links after each panel title to jump to its detailed feature documentati
 #### Phones and Tablets
 
 - On supported devices, Immersive Mode hides the system status bar. Tap the exit button on the right of the top bar to restore it.
-- The top bar displays the stats configured under **Settings → Immersive Mode → Top Dashboard Display Toggles** (all nine stats available). The mobile floating stats widget used in normal editing is configured independently under **Settings → Data Output → Focus Timer & Stats Floating Widget**. Both displays wrap when the next stat no longer fits, keeping each value on one line.
+- The top bar displays the stats configured under **Settings → Immersive Mode → Top Dashboard Display Toggles** (all nine stats available). The mobile floating stats widget used in normal editing is configured independently under **Settings → Word Count → Focus Timer & Stats Floating Widget**. Both displays wrap when the next stat no longer fits, keeping each value on one line.
 - In mobile immersive floating auxiliary panels, the sticky-note list's add/open actions and the reference panel's search button are placed as semi-transparent floating buttons in the top-right corner instead of occupying an extra header row, leaving more room for writing.
 - If a left camera cutout covers the work title, enable **Left punch-hole compatibility** in the top bar’s quick settings or in the plugin’s Immersive Mode settings. Then adjust **Left clearance offset** from 0 to 150 px.
 
@@ -744,8 +744,9 @@ The typewriter switch has a quick-adjustment button for center offset (-30% to +
 1. Open the Command Palette (Ctrl/Cmd + P) and run **Open Sticky Note List**. The list remains available as a fixed Obsidian side panel on both desktop and mobile.
 2. Use the **+** button in the panel toolbar to create a blank note, or use the folder button to select a Markdown file and open it as a linked note.
 3. Notes are arranged as cards and can be edited directly. With **Sticky Note Auto-Save** enabled, changes are saved automatically and linked files are updated as well.
-4. Use the **×** button on a card to close and remove that note. When content still needs to be saved, the plugin asks for confirmation first.
-5. The side-panel list, desktop floating notes, and Immersive Mode notes share the same data. Content and edit/preview state changes from any entry point are synchronized, persisted, and restored in the others. On mobile, where desktop floating windows are unavailable, the side panel can serve as the primary note-management interface.
+4. Each card in both the side-panel and Immersive Mode lists includes **Save to document** and color picker actions; once a blank note is saved to a file, it immediately becomes a linked note and reveals the **Sync from linked file** button.
+5. Use the **×** button on a card to close and remove that note. When content still needs to be saved, the plugin asks for confirmation first.
+6. The side-panel list, desktop floating notes, and Immersive Mode notes share the same data. Content, theme colors, and edit/preview state changes from any entry point are synchronized, persisted, and restored in the others. On mobile, where desktop floating windows are unavailable, the side panel can serve as the primary note-management interface.
 
 ##### Restoring Hidden Floating Notes (Desktop)
 
@@ -945,7 +946,8 @@ Lore Management brings inline quick reference, the Workbench Lore Board (Card ov
 ##### Overview
 - **Nested Lore Database**: The lore folder supports subdirectories at any depth, and the plugin automatically scans Markdown documents within them
 - **Auto Annotation**: Create lore entries using level-2 headings (`##`) in categorized documents, and add `**Alias**: xxx` in the body. When you type canonical names or aliases in your novel text, the system automatically adds a dashed underline
-- **Single-File Entries**: If a lore document has no level-2 headings, the plugin treats its filename as one lore entry, supporting a one-file-per-entry organization style
+- **Single-File Entries**: Create standalone single-file lore notes directly in subfolders; level-2 headings (`##`) inside a single-file entry are not mistakenly split into separate entries, supporting a one-file-per-entry organization style
+- **Lore Folder Chapter Exemption**: Notes inside lore folders are excluded from chapter detection and numbering rules by default
 - **Chapter-Aware Hover/Tap Quick Reference**: Hover over annotated text on desktop or tap it on mobile to open a small window precisely positioned to that entry — no need to leave the editing page. When an entry has evolution history, the hover popover automatically displays its **Chapter state** for the active chapter with a one-click toggle to view the **Latest state** or jump **Back to chapter**
 - **Three-Tab Modal & Right-Click "Write & Build"**: Add and Edit Lore modals use a unified **Base Profile | Evolution | Relations** three-tab layout with live keyword filtering, searchable select-or-create pickers (category, type, related lore), and safe one-click deletion; right-click selected text in the editor → **Add as New Lore Entry** to enter it rapidly
 - **Dynamic State Evolution & Exit Tracking**: Record attribute changes (including strikethrough attribute clearing), relation changes, and ended relations by **Whole book**, **Single chapter**, **Chapter range**, **Volume**, **Time node**, or **Time range**, and mark **Exited** status with an optional exit scope in Base Profile. All evolution data is stored in plain Markdown, and each change or exit can optionally toggle **Show on timeline** to project onto the timeline waterfall and lore trajectory
@@ -1023,7 +1025,7 @@ The board and Lore Overview also have a separate large-card preview setting (off
 ###### Workbench Lore Board & Appearances View
 
 The Workbench **Lore** board offers **Card overview** (the default view), **Appearances**, and **Relation graph**, with a unified keyword search bar (Enter-to-add tags and shared recent history), category filtering, an **Important only** star filter, and multi-dimensional sorting (filter and sort preferences are remembered):
-- **Card overview**: Browse and edit lore cards, inspect latest effective states, expand inline evolution histories, and toggle star importance directly on cards.
+- **Card overview**: Browse and edit lore cards, inspect latest effective states, expand inline evolution histories, and toggle star importance directly on cards. Drag same-folder lore cards to reorder them in sync with the File Explorer order.
 - **Appearances** (upgraded from the former Table view): Summarizes each entry's **Appearances** (chapter count and total mentions), **First appearance**, **Latest / Gap** ("long absent" reminders or **Exited** badge, which suppresses absence warnings), and a full-book **Distribution** heat strip. Supports sorting ascending/descending by Default, Mentions, Chapters, First, Latest, or Absent, toggling **Include unappeared**, expanding chapter details in actual chapter order (highlighting first-appearance, most-frequent, exit, and state/relation evolution chapters), and using a compact card layout on mobile.
 
 ##### Related Settings
@@ -1036,9 +1038,11 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 ##### Overview
 - **Auto Relationship Parsing**: Generate a relationship graph of characters with a single click, based on the mutual mentions parsed by "Lore Quick Reference" (dashed lines).
 - **Explicit Relationship Definition**: In the character lore Markdown files, use `### Relations` or `### 关系` to establish explicit relationships (solid lines). It supports unordered lists, such as `- **Relation**: Target Character`.
+- **Bidirectional Relations Sync & Views**: Toggle relations as bidirectional when creating or editing lore to automatically mirror changes on the target entry; bidirectional timeline entries merge into a single card across filters and dual-lore trajectory swimlanes, and clicking a bidirectional edge label in the relation graph shows both sides' combined evolution history.
 - **Timeline Perspectives & Separate Concurrent Arcs**: Switch between `Initial / Current / Latest / Milestones` to inspect relation evolutions, removals, and character exits at any point in the story, while rendering multiple concurrent relationships between the same pair as separate curved lines.
 - **Theme-Harmonized Colors & Custom Styles**: Node type colors derive from the active theme's accent color (`oklch`, while keeping protagonist highlights), and support deep customization via CSS Snippets; copy and customize the [complete Lore Graph CSS snippet example](LORE_GRAPH_CSS_EXAMPLE.css), which applies to the Workbench Lore Graph.
 - **Dynamic Interaction**: Double-click to jump to the character document, scroll wheel to zoom, and right-click to pan the canvas. Hover to highlight related nodes and edges.
+- **Fullscreen View**: Click the fullscreen toggle next to the reset-view button to expand the graph while keeping perspective switching, filtering, and relation evolution popovers available. Desktop expands within the current Workbench tab pane to preserve split-pane workflows (press `Esc` to exit), while phones and tablets fill the viewport with safe-area clearance for system bars and display cutouts.
 - **Node Lore Cards**: On desktop, hover over a node to preview its lore card (hover delay can be customized under **Settings → Writing Tools → Hover Card Display Delays**), then move the pointer into the card to keep reading or use its controls. Controlled by **Settings → Writing Tools → Enable Lore Hover Cards**. Borrowed series lore remains read-only; dragging, panning, or zooming closes the card.
 
 ##### How to Use
@@ -1069,7 +1073,7 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 #### Lore Overview
 
 ##### Overview
-- **Direct Card Extraction**: Extracts all setting cards from the Lore Board into a dedicated side panel for intuitive reference across categories and latest states.
+- **Direct Card Extraction**: Extracts all setting cards from the Lore Board into a dedicated side panel for intuitive reference across categories and latest states. Drag same-folder lore cards to reorder them in sync with the File Explorer order.
 - **Unified Search, Filtering & Sorting**: Integrates the Workbench search bar (Enter-to-add multi-keyword tags and shared recent search history), plus category filtering, an **Important only** star filter, and multi-dimensional sorting (synced/remembered alongside the Lore Board) using a lightweight anchored dropdown menu.
 - **Collapsible Category Groups**: Groups cards under collapsible headers showing the category name and item count, matching the Chapter Overview volume grid experience.
 - **Editing and Saving**: Click the pencil to open the shared three-tab lore edit dialog and save explicitly to update the source document. Closing it discards drafts. Borrowed series lore is read-only.
@@ -1200,8 +1204,8 @@ Chapter goals, counts, and status summaries follow the current eligible chapter,
 Click a day in a heatmap or daily bar chart on the homepage, Writing Status panel, or history view to open **Daily Writing Stats**. It shows active hours, total time, focus time, slack time, net words, and writing speed. Deletions reduce net words, which can be negative.
 
 ##### Back Up and Restore History Data (Desktop)
-1. Open **Settings → WebNovel Assistant → Data Output**
-2. Under **History Data Backup** at the top, click **Export History Data** and save the JSON backup
+1. Open **Settings → WebNovel Assistant → Data & Backup**
+2. Under **Export or Restore History Data** at the top, click **Export History Data** and save the JSON backup
 3. After reinstalling the plugin, return to the same location, click **Restore History Data**, and select the backup
 4. After confirmation, the backup's daily word counts, focus time, and slack time replace the current history
 
@@ -1220,7 +1224,8 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 | Lore, timelines, foreshadowing, tasks, custom proofreading dictionaries | Their vault Markdown documents; plugin-data backups do not replace these files |
 | Word-count cache, downloaded official dictionaries | Device-local caches that can be rebuilt or downloaded again |
 | Native File Recovery snapshots | Current device's Obsidian File Recovery storage; absent from `data.json` and history-backup JSON. Export versions for long-term retention |
-| Fast Note Sync cloud snapshots | When Snapshot Provider is set to Fast Note Sync (Cloud), historical versions fetched from your sync server for cross-device comparison, replay, and restoration |
+| Object Storage cloud snapshots & backup (Koinu Cloud / self-hosted R2, OSS, S3) | Encrypted chapter snapshots, optional plugin data backup & auto-sync (settings, stats, sticky notes, core story documents, custom proofreading dictionaries, and other workspace Markdown documents), and single-device latest chapter sync; local AES-256-GCM end-to-end encryption is enabled by default for self-hosted storage and enforced for Koinu Cloud, while credentials/passphrases stay in local credential storage (never written to `data.json`) |
+| Fast Note Sync cloud snapshots | When Snapshot Provider is set to Fast Note Sync (sync service), historical versions fetched from your sync server for cross-device comparison, replay, and restoration |
 
 ---
 
@@ -1228,13 +1233,16 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 
 #### Opening and Comparing
 
-1. **Choose Snapshot Provider**: Defaults to Obsidian's **File Recovery (Local)** core plugin (enable it and wait for initialization; availability depends on its save interval, retention period, and host compatibility). If you also use the third-party **Fast Note Sync** plugin and its server, go to **Settings → Data Output → Chapter Snapshot Source**, switch **Snapshot Provider** to **Fast Note Sync (Cloud)**, and configure **Server URL**, **Cloud Vault Name** (leave empty to default to the current vault name), and **API Token** (or click **Read from Plugin** and **Test Connection**) to use cloud history across devices.
+1. **Choose Snapshot Provider**: Go to **Settings → Data & Backup → Chapter snapshots & data backup** to choose from three providers:
+   - **Obsidian File Recovery (Local)** (default): Uses Obsidian's core File Recovery plugin (enable it and wait for initialization; availability depends on its save interval, retention period, and host compatibility).
+   - **Object Storage (OSS / R2 / S3)**: Switch anytime between **Koinu Cloud (zero-config)**—an optional hosted service operated by the plugin author (Koinu Studio) with email OTP or one-time connection code sign-in, a 15-day / 50 MB free trial for new email accounts, a 30-day read-only grace period after expiry, mandatory local end-to-end encryption, and optional multi-vault prefix isolation with no lock-in—and **Self-Hosted Object Storage** (Cloudflare R2, Aliyun OSS, Tencent COS, MinIO, or any S3-compatible private bucket). New chapters, writing progress, and status changes are automatically archived with encryption, with retention pruning by count or days (retention and cleanup policies are shared via the cloud and sync automatically across all devices), integrated into snapshot comparison, replay, and Writing Journey.
+   - **Fast Note Sync (sync service)**: If you use the third-party **Fast Note Sync** plugin and its server, configure **Server URL**, **Cloud Vault Name** (leave empty to default to the current vault name), and **API Token** (or click **Read from Plugin** and **Test Connection**) to use cloud history across devices.
 2. Open a Markdown chapter and run **Compare Current Chapter with Snapshot**. You can also select **Compare Snapshot** on a chapter-status event in **Writing Journey**. Events without a recorded snapshot, or snapshots that have expired, show an unavailable message.
 3. Choose the current draft or a retained version on each side. Inspect text changes and YAML attribute differences, navigate between differences, show only differences, swap sides, or use single-side view. Deleted files can still have readable historical snapshots, but have no live current draft.
 
 #### Replaying Versions
 
-Select **Replay Mode** to browse loaded versions in save-time order. Play/pause, previous/next version, seeking, and **1x / 3x / 5x** speed are supported, with changes brought into view. Replay shows differences between retained versions, not individual keystrokes or a complete writing history.
+Select **Replay Mode** to browse loaded versions in save-time order. Play/pause, previous/next version, seeking, and a dropdown speed selector (**1x / 3x / 5x / 10x**) with lookahead preloading for smoother cloud playback are supported, with changes brought into view. Replay shows differences between retained versions, not individual keystrokes or a complete writing history.
 
 #### Exporting and Restoring
 
@@ -1243,7 +1251,15 @@ Select **Replay Mode** to browse loaded versions in save-time order. Play/pause,
 - **Restore** replaces the entire chapter, including YAML, after confirmation. An existing chapter is backed up to a native snapshot first; a failed backup aborts restoration. A deleted chapter can be recreated only when its original path is known, the parent folder exists, and the path is unoccupied.
 - Restoration aborts if content, file identity, or snapshot scope changes during the operation, or open editors contain conflicting unsaved text. If the original location is uncertain, export and review the version manually.
 
-> **Sync and Backup Scope**: Local native snapshots are available only on the device that created them; they do not sync with `data.json` or Writing Journey. To compare or restore snapshot history across devices, configure Fast Note Sync under **Settings → Data Output → Chapter Snapshot Source**. A retained journey reference does not guarantee the snapshot text still exists. Export versions you need to keep and back them up separately.
+#### Plugin Data Backup, Bulk Initial Backup & Latest Chapter Sync
+
+When the **Object Storage (OSS / R2 / S3)** provider is selected, the following optional capabilities are available (cloud snapshots and backups do not replace full-vault sync and can coexist with your sync service):
+
+- **Encrypted Plugin Data Backup, Auto-Sync & Restore**: Back up writing statistics, sticky notes, plugin settings, core story documents, custom proofreading dictionaries, and other workspace Markdown documents on a schedule, on app background, or manually. Restore automatically creates a local rescue backup first and supports selective module restoration; once auto-backup is enabled, optionally enable per-device **auto-sync** to merge writing stats and Writing Journey while keeping local sticky-note layouts, reviewing conflicts with snapshot-style word-level side-by-side and mobile unified diffs featuring collapsible YAML, a full-text toggle, and diff navigation (also available manually via **Check and sync important cloud data**).
+- **One-Click Bulk Chapter Backup**: Scan and encrypt unbacked-up story chapters in bulk (automatically skips unchanged files and can be cancelled anytime) to establish a cloud baseline. Trigger it from settings or via **Bulk back up story chapters to cloud**.
+- **Single-Device Latest Chapter Sync**: Optionally enable **Auto-sync latest cloud chapters on this device** (stored locally on the device, never written to `data.json`) on a single device such as mobile. On startup or resume, new and unmodified cloud chapters are pulled automatically; if local edits exist, a snapshot-style word-level side-by-side and mobile unified diff modal (with collapsible YAML, a full-text toggle, and diff navigation) lets you overwrite, save a copy, or keep local. You can also pull manually from settings or via **Review and pull latest cloud chapters**.
+
+> **Sync and Backup Scope**: Local native snapshots are available only on the device that created them; they do not sync with `data.json` or Writing Journey. To compare or restore snapshot history across devices, switch to Object Storage or Fast Note Sync under **Settings → Data & Backup → Chapter snapshots & data backup**. A retained journey reference does not guarantee the snapshot text still exists. Export versions you need to keep and back them up separately.
 
 ---
 
@@ -1282,10 +1298,10 @@ Select **Replay Mode** to browse loaded versions in save-time order. Play/pause,
 - **Mobile Exclusive**: Displays floating word count and focus timer window on mobile devices.
 - **Real-Time Updates**: Automatically updates word count and target percentage while editing; enabling the focus timer also displays elapsed focus time and session writing speed.
 - **Edge Docking & Auto-Collapse**: Dragging to left/right screen edges (≤35px) automatically collapses the widget into a subtle semi-transparent handle (opacity 0.35) without obstructing typing; click or hover expands it back.
-- **Settings Customization**: The **Data Output** settings tab is now available on mobile (while OBS remains desktop-only); adjust the **Precise Focus Judgment Threshold** slider under **Settings → Data Output → Focus Judgment** to control idle timeout detection.
+- **Settings Customization**: The **Data & Backup** settings tab is available on mobile for snapshots and cloud backups (while OBS remains desktop-only); adjust **Focus timer idle threshold** under **Settings → Word Count** to control idle timeout detection.
 
 #### How to Use
-1. Open **Plugin Settings → Data Output → Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget**, and select any of the nine stats to display. The floating widget configuration is independent from the immersive mode top bar.
+1. Open **Plugin Settings → Word Count → Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget**, and select any of the nine stats to display. The floating widget configuration is independent from the immersive mode top bar.
 2. The widget keeps the play/pause button on the left to control focus timing and shows the selected values on the right. Background colors distinguish Total, Focus, and Slack times. Stats wrap when the next value no longer fits, keeping each value on one line.
 3. Drag to left or right screen edge to trigger edge docking collapse.
 
@@ -1319,7 +1335,7 @@ Select **Replay Mode** to browse loaded versions in save-time order. Play/pause,
 5. Check **Refresh browser when scene becomes active**
 
 ##### Copy URL
-- Open **Settings → Data Output → OBS Data Overlay**, then click **Copy URL**.
+- Open **Settings → Data & Backup → OBS Data Overlay**, then click **Copy URL**.
 
 ##### Customize Display Content
 In plugin settings, you can toggle the visibility of:
@@ -1398,9 +1414,11 @@ First-line indentation is a display style and needs no manually inserted spaces.
 
 ---
 
-### Debug Mode
+### Debug Mode and Notifications
 
-On desktop, enable **Debug Mode** at the bottom of **Settings → Data Output → OBS Data Overlay** to print performance and runtime logs to the developer console. Keep it disabled during normal use; enable it temporarily when diagnosing an issue and include only relevant logs in a bug report.
+Enable **Enable Debug Mode** under **Settings → General** to print performance and runtime logs to the developer console. Keep it disabled during normal use; enable it temporarily when diagnosing an issue and include only relevant logs in a bug report.
+
+The **Show notifications** toggle on the same tab only controls routine notices; warnings, Pomodoro reminders, and critical confirmations continue to display independently when routine notices are turned off.
 
 ---
 
@@ -1448,6 +1466,9 @@ This list matches the commands currently registered by the plugin. Commands mark
 - **Rebuild Folder Word Count Cache**
 - **Reset Today's Writing Stats**
 - **Compare current chapter with snapshot**
+- **Review and pull latest cloud chapters** (available when Object Storage provider is enabled)
+- **Check and sync important cloud data** (available when Object Storage provider is enabled)
+- **Bulk back up story chapters to cloud** (available when Object Storage provider is enabled)
 - **Start/Pause Focus Time Tracking** (desktop only)
 
 ##### Foreshadowing, Timeline, Lore, and Proofreading
@@ -1499,7 +1520,7 @@ The plugin provides full feature integration across **Desktop** and **Mobile (Ph
 - **Continuous Manuscript and Auxiliary Panels**: Use manuscript and chapter status panels in Immersive Mode; snapshots, Writing Journey, and the Sticky Note List are also accessible outside it.
 
 ### Mobile (Phone & Tablet)
-- **Unified Functionality**: Phones and tablets share full mobile capabilities, including the full workbench suite, streamlined immersive & manuscript writing mode (with system status-bar hiding, left cutout clearance, and chapter status filtering), end-of-paragraph real-time word count badges, the mobile **Data Output** settings tab with an independent floating stats widget (9 configurable stats, focus timer, and edge docking/collapse), quick lookup cards (with state evolution switching), and the one-click full document copy command.
+- **Unified Functionality**: Phones and tablets share full mobile capabilities, including the full workbench suite, streamlined immersive & manuscript writing mode (with system status-bar hiding, left cutout clearance, and chapter status filtering), end-of-paragraph real-time word count badges, the mobile **Data & Backup** settings tab (snapshots and cloud backups) and the independent floating stats widget under **Word Count** (9 configurable stats, focus timer, and edge docking/collapse), quick lookup cards (with state evolution switching), and the one-click full document copy command.
 - **Responsive Layout & Interaction Adaptation**:
   - **Pinned Modal Controls & Keyboard Avoidance**: Long edit, search, and stats modals pin their headers, tabs, and action footers while scrolling only the inner content area, automatically adapting to the virtual keyboard viewport on phones.
   - **Lightweight Anchored Dropdowns**: Lore sorting, Historical Statistics filters, mobile Timeline filters, immersive panel switching, and snapshot version pickers use anchored downward single/multi-select dropdowns instead of full-screen native selectors.
@@ -1607,7 +1628,7 @@ A:
 A:
 - **Standard/Overwriting Updates**: Updating via Community Plugins or replacing `main.js` will not delete your data.
 - **Complete Reinstallation/Deletion**: If you delete the plugin directory `.obsidian/plugins/web-novel-assistant/`, plugin settings, historical statistics (daily word counts and focus heatmap data), and sticky-note contents, positions, and theme states stored in `data.json` will be deleted. Any sticky notes not separately saved as Markdown files will be lost (ordinary Markdown files in your vault are not affected).
-- **History-Only Backup (Desktop)**: If plugin settings and sticky notes are not needed, export a JSON backup from **Settings → WebNovel Assistant → Data Output → History Data Backup**, then restore it from the same location after reinstalling. Restoring replaces the current history.
+- **History-Only Backup (Desktop)**: If plugin settings and sticky notes are not needed, export a JSON backup from **Settings → WebNovel Assistant → Data & Backup → Export or Restore History Data**, then restore it from the same location after reinstalling. Restoring replaces the current history.
 - **Complete Backup (Desktop and Mobile)**: To preserve settings or sticky notes—or when using mobile—close Obsidian normally first and back up the complete `data.json` file from the plugin directory. Copy it back after reinstalling to restore settings, history, and sticky notes. Migrated `history-data.json` and `notes-data.json` files are retained only as legacy backups and are no longer updated.
 
 ### Q: Gutter word count markers hidden or misaligned when using Minimal or third-party themes?
@@ -1669,6 +1690,7 @@ A:
 ## Related Documentation
 
 - [OBS Overlay CSS Guide](OBS_OVERLAY_CSS_GUIDE_EN.md)
+- [Theme Customization Guide](THEME_CSS_GUIDE_EN.md)
 - [Full-Plugin Theme CSS Example](THEME_CSS_EXAMPLE.css)
 - [Lore Graph CSS Example](LORE_GRAPH_CSS_EXAMPLE.css)
 - [README](../README.md#english)

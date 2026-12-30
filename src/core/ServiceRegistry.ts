@@ -31,6 +31,11 @@ import type { ImmersiveReferenceManager } from '../services/ImmersiveReferenceMa
 import type { ImmersiveManuscriptManager } from '../services/ImmersiveManuscriptManager';
 import type { NativeSnapshotService } from '../services/NativeSnapshotService';
 import type { ChapterSnapshotManager } from '../services/ChapterSnapshotManager';
+import type { LocalCredentialStore } from '../services/cloud/LocalCredentialStore';
+import type { CloudSnapshotService } from '../services/cloud/CloudSnapshotService';
+import type { CloudDataBackupService } from '../services/cloud/CloudDataBackupService';
+import type { CloudChapterRelayService } from '../services/cloud/CloudChapterRelayService';
+import type { CloudDataSyncService } from '../services/cloud/CloudDataSyncService';
 
 import { Logger } from '../utils/Logger';
 
@@ -79,6 +84,11 @@ export interface ServiceMap {
 	ImmersiveManuscriptManager: ImmersiveManuscriptManager;
 	NativeSnapshotService: NativeSnapshotService;
 	ChapterSnapshotManager: ChapterSnapshotManager;
+	LocalCredentialStore: LocalCredentialStore;
+	CloudSnapshotService: CloudSnapshotService;
+	CloudDataBackupService: CloudDataBackupService;
+	CloudChapterRelayService: CloudChapterRelayService;
+	CloudDataSyncService: CloudDataSyncService;
 }
 
 /**
@@ -87,6 +97,7 @@ export interface ServiceMap {
  */
 export class ServiceRegistry {
 	private services = new Map<keyof ServiceMap, unknown>();
+	private factories = new Map<keyof ServiceMap, () => unknown>();
 
 	/**
 	 * 注册一个服务实例
@@ -94,7 +105,18 @@ export class ServiceRegistry {
 	 * @param service 服务实例
 	 */
 	register<K extends keyof ServiceMap>(key: K, service: ServiceMap[K]): void {
+		this.factories.delete(key);
 		this.services.set(key, service);
+	}
+
+	/**
+	 * 懒注册一个服务工厂，在首次 get/getOptional 时按需实例化
+	 * @param key 服务的唯一标识符
+	 * @param factory 服务创建工厂
+	 */
+	registerLazy<K extends keyof ServiceMap>(key: K, factory: () => ServiceMap[K]): void {
+		this.services.delete(key);
+		this.factories.set(key, factory);
 	}
 
 	/**
@@ -104,19 +126,43 @@ export class ServiceRegistry {
 	 * @throws 如果服务未找到，抛出异常
 	 */
 	get<K extends keyof ServiceMap>(key: K): ServiceMap[K] {
-		const service = this.services.get(key);
-		if (!service) {
-			throw new Error(`Service '${key}' not found in registry`);
+		if (this.services.has(key)) {
+			return this.services.get(key) as ServiceMap[K];
 		}
-		return service as ServiceMap[K];
+		const factory = this.factories.get(key);
+		if (factory) {
+			const instance = factory() as ServiceMap[K];
+			this.services.set(key, instance);
+			this.factories.delete(key);
+			return instance;
+		}
+		throw new Error(`Service '${key}' not found in registry`);
 	}
 
 	/**
-	 * 获取一个可选的服务实例
+	 * 获取一个可选的服务实例（若为懒注册则触发实例化）
 	 * @param key 服务的唯一标识符
 	 * @returns 服务实例，如果未找到则返回 undefined
 	 */
 	getOptional<K extends keyof ServiceMap>(key: K): ServiceMap[K] | undefined {
+		if (this.services.has(key)) {
+			return this.services.get(key) as ServiceMap[K];
+		}
+		const factory = this.factories.get(key);
+		if (factory) {
+			const instance = factory() as ServiceMap[K];
+			this.services.set(key, instance);
+			this.factories.delete(key);
+			return instance;
+		}
+		return undefined;
+	}
+
+	/**
+	 * 仅获取已实例化的服务，不触发懒注册工厂创建
+	 * 主要用于卸载/清理阶段，避免为销毁而新建从未使用的服务
+	 */
+	getIfInstantiated<K extends keyof ServiceMap>(key: K): ServiceMap[K] | undefined {
 		return this.services.get(key) as ServiceMap[K] | undefined;
 	}
 
@@ -125,14 +171,15 @@ export class ServiceRegistry {
 	 * @param key 服务的唯一标识符
 	 */
 	has(key: keyof ServiceMap): boolean {
-		return this.services.has(key);
+		return this.services.has(key) || this.factories.has(key);
 	}
 
 	/**
-	 * 清空所有注册的服务
+	 * 清空所有注册的服务与懒工厂
 	 */
 	clear(): void {
 		this.services.clear();
+		this.factories.clear();
 	}
 
 	/**

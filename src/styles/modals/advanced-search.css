@@ -90,7 +90,7 @@
 	word-break: break-all;
 	padding: 4px;
 	border-radius: 4px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.2s ease;
 }
 
@@ -120,7 +120,7 @@
 
 .wn-advanced-search-load-more {
 	font-size: 0.85em;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 
@@ -144,7 +144,7 @@
 
 
 .wn-advanced-search-tree-arrow {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	width: 18px;
 	display: inline-block;
 	user-select: none;

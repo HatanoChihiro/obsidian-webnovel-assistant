@@ -24,7 +24,7 @@
 	padding: 0;
 	border: 1px solid transparent;
 	border-radius: 4px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	color: var(--text-muted);
 	display: flex;
 	align-items: center;

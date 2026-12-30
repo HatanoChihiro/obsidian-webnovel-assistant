@@ -12,7 +12,7 @@ body .wn-corkboard-grid .wn-task-card .wn-task-card-header-right button.wn-task-
 	border-radius: 4px;
 	border: 1px solid transparent;
 	color: var(--text-normal);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	margin-right: 0;
 	white-space: nowrap;
 	flex-shrink: 0;
@@ -81,7 +81,7 @@ body:is(.is-phone, .is-tablet) .wn-corkboard-grid .wn-task-card .wn-task-card-he
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	user-select: none;
 	transition: background 0.15s ease, opacity 0.15s ease;
 	box-sizing: border-box;

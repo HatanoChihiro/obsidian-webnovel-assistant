@@ -6,24 +6,26 @@ import { Logger } from '../utils/Logger';
 export class SerializedWriter {
 	private queue: Promise<void> = Promise.resolve();
 	private pendingCount: number = 0;
-	private explicitDirty: boolean = false;
+	private dirtyVersion: number = 0;
+	private cleanedVersion: number = 0;
 
 	/**
 	 * Enqueue an async operation to execute after all prior operations complete.
 	 * Supports generic return types: the returned promise resolves to the operation's result.
 	 */
 	enqueue<T = void>(operation: () => Promise<T>): Promise<T> {
+		const versionAtStart = this.dirtyVersion;
 		this.pendingCount++;
 		const resultPromise = this.queue.then(async () => {
 			try {
 				const result = await operation();
+				this.cleanedVersion = Math.max(this.cleanedVersion, versionAtStart);
 				return result;
 			} catch (err) {
 				Logger.error('[SerializedWriter] Operation failed:', err);
 				throw err;
 			} finally {
 				this.pendingCount--;
-				this.explicitDirty = false;
 			}
 		});
 		// [设计说明] 用 .then(() => {}) 将 queue 链与 resultPromise 的错误解耦。
@@ -35,12 +37,12 @@ export class SerializedWriter {
 
 	/** Mark as needing write (without immediately enqueuing) */
 	markDirty(): void {
-		this.explicitDirty = true;
+		this.dirtyVersion++;
 	}
 
 	/** Check if there are pending changes */
 	isDirty(): boolean {
-		return this.pendingCount > 0 || this.explicitDirty;
+		return this.pendingCount > 0 || this.dirtyVersion > this.cleanedVersion;
 	}
 
 	/** Wait for all queued operations to complete */

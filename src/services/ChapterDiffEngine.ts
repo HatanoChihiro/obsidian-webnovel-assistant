@@ -77,6 +77,8 @@ export interface ChapterDiffResult {
 export interface DiffComputeOptions {
 	maxCharsForFineDiff?: number;
 	isCancelled?: () => boolean;
+	skipYamlDiff?: boolean;
+	fastReplay?: boolean;
 }
 
 interface ParagraphProfile {
@@ -583,18 +585,63 @@ export class ChapterDiffEngine {
 			throw new Error('Diff computation cancelled');
 		}
 
-		// Yield immediately to event loop before heavy computation
-		await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-		if (options.isCancelled?.()) {
-			throw new Error('Diff computation cancelled');
+		// 1. 分离 YAML 与正文
+		const leftPart = this.splitFrontmatterAndBody(leftRaw);
+		const rightPart = this.splitFrontmatterAndBody(rightRaw);
+
+		if (options.skipYamlDiff && leftPart.body === rightPart.body) {
+			return {
+				hasDifferences: false,
+				rows: leftPart.body.length > 0
+					? [{ id: 1, type: 'unchanged', leftLines: [leftPart.body], rightLines: [leftPart.body] }]
+					: []
+			};
 		}
 
-		let fineDiffBudget = options.maxCharsForFineDiff ?? DEFAULT_MAX_CHARS_FOR_FINE_DIFF;
+		// 2. 正文按物理非空行（包含末尾分隔空行）进行切割，并先做 O(N) 首尾公共段落裁剪
+		const leftLines = this.splitParagraphBlocks(leftPart.body);
+		const rightLines = this.splitParagraphBlocks(rightPart.body);
+		const minParagraphCount = Math.min(leftLines.length, rightLines.length);
+		let commonPrefix = 0;
+		while (commonPrefix < minParagraphCount && leftLines[commonPrefix] === rightLines[commonPrefix]) {
+			commonPrefix++;
+		}
+		let commonSuffix = 0;
+		while (
+			commonSuffix < minParagraphCount - commonPrefix
+			&& leftLines[leftLines.length - 1 - commonSuffix] === rightLines[rightLines.length - 1 - commonSuffix]
+		) {
+			commonSuffix++;
+		}
+		const midLeftLines = leftLines.slice(commonPrefix, leftLines.length - commonSuffix);
+		const midRightLines = rightLines.slice(commonPrefix, rightLines.length - commonSuffix);
+		const isSmallFastReplay = Boolean(
+			options.fastReplay
+			&& midLeftLines.length + midRightLines.length <= 8
+		);
+
+		if (!isSmallFastReplay) {
+			// Yield immediately to event loop before heavy computation
+			await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+			if (options.isCancelled?.()) {
+				throw new Error('Diff computation cancelled');
+			}
+		}
+
+		let fineDiffBudget = options.maxCharsForFineDiff
+			?? (options.fastReplay ? 4000 : DEFAULT_MAX_CHARS_FOR_FINE_DIFF);
+		const fineBudgetMs = options.fastReplay ? 80 : 3000;
+		const finePerCallTimeoutMs = options.fastReplay ? 60 : 2000;
 		let fineDeadline: number | undefined;
 		const fineDiff = (left: string, right: string) => {
-			fineDeadline ??= Date.now() + 3000;
+			if (options.fastReplay && left.length + right.length <= 400) {
+				if (options.isCancelled?.()) return Promise.resolve(undefined);
+				return Promise.resolve(Diff.diffChars(left, right));
+			}
+			fineDeadline ??= Date.now() + fineBudgetMs;
 			return Date.now() >= fineDeadline || options.isCancelled?.()
-				? Promise.resolve(undefined) : this.fineDiff(left, right, Math.min(2000, fineDeadline - Date.now()));
+				? Promise.resolve(undefined)
+				: this.fineDiff(left, right, Math.min(finePerCallTimeoutMs, fineDeadline - Date.now()));
 		};
 
 		const computeFineDiffWithTrim = async (
@@ -664,12 +711,8 @@ export class ChapterDiffEngine {
 			return { charDiff, exceedsLimit: false };
 		};
 
-		// 1. 分离 YAML 与正文
-		const leftPart = this.splitFrontmatterAndBody(leftRaw);
-		const rightPart = this.splitFrontmatterAndBody(rightRaw);
-
 		let yamlDiff: YamlDiffResult | undefined;
-		if (leftPart.yaml !== null || rightPart.yaml !== null) {
+		if (!options.skipYamlDiff && (leftPart.yaml !== null || rightPart.yaml !== null)) {
 			const lYaml = leftPart.yaml ?? '';
 			const rYaml = rightPart.yaml ?? '';
 			const lineDiffs = await new Promise<DiffChange[] | undefined>(resolve => {
@@ -684,86 +727,184 @@ export class ChapterDiffEngine {
 			};
 		}
 
-		// 2. 正文按物理非空行（包含末尾分隔空行）进行切割
-		const leftLines = this.splitParagraphBlocks(leftPart.body);
-		const rightLines = this.splitParagraphBlocks(rightPart.body);
-
-		// 3. 使用 diffArrays 对段落行进行最长公共子序列（LCS）对齐
-		const arrayDiffs = await new Promise<Diff.ArrayChange<string>[] | undefined>(resolve => {
-			Diff.diffArrays(leftLines, rightLines, { timeout: 100, maxEditLength: 2000, callback: resolve });
-		}) ?? [
-			{ value: leftLines, removed: true, added: false, count: leftLines.length },
-			{ value: rightLines, added: true, removed: false, count: rightLines.length }
-		];
-
 		const rows: AlignedDiffRow[] = [];
 		let rowIdCounter = 1;
 		let hasBodyDifferences = false;
 
-		let i = 0;
-		while (i < arrayDiffs.length) {
-			if (options.isCancelled?.()) {
-				throw new Error('Diff computation cancelled');
-			}
-			if (i > 0 && i % 25 === 0) {
-				await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-			}
-
-			const current = arrayDiffs[i];
-
-			if (!current.added && !current.removed) {
-				for (const line of current.value) {
+		if (commonPrefix > 0) {
+			if (options.fastReplay) {
+				const prefixBlock = leftLines.slice(0, commonPrefix).join('');
+				rows.push({
+					id: rowIdCounter++,
+					type: 'unchanged',
+					leftLines: [prefixBlock],
+					rightLines: [prefixBlock]
+				});
+			} else {
+				for (let p = 0; p < commonPrefix; p++) {
 					rows.push({
 						id: rowIdCounter++,
 						type: 'unchanged',
-						leftLines: [line],
-						rightLines: [line]
+						leftLines: [leftLines[p]],
+						rightLines: [leftLines[p]]
 					});
 				}
-				i++;
-				continue;
 			}
+		}
 
+		// 3. 仅对裁剪后的中间变动区间执行对齐
+		if (options.fastReplay && midLeftLines.length === 1 && midRightLines.length === 1) {
 			hasBodyDifferences = true;
-
-			const remLines: string[] = [];
-			const addLines: string[] = [];
-			while (i < arrayDiffs.length && (arrayDiffs[i].added || arrayDiffs[i].removed)) {
-				if (arrayDiffs[i].removed) {
-					remLines.push(...arrayDiffs[i].value);
-				} else if (arrayDiffs[i].added) {
-					addLines.push(...arrayDiffs[i].value);
-				}
-				i++;
+			const leftText = midLeftLines[0];
+			const rightText = midRightLines[0];
+			const { charDiff, exceedsLimit } = await computeFineDiffWithTrim(leftText, rightText);
+			rows.push({
+				id: rowIdCounter++,
+				type: 'modified',
+				leftLines: midLeftLines,
+				rightLines: midRightLines,
+				exceedsLimit,
+				charDiff
+			});
+		} else if (midLeftLines.length > 0 && midRightLines.length === 0) {
+			hasBodyDifferences = true;
+			for (const line of midLeftLines) {
+				rows.push({
+					id: rowIdCounter++,
+					type: 'deleted',
+					leftLines: [line],
+					rightLines: []
+				});
 			}
+		} else if (midLeftLines.length === 0 && midRightLines.length > 0) {
+			hasBodyDifferences = true;
+			for (const line of midRightLines) {
+				rows.push({
+					id: rowIdCounter++,
+					type: 'added',
+					leftLines: [],
+					rightLines: [line]
+				});
+			}
+		} else if (midLeftLines.length > 0 || midRightLines.length > 0) {
+			const arrayDiffs = await new Promise<Diff.ArrayChange<string>[] | undefined>(resolve => {
+				Diff.diffArrays(midLeftLines, midRightLines, { timeout: 100, maxEditLength: 2000, callback: resolve });
+			}) ?? [
+				{ value: midLeftLines, removed: true, added: false, count: midLeftLines.length },
+				{ value: midRightLines, added: true, removed: false, count: midRightLines.length }
+			];
 
-			const alignedOps = await this.alignChangedBlock(remLines, addLines, options.isCancelled);
-			for (let k = 0; k < alignedOps.length; k++) {
-				if (k > 0 && k % 25 === 0) {
+			let i = 0;
+			while (i < arrayDiffs.length) {
+				if (options.isCancelled?.()) {
+					throw new Error('Diff computation cancelled');
+				}
+				if (i > 0 && i % 25 === 0) {
 					await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-					if (options.isCancelled?.()) {
-						throw new Error('Diff computation cancelled');
+				}
+
+				const current = arrayDiffs[i];
+
+				if (!current.added && !current.removed) {
+					for (const line of current.value) {
+						rows.push({
+							id: rowIdCounter++,
+							type: 'unchanged',
+							leftLines: [line],
+							rightLines: [line]
+						});
+					}
+					i++;
+					continue;
+				}
+
+				hasBodyDifferences = true;
+
+				const remLines: string[] = [];
+				const addLines: string[] = [];
+				while (i < arrayDiffs.length && (arrayDiffs[i].added || arrayDiffs[i].removed)) {
+					if (arrayDiffs[i].removed) {
+						remLines.push(...arrayDiffs[i].value);
+					} else if (arrayDiffs[i].added) {
+						addLines.push(...arrayDiffs[i].value);
+					}
+					i++;
+				}
+
+				const skipHeavyAlign = Boolean(
+					options.fastReplay
+					&& (remLines.length * addLines.length > 64 || remLines.length + addLines.length > 16)
+				);
+				if (skipHeavyAlign) {
+					for (const line of remLines) {
+						rows.push({
+							id: rowIdCounter++,
+							type: 'deleted',
+							leftLines: [line],
+							rightLines: []
+						});
+					}
+					for (const line of addLines) {
+						rows.push({
+							id: rowIdCounter++,
+							type: 'added',
+							leftLines: [],
+							rightLines: [line]
+						});
+					}
+					continue;
+				}
+
+				const alignedOps = await this.alignChangedBlock(remLines, addLines, options.isCancelled);
+				for (let k = 0; k < alignedOps.length; k++) {
+					if (k > 0 && k % 25 === 0) {
+						await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+						if (options.isCancelled?.()) {
+							throw new Error('Diff computation cancelled');
+						}
+					}
+					const op = alignedOps[k];
+					if (op.type === 'deleted' || op.type === 'added') {
+						rows.push({
+							id: rowIdCounter++,
+							type: op.type,
+							leftLines: op.leftLines,
+							rightLines: op.rightLines
+						});
+					} else {
+						const leftText = op.leftLines.join('');
+						const rightText = op.rightLines.join('');
+						const { charDiff, exceedsLimit } = await computeFineDiffWithTrim(leftText, rightText);
+						rows.push({
+							id: rowIdCounter++,
+							type: op.type,
+							leftLines: op.leftLines,
+							rightLines: op.rightLines,
+							exceedsLimit,
+							charDiff
+						});
 					}
 				}
-				const op = alignedOps[k];
-				if (op.type === 'deleted' || op.type === 'added') {
+			}
+		}
+
+		if (commonSuffix > 0) {
+			const suffixStart = leftLines.length - commonSuffix;
+			if (options.fastReplay) {
+				const suffixBlock = leftLines.slice(suffixStart).join('');
+				rows.push({
+					id: rowIdCounter++,
+					type: 'unchanged',
+					leftLines: [suffixBlock],
+					rightLines: [suffixBlock]
+				});
+			} else {
+				for (let s = suffixStart; s < leftLines.length; s++) {
 					rows.push({
 						id: rowIdCounter++,
-						type: op.type,
-						leftLines: op.leftLines,
-						rightLines: op.rightLines
-					});
-				} else {
-					const leftText = op.leftLines.join('');
-					const rightText = op.rightLines.join('');
-					const { charDiff, exceedsLimit } = await computeFineDiffWithTrim(leftText, rightText);
-					rows.push({
-						id: rowIdCounter++,
-						type: op.type,
-						leftLines: op.leftLines,
-						rightLines: op.rightLines,
-						exceedsLimit,
-						charDiff
+						type: 'unchanged',
+						leftLines: [leftLines[s]],
+						rightLines: [leftLines[s]]
 					});
 				}
 			}

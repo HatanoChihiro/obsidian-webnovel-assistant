@@ -1,8 +1,12 @@
 /* Chapter Snapshot Comparison Floating Panel */
 
-.wn-snapshot-panel {
+.wn-snapshot-panel,
+.wn-cloud-diff-host {
 	--wn-snapshot-added-bg: color-mix(in srgb, var(--text-success) 8%, var(--background-primary));
 	--wn-snapshot-deleted-bg: color-mix(in srgb, var(--text-error) 8%, var(--background-primary));
+}
+
+.wn-snapshot-panel {
 	position: fixed;
 	top: 50%;
 	left: 50%;
@@ -40,7 +44,7 @@
 	padding: 8px 12px;
 	background-color: var(--background-secondary);
 	border-bottom: 1px solid var(--background-modifier-border);
-	cursor: move;
+	cursor: var(--wn-cursor-move, move);
 	touch-action: none;
 	user-select: none;
 }
@@ -85,7 +89,7 @@
 	background-color: var(--interactive-normal);
 	color: var(--text-normal);
 	border: 1px solid var(--background-modifier-border);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-snapshot-header-actions button:hover {
@@ -159,7 +163,7 @@
 	min-height: 28px;
 	font-size: var(--font-ui-smaller);
 	padding: 4px 8px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-snapshot-toolbar-actions {
@@ -174,7 +178,7 @@
 .wn-snapshot-toolbar-actions button {
 	font-size: var(--font-ui-smaller);
 	padding: 4px 8px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-snapshot-toolbar-actions button:focus-visible,
@@ -240,7 +244,7 @@
 	flex: 1;
 	min-width: 80px;
 	height: 20px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-snapshot-replay-info {
@@ -249,12 +253,10 @@
 	white-space: nowrap;
 }
 
-.wn-snapshot-replay-speed-btn.is-active,
-.wn-snapshot-replay-speed-btn[aria-pressed="true"] {
-	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
-	color: var(--text-normal);
-	border: 1px solid var(--interactive-accent);
-	font-weight: 600;
+.wn-snapshot-replay-speed-group button.wn-single-select-trigger {
+	min-width: 60px;
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
 }
 
 .wn-snapshot-replay-body {
@@ -299,7 +301,7 @@
 	align-items: center;
 	gap: 6px;
 	padding: 4px 8px;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	font-family: var(--font-interface);
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
@@ -401,26 +403,32 @@
 }
 
 .wn-snapshot-panel .wn-snapshot-row.is-current-diff,
-.wn-snapshot-panel .wn-snapshot-yaml-line.is-current-diff {
+.wn-snapshot-panel .wn-snapshot-yaml-line.is-current-diff,
+.wn-cloud-diff-host .wn-snapshot-row.is-current-diff,
+.wn-cloud-diff-host .wn-snapshot-yaml-line.is-current-diff {
 	background-color: var(--wn-accent-light, color-mix(in srgb, var(--interactive-accent) 15%, transparent));
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: -2px;
 }
 
 .wn-snapshot-panel .wn-diff-ins.is-current-diff,
-.wn-snapshot-panel .wn-diff-del.is-current-diff {
+.wn-snapshot-panel .wn-diff-del.is-current-diff,
+.wn-cloud-diff-host .wn-diff-ins.is-current-diff,
+.wn-cloud-diff-host .wn-diff-del.is-current-diff {
 	outline: 1px solid var(--interactive-accent);
 	outline-offset: 1px;
 }
 
 /* In-text character highlights */
-.wn-snapshot-panel .wn-diff-ins {
+.wn-snapshot-panel .wn-diff-ins,
+.wn-cloud-diff-host .wn-diff-ins {
 	background-color: var(--wn-snapshot-added-bg);
 	color: var(--text-normal);
 	text-decoration: underline;
 }
 
-.wn-snapshot-panel .wn-diff-del {
+.wn-snapshot-panel .wn-diff-del,
+.wn-cloud-diff-host .wn-diff-del {
 	background-color: var(--wn-snapshot-deleted-bg);
 	color: var(--text-normal);
 	text-decoration: line-through;
@@ -455,7 +463,7 @@ button.wn-writing-journey-btn-snapshot.mod-cta {
 	background-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary));
 	color: var(--text-normal);
 	border: 1px solid var(--interactive-accent);
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writing-journey-btn-snapshot.mod-cta:hover {
@@ -476,16 +484,19 @@ body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writin
 }
 
 .wn-snapshot-toolbar-actions button:disabled {
-	cursor: default;
+	cursor: var(--wn-cursor-default, default);
 	opacity: 0.5;
 }
 
-.wn-snapshot-panel.is-unified-view .wn-snapshot-row {
+.wn-snapshot-panel.is-unified-view .wn-snapshot-row,
+.wn-cloud-diff-host.is-unified-view .wn-snapshot-row {
 	grid-template-columns: 24px minmax(0, 1fr);
 }
 
 .wn-snapshot-panel.is-unified-view .wn-snapshot-side-unified,
-.wn-snapshot-panel.is-unified-view .wn-snapshot-limit-notice {
+.wn-snapshot-panel.is-unified-view .wn-snapshot-limit-notice,
+.wn-cloud-diff-host.is-unified-view .wn-snapshot-side-unified,
+.wn-cloud-diff-host.is-unified-view .wn-snapshot-limit-notice {
 	grid-column: 2;
 }
 
@@ -494,6 +505,8 @@ body .wn-writing-journey-board .wn-writing-journey-item-actions button.wn-writin
 }
 
 .wn-snapshot-panel.is-unified-view .is-whole-rewrite .wn-diff-del,
-.wn-snapshot-panel.is-unified-view .is-whole-rewrite .wn-diff-ins {
+.wn-snapshot-panel.is-unified-view .is-whole-rewrite .wn-diff-ins,
+.wn-cloud-diff-host.is-unified-view .is-whole-rewrite .wn-diff-del,
+.wn-cloud-diff-host.is-unified-view .is-whole-rewrite .wn-diff-ins {
 	display: block;
 }

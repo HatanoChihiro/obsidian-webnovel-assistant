@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showWarningNotice } from '../services/PluginNoticeService';
 import type { App, WorkspaceLeaf, TFile } from 'obsidian';
 import { setIcon, setTooltip } from 'obsidian';
 import {
@@ -534,7 +534,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 			e.stopPropagation();
 			const timelineFile = this.manager.getTimelineFile(folder);
 			if (!timelineFile) {
-				showPluginNotice(t('common.file-not-found', { name: this.getWatchFileName() }));
+				showWarningNotice(t('common.file-not-found', { name: this.getWatchFileName() }));
 				return;
 			}
 			const fileContent = await this.app.vault.cachedRead(timelineFile);
@@ -638,7 +638,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 									const searchText = it.origin || it.description || '';
 									await this.openFileWithSmartLocate(file, searchText);
 								}
-								else showPluginNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(chapterName) }));
+								else showWarningNotice(t('common.file-not-found', { name: ChapterSorter.extractWikilinkDisplay(chapterName) }));
 							} catch (e) { console.error(e); }
 						})();
 					};

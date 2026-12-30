@@ -502,4 +502,42 @@ describe('MobileFloatingStats lifecycle & icon caching', () => {
 
 		stats.unload();
 	});
+
+	it('mounts into the main workspace document even when toggled from a separate mobile settings document', () => {
+		const workspaceWin = new FakeWindow();
+		workspaceWin.innerWidth = 384;
+		workspaceWin.innerHeight = 792;
+		const workspaceDoc = new FakeDocument(workspaceWin);
+
+		const settingsWin = new FakeWindow();
+		settingsWin.innerWidth = 384;
+		settingsWin.innerHeight = 792;
+		const settingsDoc = new FakeDocument(settingsWin);
+
+		// Simulate new Obsidian Mobile where Settings runs in its own activeDocument
+		setGlobals(settingsWin, settingsDoc);
+		const appWithWorkspaceDoc = {
+			workspace: {
+				containerEl: { ownerDocument: workspaceDoc },
+				getActiveViewOfType: vi.fn().mockReturnValue(null)
+			}
+		} as unknown as App;
+
+		const plugin = createPluginFixture({
+			settings: {
+				mobileFloatingStatsState: { x: 20, y: 100 }
+			}
+		});
+		const stats = new MobileFloatingStats(appWithWorkspaceDoc, plugin);
+		stats.load();
+
+		const internal = stats as unknown as PrivateStatsAccess;
+		expect(internal.containerEl).not.toBeNull();
+		expect(internal.ownerDocument).toBe(workspaceDoc);
+		expect(internal.ownerWindow).toBe(workspaceWin);
+		expect(workspaceDoc.body.children).toContain(internal.containerEl);
+		expect(settingsDoc.body.children).not.toContain(internal.containerEl);
+
+		stats.unload();
+	});
 });

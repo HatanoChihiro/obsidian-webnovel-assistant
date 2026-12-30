@@ -7,6 +7,8 @@ import {
 	type FastNoteSyncConnectionResult,
 	type FastNoteSyncResolvedConfig
 } from './FastNoteSyncSnapshotClient';
+import type { CloudSnapshotService } from './cloud/CloudSnapshotService';
+import type { LocalCredentialStore } from './cloud/LocalCredentialStore';
 import { Logger } from '../utils/Logger';
 
 export type NativeSnapshotRef = ChapterSnapshotRef;
@@ -119,6 +121,9 @@ export function matchesSnapshotRefScope(
 	if (ref.provider === 'file-recovery') {
 		return ref.deviceId === scope.deviceId && ref.dbName === scope.dbName;
 	}
+	if (ref.provider === 'cloud-s3') {
+		return scope.deviceId === 'cloud-s3' && scope.dbName.endsWith(`:${ref.bucket}:${ref.prefix}`);
+	}
 	return scope.deviceId === 'fast-note-sync' && scope.dbName.endsWith(`:${ref.vault}`);
 }
 
@@ -173,6 +178,8 @@ export class NativeSnapshotService {
 	private app: App;
 	private getSnapshotSettings?: () => SnapshotSettings | undefined;
 	private cloudClient: FastNoteSyncSnapshotClient;
+	private cloudSnapshotService?: CloudSnapshotService;
+	private credentialStore?: LocalCredentialStore;
 	private deviceIdCache: string | null = null;
 	private isDestroyed = false;
 	private pendingWrites = new Set<Promise<unknown>>();
@@ -180,16 +187,26 @@ export class NativeSnapshotService {
 	constructor(
 		app: App,
 		getSnapshotSettings?: () => SnapshotSettings | undefined,
-		cloudClient?: FastNoteSyncSnapshotClient
+		cloudClient?: FastNoteSyncSnapshotClient,
+		cloudSnapshotService?: CloudSnapshotService,
+		credentialStore?: LocalCredentialStore
 	) {
 		this.app = app;
 		this.getSnapshotSettings = getSnapshotSettings;
 		this.cloudClient = cloudClient ?? new FastNoteSyncSnapshotClient();
+		this.cloudSnapshotService = cloudSnapshotService;
+		this.credentialStore = credentialStore;
+	}
+
+	public getCloudSnapshotService(): CloudSnapshotService | undefined {
+		return this.cloudSnapshotService;
 	}
 
 	public getActiveProvider(): SnapshotProviderType {
-		const settings = this.getSnapshotSettings?.();
-		return settings?.provider === 'fast-note-sync' ? 'fast-note-sync' : 'file-recovery';
+		const provider = this.getSnapshotSettings?.()?.provider;
+		if (provider === 'fast-note-sync') return 'fast-note-sync';
+		if (provider === 'cloud-s3') return 'cloud-s3';
+		return 'file-recovery';
 	}
 
 	private getDefaultVaultName(): string {
@@ -200,13 +217,32 @@ export class NativeSnapshotService {
 		return '';
 	}
 
+	public migrateLegacyFastNoteSyncToken(onMigrated?: () => void): boolean {
+		const raw = this.getSnapshotSettings?.()?.fastNoteSync;
+		const legacyToken = raw?.apiToken?.trim() ?? '';
+		if (!this.credentialStore || !legacyToken) return false;
+		if (!this.credentialStore.getFastNoteSyncApiToken()) {
+			this.credentialStore.saveFastNoteSyncApiToken(legacyToken);
+		}
+		if (raw) {
+			raw.apiToken = '';
+		}
+		onMigrated?.();
+		return true;
+	}
+
 	public getResolvedCloudConfig(override?: FastNoteSyncSnapshotSettings): FastNoteSyncResolvedConfig | null {
 		const raw = override ?? this.getSnapshotSettings?.()?.fastNoteSync;
-		return resolveFastNoteSyncConfig(raw, this.getDefaultVaultName());
+		if (!override) {
+			this.migrateLegacyFastNoteSyncToken();
+		}
+		const secretToken = override?.apiToken?.trim() || this.credentialStore?.getFastNoteSyncApiToken() || '';
+		return resolveFastNoteSyncConfig(raw, this.getDefaultVaultName(), secretToken);
 	}
 
 	public clearCloudCache(): void {
 		this.cloudClient.clearCache();
+		this.cloudSnapshotService?.clearCache();
 	}
 
 	public async testCloudConnection(override?: FastNoteSyncSnapshotSettings): Promise<FastNoteSyncConnectionResult> {
@@ -306,7 +342,32 @@ export class NativeSnapshotService {
 	 * 检查当前激活快照源的能力状态
 	 */
 	public checkStatus(): NativeSnapshotAvailability {
-		if (this.getActiveProvider() === 'fast-note-sync') {
+		const activeProvider = this.getActiveProvider();
+		if (activeProvider === 'cloud-s3') {
+			if (!this.cloudSnapshotService) {
+				return {
+					status: 'not-configured',
+					provider: 'cloud-s3',
+					reason: 'Cloud S3 snapshot service is unavailable'
+				};
+			}
+			const availability = this.cloudSnapshotService.getAvailability();
+			if (!availability.ok) {
+				return {
+					status: 'not-configured',
+					provider: 'cloud-s3',
+					reason: availability.reason
+				};
+			}
+			return {
+				status: 'available',
+				provider: 'cloud-s3',
+				dbName: `cloud-s3:${availability.config.endpoint}:${availability.config.bucket}:${availability.config.prefix}`,
+				deviceId: 'cloud-s3'
+			};
+		}
+
+		if (activeProvider === 'fast-note-sync') {
 			const config = this.getResolvedCloudConfig();
 			if (!config) {
 				return {
@@ -421,6 +482,15 @@ export class NativeSnapshotService {
 		preloadedList?: readonly NativeSnapshotMeta[]
 	): Promise<{ meta: NativeSnapshotMeta; text: string; exactMatch: boolean } | null> {
 		if (this.isDestroyed) return null;
+		if (this.getActiveProvider() === 'cloud-s3') {
+			if (!this.cloudSnapshotService) return null;
+			return this.cloudSnapshotService.resolveSnapshotByTimeAndDigest(
+				path,
+				targetTs,
+				expectedDigest ?? '',
+				preloadedList
+			);
+		}
 		const config = this.getResolvedCloudConfig();
 		if (!config) return null;
 
@@ -514,7 +584,15 @@ export class NativeSnapshotService {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
 
-		if (this.getActiveProvider() === 'fast-note-sync') {
+		const activeProvider = this.getActiveProvider();
+		if (activeProvider === 'cloud-s3') {
+			if (!this.cloudSnapshotService) {
+				throw new Error('Cloud S3 snapshot service is unavailable');
+			}
+			return this.cloudSnapshotService.saveSnapshot(path, frozenContent);
+		}
+
+		if (activeProvider === 'fast-note-sync') {
 			const config = this.getResolvedCloudConfig();
 			if (!config) {
 				throw new Error('Fast Note Sync snapshot provider is not configured');
@@ -685,6 +763,13 @@ export class NativeSnapshotService {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
 
+		if (ref.provider === 'cloud-s3') {
+			if (!this.cloudSnapshotService) {
+				throw new Error('Cloud S3 snapshot service is unavailable');
+			}
+			return this.cloudSnapshotService.readSnapshot(ref);
+		}
+
 		if (ref.provider === 'fast-note-sync') {
 			if (typeof ref.ts !== 'number' || !Number.isFinite(ref.ts) || ref.ts <= 0) {
 				throw new Error(`Invalid cloud snapshot reference timestamp: ${ref.ts}`);
@@ -774,7 +859,15 @@ export class NativeSnapshotService {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
 
-		if (this.getActiveProvider() === 'fast-note-sync') {
+		const activeProvider = this.getActiveProvider();
+		if (activeProvider === 'cloud-s3') {
+			if (!this.cloudSnapshotService) {
+				throw new Error('Cloud S3 snapshot service is unavailable');
+			}
+			return this.cloudSnapshotService.readSnapshotByKey(key, expectedPath, expectedTs);
+		}
+
+		if (activeProvider === 'fast-note-sync') {
 			const config = this.getResolvedCloudConfig();
 			if (!config) {
 				throw new Error('Fast Note Sync snapshot provider is not configured');
@@ -820,7 +913,15 @@ export class NativeSnapshotService {
 			throw new Error('NativeSnapshotService is destroyed or shutting down');
 		}
 
-		if (this.getActiveProvider() === 'fast-note-sync') {
+		const activeProvider = this.getActiveProvider();
+		if (activeProvider === 'cloud-s3') {
+			if (!this.cloudSnapshotService) {
+				return [];
+			}
+			return this.cloudSnapshotService.listSnapshotsForPath(path, limit);
+		}
+
+		if (activeProvider === 'fast-note-sync') {
 			const config = this.getResolvedCloudConfig();
 			if (!config) {
 				return [];

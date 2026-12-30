@@ -2,7 +2,7 @@
 
 /* Match marks with 4 distinct underline styles (not relying solely on color) */
 .wn-proofreading-match {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.15s ease;
 }
 
@@ -171,7 +171,7 @@ body .wn-proofreading-popover button.wn-proofreading-action-btn {
 	font-family: var(--font-interface);
 	font-size: 0.9em;
 	font-weight: 600;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -192,7 +192,7 @@ body .wn-proofreading-popover button.wn-proofreading-dismiss-btn {
 	font-family: var(--font-interface);
 	font-size: 0.9em;
 	font-weight: 400;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -272,7 +272,7 @@ body:is(.is-phone, .is-tablet) .wn-proofreading-popover .wn-proofreading-popover
 }
 
 .wn-proofreading-ignored-remove-btn {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	color: var(--text-muted);
 	font-weight: bold;
 	padding: 0 4px;

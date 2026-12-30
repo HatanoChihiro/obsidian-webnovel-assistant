@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type { App, EventRef, WorkspaceLeaf } from 'obsidian';
 import { MarkdownView, TFile } from 'obsidian';
 import type { EditorView } from '@codemirror/view';
@@ -1221,7 +1221,7 @@ export class ImmersiveManuscriptController {
 					await (currentView as unknown as { save: () => Promise<void> }).save();
 				} catch (saveError) {
 					Logger.error('[ImmersiveManuscriptController] 切换章节前保存当前章节失败:', saveError);
-					showPluginNotice(t('immersive.manuscript-save-failed'));
+					showWarningNotice(t('immersive.manuscript-save-failed'));
 					this.pendingSwitchRequest = null;
 					return;
 				}
@@ -1244,7 +1244,7 @@ export class ImmersiveManuscriptController {
 				await this.mainLeaf.openFile(request.file, { active: true, state: { mode: 'source' } });
 			} catch (openError) {
 				Logger.error('[ImmersiveManuscriptController] 打开目标章节失败:', openError);
-				showPluginNotice(t('immersive.manuscript-open-failed'));
+				showWarningNotice(t('immersive.manuscript-open-failed'));
 				continue;
 			} finally {
 				this.host.onProgrammaticOpenEnd?.();

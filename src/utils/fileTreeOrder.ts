@@ -2,6 +2,8 @@ import { TFolder, type App, type FileExplorerView } from 'obsidian';
 
 export interface FileTreePathOrderOptions {
 	customSortOrder?: Record<string, number>;
+	/** 当关闭智能排序（原生文件树不读取 customSortOrder）时，优先按 customSortOrder 排序 */
+	preferCustomSortOrder?: boolean;
 }
 
 function normalizeTreePath(rawPath: string): string {
@@ -35,6 +37,7 @@ export function createFileTreePathComparator(
 	options: FileTreePathOrderOptions = {}
 ): (pathA: string, pathB: string) => number {
 	const customOrder = options.customSortOrder || {};
+	const preferCustomSortOrder = Boolean(options.preferCustomSortOrder);
 	const explorerView = findFileExplorerView(app);
 	const rankCache = new Map<string, Map<string, number> | null>();
 
@@ -95,6 +98,23 @@ export function createFileTreePathComparator(
 			const childPathA = parentPath ? `${parentPath}/${segA}` : segA;
 			const childPathB = parentPath ? `${parentPath}/${segB}` : segB;
 
+			const compareCustomOrder = (): number | null => {
+				const orderA = customOrder[childPathA];
+				const orderB = customOrder[childPathB];
+				if (orderA !== undefined && orderB !== undefined) {
+					if (orderA !== orderB) return orderA - orderB;
+					return null;
+				}
+				if (orderA !== undefined) return -1;
+				if (orderB !== undefined) return 1;
+				return null;
+			};
+
+			if (preferCustomSortOrder) {
+				const customCmp = compareCustomOrder();
+				if (customCmp !== null) return customCmp;
+			}
+
 			// 1. 优先读取实时 file-explorer 的同级顺序
 			const rankMap = getSiblingRankMap(parentPath);
 			if (rankMap) {
@@ -106,14 +126,9 @@ export function createFileTreePathComparator(
 			}
 
 			// 2. 确定性兜底：customSortOrder → 文件夹优先于文件 → 名称自然升序
-			const orderA = customOrder[childPathA];
-			const orderB = customOrder[childPathB];
-			if (orderA !== undefined && orderB !== undefined) {
-				if (orderA !== orderB) return orderA - orderB;
-			} else if (orderA !== undefined) {
-				return -1;
-			} else if (orderB !== undefined) {
-				return 1;
+			if (!preferCustomSortOrder) {
+				const customCmp = compareCustomOrder();
+				if (customCmp !== null) return customCmp;
 			}
 
 			const isFolderA = isFolderPath(childPathA, i < segsA.length - 1);

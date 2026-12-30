@@ -1,4 +1,4 @@
-import { showPluginNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type { WorkspaceLeaf, ViewStateResult, TAbstractFile } from 'obsidian';
 import { ItemView, TFile, TFolder, setIcon, setTooltip, Menu, MarkdownView } from 'obsidian';
 import { formatTime, formatCount } from '../utils';
@@ -195,6 +195,7 @@ export class WritingStatusView extends ItemView {
 
 	private lastActiveFolderPath: string | null = null;
 	private taskSaveTimer: number | null = null;
+	private taskSaveTimerWindow: Window | null = null;
 	private currentChapterFile: TFile | null = null;
 	private lastRenderedChapterPath: string | null = null;
 	private updateGeneration = 0;
@@ -779,7 +780,7 @@ export class WritingStatusView extends ItemView {
 							if (s === currentStatus) return;
 							try {
 								if (!this.plugin.writingJourneyService?.changeChapterStatus) {
-									showPluginNotice(t('corkboard.status-update-failed'));
+									showWarningNotice(t('corkboard.status-update-failed'));
 									return;
 								}
 								const bookRoot = findBookRoot(this.app, this.plugin, file, true);
@@ -789,22 +790,22 @@ export class WritingStatusView extends ItemView {
 									bookPath: bookRoot || undefined
 								});
 								if (!res.success) {
-									showPluginNotice(t('corkboard.status-update-failed'));
+									showWarningNotice(t('corkboard.status-update-failed'));
 									return;
 								}
 								if (res.changed) {
 									showPluginNotice(t('corkboard.status-updated', { status: getCorkboardStatusText(s) }));
 									if (res.snapshotError) {
-										showPluginNotice(t('snapshot.notice-unavailable'));
+										showWarningNotice(t('snapshot.notice-unavailable'));
 									}
 									if (res.journeyError) {
-										showPluginNotice(t('snapshot.journey-save-failed'));
+										showWarningNotice(t('snapshot.journey-save-failed'));
 									}
 									void this.updateChapterStatus();
 								}
 							} catch (err) {
 								window.console.error(err);
-								showPluginNotice(t('corkboard.status-update-failed'));
+								showWarningNotice(t('corkboard.status-update-failed'));
 							}
 						});
 				});
@@ -978,9 +979,10 @@ export class WritingStatusView extends ItemView {
 			if (visible) { el.show(); } else { el.hide(); }
 		}
 		if (!visible) {
-			if (this.taskSaveTimer) {
-				window.clearTimeout(this.taskSaveTimer);
+			if (this.taskSaveTimer !== null) {
+				(this.taskSaveTimerWindow ?? this.getOwningWindow()).clearTimeout(this.taskSaveTimer);
 				this.taskSaveTimer = null;
+				this.taskSaveTimerWindow = null;
 			}
 			this.taskEventCompleteBtn.hide();
 			this.activeTaskContext = null;
@@ -1174,11 +1176,17 @@ export class WritingStatusView extends ItemView {
 						this.setProgressState(this.taskProgressFillEl, this.taskWordEl, this.taskPercentEl, taskState, taskPercent);
 
 						// 防抖持久化完成字数
-						if (this.taskSaveTimer) window.clearTimeout(this.taskSaveTimer);
-						this.taskSaveTimer = null;
+						if (this.taskSaveTimer !== null) {
+							(this.taskSaveTimerWindow ?? this.getOwningWindow()).clearTimeout(this.taskSaveTimer);
+							this.taskSaveTimer = null;
+							this.taskSaveTimerWindow = null;
+						}
 						if (active.completedWords !== progress) {
-							this.taskSaveTimer = window.setTimeout(() => {
+							const owningWindow = this.getOwningWindow();
+							this.taskSaveTimerWindow = owningWindow;
+							this.taskSaveTimer = owningWindow.setTimeout(() => {
 								this.taskSaveTimer = null;
+								this.taskSaveTimerWindow = null;
 								void manager.updateProgress(active.period, progress, taskFolder);
 							}, 5000);
 						}
@@ -1400,7 +1408,7 @@ export class WritingStatusView extends ItemView {
 				synopsisEl.setText(currentVal || t('common.click-add-synopsis'));
 				synopsisEl.toggleClass('is-empty', !currentVal);
 				onValueChange(currentVal);
-				showPluginNotice(t('corkboard.synopsis-save-failed'));
+				showWarningNotice(t('corkboard.synopsis-save-failed'));
 			}
 		};
 
@@ -2084,7 +2092,8 @@ export class WritingStatusView extends ItemView {
 	private lastWordStatsDate: string = '';
 
 	private updateWordStats(force = false) {
-		const today = window.moment().format('YYYY-MM-DD');
+		const now = window.moment();
+		const today = now.format('YYYY-MM-DD');
 		const currentRevision = this.plugin.historyManager.getWordRevision();
 
 		if (!force && this.lastWordStatsRevision === currentRevision && this.lastWordStatsDate === today) {
@@ -2096,16 +2105,33 @@ export class WritingStatusView extends ItemView {
 		let yearWords = 0;
 		let totalWords = 0;
 
-		const now = window.moment();
+		const clonedForStart = typeof now.clone === 'function' ? now.clone() : null;
+		const clonedForEnd = typeof now.clone === 'function' ? now.clone() : null;
+		const weekStart = clonedForStart && typeof clonedForStart.startOf === 'function'
+			? clonedForStart.startOf('isoWeek').format('YYYY-MM-DD')
+			: '';
+		const weekEnd = clonedForEnd && typeof clonedForEnd.endOf === 'function'
+			? clonedForEnd.endOf('isoWeek').format('YYYY-MM-DD')
+			: '';
+		const hasRangeHelpers = Boolean(weekStart && weekEnd);
+		const monthPrefix = `${today.slice(0, 7)}-`;
+		const yearPrefix = `${today.slice(0, 4)}-`;
+		const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 		for (const [dateStr, stat] of Object.entries(this.plugin.historyManager.getHistory())) {
 			const dailyAdded = stat.addedWords || 0;
 			totalWords += dailyAdded;
 
-			const dateMoment = window.moment(dateStr);
-			if (dateMoment.isSame(now, 'isoWeek')) weekWords += dailyAdded;
-			if (dateMoment.isSame(now, 'month')) monthWords += dailyAdded;
-			if (dateMoment.isSame(now, 'year')) yearWords += dailyAdded;
+			if (hasRangeHelpers && isoDatePattern.test(dateStr)) {
+				if (dateStr >= weekStart && dateStr <= weekEnd) weekWords += dailyAdded;
+				if (dateStr.startsWith(monthPrefix)) monthWords += dailyAdded;
+				if (dateStr.startsWith(yearPrefix)) yearWords += dailyAdded;
+			} else {
+				const dateMoment = window.moment(dateStr);
+				if (dateMoment.isSame(now, 'isoWeek')) weekWords += dailyAdded;
+				if (dateMoment.isSame(now, 'month')) monthWords += dailyAdded;
+				if (dateMoment.isSame(now, 'year')) yearWords += dailyAdded;
+			}
 		}
 
 		this.lastWordStatsRevision = currentRevision;
@@ -2204,8 +2230,9 @@ export class WritingStatusView extends ItemView {
 		this.clearUpdateDebounceTimer();
 		this.resetChapterStatusCache();
 		if (this.taskSaveTimer !== null) {
-			window.clearTimeout(this.taskSaveTimer);
+			(this.taskSaveTimerWindow ?? this.getOwningWindow()).clearTimeout(this.taskSaveTimer);
 			this.taskSaveTimer = null;
+			this.taskSaveTimerWindow = null;
 		}
 		this.inFlightReconcile.clear();
 		if (!this.isChapterOnlyMode()) {

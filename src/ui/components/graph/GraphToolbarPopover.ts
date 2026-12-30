@@ -67,6 +67,41 @@ export function renderGraphCategoryShapeIcon(parentEl: HTMLElement, shape: Graph
 	return wrap;
 }
 
+function readSafeAreaInsetsPx(anchorEl: HTMLElement): { top: number; right: number; bottom: number; left: number } {
+	const doc = anchorEl.ownerDocument;
+	const win = doc?.defaultView ?? window;
+	const getComputed = typeof win.getComputedStyle === 'function' ? win.getComputedStyle.bind(win) : null;
+	const parsePx = (value: string | null | undefined): number => {
+		if (!value) return 0;
+		const parsed = Number.parseFloat(value);
+		return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+	};
+	const readVar = (el: HTMLElement | null | undefined, varName: string): number => {
+		if (!el) return 0;
+		const computed = getComputed ? parsePx(getComputed(el)?.getPropertyValue?.(varName)) : 0;
+		const styleObj = el.style as unknown as ({ getPropertyValue?: (n: string) => string } & Record<string, unknown>) | undefined;
+		const inlineVal = typeof styleObj?.getPropertyValue === 'function'
+			? styleObj.getPropertyValue(varName)
+			: styleObj?.[varName];
+		const inline = typeof inlineVal === 'string' ? parsePx(inlineVal) : 0;
+		return Math.max(computed, inline);
+	};
+
+	const shellEl = typeof anchorEl.closest === 'function'
+		? anchorEl.closest<HTMLElement>('.wn-graph-fullscreen-shell')
+		: null;
+	const shellStyle = shellEl && getComputed ? getComputed(shellEl) : null;
+	const bodyEl = doc?.body ?? null;
+	const rootEl = doc?.documentElement ?? null;
+
+	return {
+		top: Math.max(parsePx(shellStyle?.paddingTop), readVar(bodyEl, '--safe-area-inset-top'), readVar(rootEl, '--safe-area-inset-top')),
+		right: Math.max(parsePx(shellStyle?.paddingRight), readVar(bodyEl, '--safe-area-inset-right'), readVar(rootEl, '--safe-area-inset-right')),
+		bottom: Math.max(parsePx(shellStyle?.paddingBottom), readVar(bodyEl, '--safe-area-inset-bottom'), readVar(rootEl, '--safe-area-inset-bottom')),
+		left: Math.max(parsePx(shellStyle?.paddingLeft), readVar(bodyEl, '--safe-area-inset-left'), readVar(rootEl, '--safe-area-inset-left'))
+	};
+}
+
 function clampGraphPopoverToViewport(
 	anchorEl: HTMLElement,
 	popoverEl: HTMLElement,
@@ -77,9 +112,12 @@ function clampGraphPopoverToViewport(
 	if (typeof anchorEl.getBoundingClientRect !== 'function') return;
 
 	const anchorRect = anchorEl.getBoundingClientRect();
+	const safe = readSafeAreaInsetsPx(anchorEl);
 	const viewportPadding = 8;
 	const gap = 4;
-	const availableWidth = Math.max(180, win.innerWidth - viewportPadding * 2);
+	const leftEdge = viewportPadding + safe.left;
+	const rightEdge = viewportPadding + safe.right;
+	const availableWidth = Math.max(180, win.innerWidth - leftEdge - rightEdge);
 	const maxWidth = Math.min(opts.maxWidth, availableWidth);
 	const minWidth = Math.min(opts.minWidth, maxWidth);
 	const measuredWidth = popoverEl.getBoundingClientRect?.().width || 0;
@@ -87,14 +125,14 @@ function clampGraphPopoverToViewport(
 
 	const rawLeft = opts.alignRight ? anchorRect.right - width : anchorRect.left;
 	const left = Math.max(
-		viewportPadding,
-		Math.min(rawLeft, win.innerWidth - width - viewportPadding)
+		leftEdge,
+		Math.min(rawLeft, win.innerWidth - width - rightEdge)
 	);
 
 	const vv = win.visualViewport;
-	const viewportTop = vv?.offsetTop ?? 0;
+	const viewportTop = (vv?.offsetTop ?? 0) + safe.top;
 	const viewportHeight = vv?.height ?? win.innerHeight;
-	const viewportBottom = Math.min(viewportTop + viewportHeight, win.innerHeight);
+	const viewportBottom = Math.min((vv?.offsetTop ?? 0) + viewportHeight, win.innerHeight) - safe.bottom;
 	const spaceBelow = Math.max(0, viewportBottom - anchorRect.bottom - gap - viewportPadding);
 	const spaceAbove = Math.max(0, anchorRect.top - viewportTop - gap - viewportPadding);
 	const openBelow = spaceBelow >= 180 || spaceBelow >= spaceAbove;

@@ -289,16 +289,25 @@ export function parseTimelineContent(
 		end: mapMainOffsetToOriginal(end)
 	});
 	const entries: TimelineEntry[] = [];
-	const blocks = mainContent.split(/\n---\n/);
+	const segments: Array<{ start: number; end: number }> = [];
+	const separatorRegex = /\r?\n---[ \t]*(?:\r?\n|$)/g;
+	let segStart = 0;
+	let sepMatch: RegExpExecArray | null;
+	while ((sepMatch = separatorRegex.exec(mainContent)) !== null) {
+		segments.push({ start: segStart, end: sepMatch.index });
+		segStart = sepMatch.index + sepMatch[0].length;
+	}
+	if (segStart <= mainContent.length) {
+		segments.push({ start: segStart, end: mainContent.length });
+	}
 	const seenNodeIds = new Set<string>();
 	const typeLabel = t('timeline.type-label');
 	const typeRegex = new RegExp(`^\\*\\*(?:Type|类型|類型|分類|${escapeRegex(typeLabel)})\\*\\*[:：]\\s*(.*)$`);
-	let blockOffset = 0;
 
-	for (let blockIdx = 0; blockIdx < blocks.length; blockIdx++) {
-		const block = blocks[blockIdx];
-		const currentBlockOffset = blockOffset;
-		blockOffset += block.length + 5; // '\n---\n'.length
+	for (let blockIdx = 0; blockIdx < segments.length; blockIdx++) {
+		const segment = segments[blockIdx];
+		const block = mainContent.slice(segment.start, segment.end);
+		const currentBlockOffset = segment.start;
 		const trimmed = block.trim();
 		if (!trimmed.startsWith('## ')) continue;
 
@@ -311,7 +320,7 @@ export function parseTimelineContent(
 				cursor += line.length + 1;
 			}
 		}
-		let headingRaw = lines[0].replace(/^## /, '');
+		let headingRaw = lines[0].replace(/\r$/, '').replace(/^## /, '');
 		let timePending = false;
 		let nodeId: string | undefined;
 
@@ -656,8 +665,10 @@ export function findTimelineEntryHeadingOffset(
 				limit = range.start;
 			}
 		}
-		const separator = content.indexOf('\n---\n', start);
-		const end = separator >= 0 && separator < limit ? separator + '\n---\n'.length : limit;
+		const sepRegex = /\r?\n---[ \t]*(?:\r?\n|$)/g;
+		sepRegex.lastIndex = start;
+		const sepMatch = sepRegex.exec(content);
+		const end = sepMatch && sepMatch.index < limit ? sepMatch.index + sepMatch[0].length : limit;
 		const count = parseTimelineContent(content.slice(start, end), canonicalizeLores).length;
 		if (entryIndex < index + count) return start;
 		index += count;

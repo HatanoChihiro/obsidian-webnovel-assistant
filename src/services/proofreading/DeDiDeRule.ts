@@ -17,6 +17,7 @@ import { t } from '../../i18n';
 interface DeDiDePattern {
 	id: string;
 	regex: RegExp;
+	targetChar: '的' | '地' | '得';
 	charIndexOffset: number; // 匹配字符串中“的/地/得”字符相对于匹配起点的偏移（<0 表示通过捕获组1的长度动态计算）
 	expectedChar: '的' | '地' | '得';
 	messageBuilder: (matchText: string) => string;
@@ -74,6 +75,7 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 		patterns.push({
 			id: 'dedide_adv_de_verb',
 			regex: new RegExp(`(${advMods})的(${actionVerbs})`, 'g'),
+			targetChar: '的',
 			charIndexOffset: -1,
 			expectedChar: '地',
 			messageBuilder: (matchText) => t('proofreading.dedide-adv-verb', { text: matchText }),
@@ -87,6 +89,7 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 		patterns.push({
 			id: 'dedide_adv_de2_verb',
 			regex: new RegExp(`(${advMods})得(${actionVerbs})`, 'g'),
+			targetChar: '得',
 			charIndexOffset: -1,
 			expectedChar: '地',
 			messageBuilder: (matchText) => t('proofreading.dedide-adv-verb', { text: matchText }),
@@ -102,6 +105,7 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 		patterns.push({
 			id: 'dedide_verb_de_phrase',
 			regex: new RegExp(`(${degPreds})的(${degCompPhrases})(?=[，。！？；：、…—\\s\\r\\n]|$|[^的])`, 'g'),
+			targetChar: '的',
 			charIndexOffset: -1,
 			expectedChar: '得',
 			messageBuilder: (matchText) => t('proofreading.dedide-degree-comp', { text: matchText }),
@@ -113,7 +117,8 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 	if (compAdjs && compWords) {
 		patterns.push({
 			id: 'dedide_adj_de_duo',
-			regex: new RegExp(`(${compAdjs})的(${compWords})${nounExclusion}(?=[，。！？；：、…—\\s\\r\\n了呢啦啊呀吧]|$|.)`, 'g'),
+			regex: new RegExp(`(${compAdjs})的(${compWords})${nounExclusion}`, 'g'),
+			targetChar: '的',
 			charIndexOffset: -1,
 			expectedChar: '得',
 			messageBuilder: (matchText) => t('proofreading.dedide-degree-comp', { text: matchText }),
@@ -131,6 +136,7 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 		patterns.push({
 			id: 'dedide_verb_di_comp',
 			regex: new RegExp(`(${degPreds})地(${degreeComplements})(?=[，。！？；：、…—\\s\\r\\n]|$|[^地])`, 'g'),
+			targetChar: '地',
 			charIndexOffset: -1,
 			expectedChar: '得',
 			messageBuilder: (matchText) => t('proofreading.dedide-degree-comp', { text: matchText }),
@@ -142,7 +148,8 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 	if (compAdjs && compWords) {
 		patterns.push({
 			id: 'dedide_adj_di_duo',
-			regex: new RegExp(`(${compAdjs})地(${compWords})${nounExclusion}(?=[，。！？；：、…—\\s\\r\\n了呢啦啊呀吧]|$|.)`, 'g'),
+			regex: new RegExp(`(${compAdjs})地(${compWords})${nounExclusion}`, 'g'),
+			targetChar: '地',
 			charIndexOffset: -1,
 			expectedChar: '得',
 			messageBuilder: (matchText) => t('proofreading.dedide-degree-comp', { text: matchText }),
@@ -155,6 +162,7 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 		patterns.push({
 			id: 'dedide_adj_di_noun',
 			regex: new RegExp(`(${attrAdjs})地(${attrNouns})(?=[，。！？；：、…—~～\\s\\r\\n"“”'‘’（）()\\[\\]【】《》]|$|[^地])`, 'g'),
+			targetChar: '地',
 			charIndexOffset: -1,
 			expectedChar: '的',
 			messageBuilder: (matchText) => t('proofreading.dedide-adj-noun', { text: matchText }),
@@ -167,6 +175,7 @@ export function compileDeDiDePatterns(lexicon: DeDiDeLexicon): DeDiDePattern[] {
 		patterns.push({
 			id: 'dedide_adj_de2_noun',
 			regex: new RegExp(`(${attrAdjs})得(${attrNouns})(?=[，。！？；：、…—~～\\s\\r\\n"“”'‘’（）()\\[\\]【】《》]|$|[^得])`, 'g'),
+			targetChar: '得',
 			charIndexOffset: -1,
 			expectedChar: '的',
 			messageBuilder: (matchText) => t('proofreading.dedide-adj-noun', { text: matchText }),
@@ -190,11 +199,23 @@ export class DeDiDeScanner {
 
 	public scan(text: string, excludedRanges: Array<[number, number]>): ProofreadingDiagnostic[] {
 		if (!text) return [];
+		const hasDe = text.includes('的');
+		const hasDi = text.includes('地');
+		const hasDe2 = text.includes('得');
+		if (!hasDe && !hasDi && !hasDe2) return [];
 
 		const diagnostics: ProofreadingDiagnostic[] = [];
 
 		for (const pattern of this.patterns) {
-			const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
+			if (
+				(pattern.targetChar === '的' && !hasDe) ||
+				(pattern.targetChar === '地' && !hasDi) ||
+				(pattern.targetChar === '得' && !hasDe2)
+			) {
+				continue;
+			}
+			const regex = pattern.regex;
+			regex.lastIndex = 0;
 			let match: RegExpExecArray | null;
 
 			while ((match = regex.exec(text)) !== null) {

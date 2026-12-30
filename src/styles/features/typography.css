@@ -25,7 +25,7 @@
 
 
 /* Source mode and Live preview main lines */
-.workspace-leaf.wn-typography-active .cm-line:not(.HyperMD-header):not(.HyperMD-quote):not(.HyperMD-listblock):not(.cm-embed-block) {
+.workspace-leaf.wn-typography-active .cm-line:not(.HyperMD-header):not(.HyperMD-quote):not(.HyperMD-listblock):not(.HyperMD-frontmatter):not(.cm-embed-block) {
 	padding-inline-start: 0;
 	font-size: var(--wn-type-font-size, inherit);
 	line-height: var(--wn-type-line-height, 1.8);
@@ -37,7 +37,7 @@
 
 
 /* 行内起始内边距实现首行缩进，避免占位元素单独换行，并保留 CM6 的中文输入法光标行为。 */
-.workspace-leaf.wn-typography-active .cm-line:not(.HyperMD-header):not(.HyperMD-quote):not(.HyperMD-listblock):not(.cm-embed-block)::before {
+.workspace-leaf.wn-typography-active .cm-line:not(.HyperMD-header):not(.HyperMD-quote):not(.HyperMD-listblock):not(.HyperMD-frontmatter):not(.cm-embed-block)::before {
 	content: "";
 	display: inline;
 	padding-inline-start: var(--wn-type-indent, 2em);

@@ -53,7 +53,7 @@
 }
 
 .wn-writing-journey-item.wn-clickable {
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 }
 
 .wn-writing-journey-item.wn-clickable:hover {

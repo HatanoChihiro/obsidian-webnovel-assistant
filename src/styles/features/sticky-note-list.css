@@ -176,7 +176,7 @@
 	overflow-y: auto;
 	white-space: pre-wrap;
 	word-break: break-word;
-	cursor: text;
+	cursor: var(--wn-cursor-text, text);
 }
 
 .wn-sticky-note-paragraph-editor:focus {
@@ -232,13 +232,19 @@ body.is-tablet .wn-sticky-note-list-side-panel .wn-sticky-note-list-card {
 	opacity: 0.65;
 	background-color: transparent;
 	box-shadow: none;
-	cursor: pointer;
+	cursor: var(--wn-cursor-pointer, pointer);
 	transition: opacity 0.2s ease, background-color 0.2s ease;
 }
 
 .wn-sticky-note-card-action-btn:hover {
 	opacity: 1;
 	background-color: var(--background-modifier-hover);
+}
+
+.wn-sticky-note-card-action-btn.is-active {
+	opacity: 1;
+	color: var(--interactive-accent);
+	background-color: var(--wn-note-btn-active-bg, rgba(0, 0, 0, 0.06));
 }
 
 .wn-sticky-note-card-action-btn:focus-visible {
@@ -281,4 +287,40 @@ body:is(.is-phone, .is-tablet) .wn-sticky-note-list-container .wn-sticky-note-to
 
 .wn-sticky-note-list-card .markdown-rendered p:last-child {
 	margin-block-end: 0;
+}
+
+.wn-sticky-note-list-palette-popup {
+	position: fixed;
+	left: var(--wn-palette-left, 8px);
+	top: var(--wn-palette-top, 8px);
+	z-index: var(--layer-popover, 100);
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+	padding: 8px;
+	background-color: var(--wn-popover-bg, var(--background-primary));
+	border: 1px solid var(--wn-popover-border, var(--background-modifier-border));
+	border-radius: var(--wn-popover-radius, 8px);
+	box-shadow: var(--wn-popover-shadow, 0 8px 24px rgba(0, 0, 0, 0.18));
+	animation: popupFadeIn 0.15s ease-out;
+}
+
+.wn-sticky-note-list-palette-popup.is-dropup {
+	top: auto;
+	bottom: var(--wn-palette-bottom, 8px);
+}
+
+.wn-sticky-note-list-swatch {
+	padding: 0;
+	box-shadow: none;
+}
+
+.wn-sticky-note-list-swatch.is-selected {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.wn-sticky-note-list-swatch:focus-visible {
+	outline: 2px solid var(--wn-control-focus);
+	outline-offset: 1px;
 }

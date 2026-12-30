@@ -16,6 +16,7 @@
 	position: relative;
 	min-height: 0;
 	overflow: hidden;
+	background: var(--wn-graph-canvas-bg, transparent);
 }
 
 
@@ -24,6 +25,15 @@
 	width: 100%;
 	height: 100%;
 	touch-action: none;
+	cursor: var(--wn-graph-cursor-default, var(--wn-cursor-default, default));
+}
+
+.wn-lore-graph-canvas.is-pointer {
+	cursor: var(--wn-graph-cursor-pointer, var(--wn-cursor-pointer, pointer));
+}
+
+.wn-lore-graph-canvas.is-grabbing {
+	cursor: var(--wn-graph-cursor-grabbing, var(--wn-cursor-grabbing, grabbing));
 }
 
 
@@ -57,6 +67,9 @@
 	--wna-rg-node-radius: 3.5;
 	--wna-rg-node-highlight-radius: 5.5;
 	--wna-rg-node-font-size: 10;
+	--wna-rg-node-font-weight: 400;
+	--wna-rg-node-stroke-width: 0;
+	--wna-rg-node-text-stroke-width: 0;
 	--wna-rg-node-shadow-blur-selected: 15;
 	--wna-rg-node-shadow-blur-hover: 10;
 
@@ -74,7 +87,7 @@
 	--wna-rg-node-gap: 3.5;
 	--wna-rg-curve-offset: 20;
 
-	/* 端点样式：ring | dot | arrow | none；默认起点空心环、终点实心点 */
+	/* 端点样式：ring | dot | arrow | star | heart | none；默认起点空心环、终点实心点 */
 	--wna-rg-source-marker: ring;
 	--wna-rg-target-marker: dot;
 	--wna-rg-start-dot-radius: 1.0;
@@ -86,9 +99,12 @@
 
 	/* 关系标签排版样式 */
 	--wna-rg-label-font-size: 6;
+	--wna-rg-label-font-weight: 400;
 	--wna-rg-label-padding-x: 4;
 	--wna-rg-label-padding-y: 3;
 	--wna-rg-label-gap: 4;
+	--wna-rg-label-radius: 0;
+	--wna-rg-label-border-width: 0.5;
 
 	/* 聚焦流光光束配置（彗星式渐变拖尾） */
 	/* 未设置 --wna-rg-pulse-color 时，流光跟随当前关系线颜色 */
@@ -109,10 +125,12 @@
 	--wna-rg-diff-changed-color: var(--interactive-accent);
 	--wna-rg-diff-removed-color: var(--wn-status-failed, var(--text-error));
 	--wna-rg-important-badge-color: var(--text-warning, var(--interactive-accent));
+	--wna-rg-important-badge-style: dot;
 	--wna-rg-exited-ring-color: var(--text-muted);
 	--wna-rg-exited-node-alpha: 0.52;
 
-	/* 工具栏、状态条与图例/提示浮层 */
+	/* 画布底纹、光标、工具栏、状态条与图例/提示浮层 */
+	--wn-graph-canvas-bg: transparent;
 	--wn-graph-toolbar-bg: transparent;
 	--wn-graph-status-strip-bg: color-mix(in srgb, var(--background-secondary-alt) 65%, transparent);
 	--wn-graph-overlay-bg: color-mix(in srgb, var(--background-primary) 92%, transparent);

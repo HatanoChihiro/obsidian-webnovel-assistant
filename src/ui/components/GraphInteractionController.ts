@@ -38,6 +38,7 @@ export class GraphInteractionController {
 	private pointerDownButton: number = -1;
 	private draggedNode: GraphNode | null = null;
 	private lastCursorIsPointer: boolean | null = null;
+	private lastCursorIsGrabbing: boolean | null = null;
 	
 	private lastClickTime: number = 0;
 	private lastClickedNode: GraphNode | null = null;
@@ -99,7 +100,9 @@ export class GraphInteractionController {
 		this.canvas.removeEventListener('touchmove', this.boundHandleTouchMove);
 		this.canvas.removeEventListener('touchend', this.boundHandleTouchEnd);
 		this.canvas.removeEventListener('touchcancel', this.boundHandleTouchEnd);
+		this.canvas.classList?.remove?.('is-pointer', 'is-grabbing');
 		this.lastCursorIsPointer = null;
+		this.lastCursorIsGrabbing = null;
 	}
 
 	public updateLayout(layout: GraphData) {
@@ -281,7 +284,13 @@ export class GraphInteractionController {
 	private updateCanvasCursor(isPointer: boolean): void {
 		if (this.lastCursorIsPointer === isPointer) return;
 		this.lastCursorIsPointer = isPointer;
-		this.canvas.setCssStyles({ cursor: isPointer ? 'pointer' : 'default' });
+		this.canvas.classList?.toggle?.('is-pointer', isPointer);
+	}
+
+	private updateCanvasGrabbing(isGrabbing: boolean): void {
+		if (this.lastCursorIsGrabbing === isGrabbing) return;
+		this.lastCursorIsGrabbing = isGrabbing;
+		this.canvas.classList?.toggle?.('is-grabbing', isGrabbing);
 	}
 
 	private cancelHoverOnInteraction(): void {
@@ -335,6 +344,7 @@ export class GraphInteractionController {
 
 				this.draggedNode = node;
 				this.state.selectedNode = node;
+				this.updateCanvasGrabbing(true);
 				this.callbacks.onNodeDragStart(node);
 			} else if (hitEdge) {
 				this.lastClickTime = 0;
@@ -356,6 +366,7 @@ export class GraphInteractionController {
 				}
 
 				this.isPanning = true;
+				this.updateCanvasGrabbing(true);
 				this.panStartX = e.clientX - this.state.panX;
 				this.panStartY = e.clientY - this.state.panY;
 			}
@@ -363,6 +374,7 @@ export class GraphInteractionController {
 		} else if (e.button === 1 || e.button === 2) {
 			this.cancelHoverOnInteraction();
 			this.isPanning = true;
+			this.updateCanvasGrabbing(true);
 			this.panStartX = e.clientX - this.state.panX;
 			this.panStartY = e.clientY - this.state.panY;
 			e.preventDefault();
@@ -375,6 +387,7 @@ export class GraphInteractionController {
 			if (moveDist >= 5) {
 				this.panPending = false;
 				this.isPanning = true;
+				this.updateCanvasGrabbing(true);
 				this.pressedEdge = null;
 				this.hasDragged = true;
 				this.lastClickTime = 0;
@@ -424,6 +437,7 @@ export class GraphInteractionController {
 		this.pressedEdge = null;
 		this.hasDragged = false;
 		this.pointerDownButton = -1;
+		this.updateCanvasGrabbing(false);
 
 		if (this.draggedNode) {
 			this.callbacks.onNodeDragEnd(this.draggedNode);
@@ -524,6 +538,7 @@ export class GraphInteractionController {
 				e.preventDefault();
 				this.draggedNode = node;
 				this.state.selectedNode = node;
+				this.updateCanvasGrabbing(true);
 				this.callbacks.onNodeDragStart(node);
 				this.callbacks.requestRender();
 			} else if (hitEdge) {
