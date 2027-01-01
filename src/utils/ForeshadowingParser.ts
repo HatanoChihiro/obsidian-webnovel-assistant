@@ -405,7 +405,7 @@ export class ForeshadowingParser {
 		const descRegex = new RegExp(`\\*\\*(?:说明|說明|説明|Description|${escapeRegex(t('foreshadowing.description'))})\\*\\*[：:](.+)`);
 		const tagsRegex = new RegExp(`\\*\\*(?:标签|標籤|タグ|Tags|${escapeRegex(t('foreshadowing.tags'))})\\*\\*[：:](.+)`);
 		const statusRegex = new RegExp(`\\*\\*(?:状态|狀態|ステータス|Status|${escapeRegex(t('foreshadowing.status'))})\\*\\*[：:](.+)`);
-		const expectedRecoveryRegex = /\*\*(?:预计回收|預計回收|回収予定|Planned Recovery)\*\*[：:](.+)/;
+		const expectedRecoveryRegex = /\*\*(?:预计回收|預計回收|回収予定|Planned Recovery|Planned Resolution)\*\*[：:](.+)/;
 		const recoveredLabel = escapeRegex(t('foreshadowing.recovered-at'));
 		const recoveryListRegex = new RegExp(`\\*\\*(?:回收于|回收於|回收记录|回收記錄|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*[：:]\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\*\\*|\\r?\\n---|\\r?\\n## |$)`);
 		const singleRecoveryRegex = new RegExp(`\\*\\*(?:回收于|回收於|回収章|Recovered at|Resolved in|${recoveredLabel})\\*\\*[：:]\\s*\\[\\[(.+?)\\]\\](?:\\s*-\\s*(.+))?`);

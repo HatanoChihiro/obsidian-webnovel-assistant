@@ -380,6 +380,65 @@ export class TimelineBoardRenderer {
 			return chapterIndex.resolve(link);
 		};
 
+		let brokenLinkCount = 0;
+		const inspectBrokenLinks = (rawChapter?: string) => {
+			if (!rawChapter) return;
+			for (const link of parseTimelineChapterList(rawChapter)) {
+				if (!resolveLinkToFile(link)) brokenLinkCount += 1;
+			}
+		};
+		for (const entry of allEntries) {
+			if (entry.items && entry.items.length > 0) {
+				entry.items.forEach(it => inspectBrokenLinks(it.chapter));
+			} else {
+				inspectBrokenLinks(entry.chapter);
+			}
+		}
+		for (const pending of pendingEvents) {
+			inspectBrokenLinks(pending.chapter);
+		}
+
+		if (brokenLinkCount > 0) {
+			const banner = container.createDiv({ cls: 'wn-timeline-broken-banner' });
+			const bannerMain = banner.createDiv({ cls: 'wn-timeline-broken-banner-main' });
+			const iconEl = bannerMain.createSpan({ cls: 'wn-timeline-broken-banner-icon' });
+			iconEl.setAttr('aria-hidden', 'true');
+			setIcon(iconEl, 'alert-triangle');
+			bannerMain.createSpan({
+				cls: 'wn-timeline-broken-banner-text',
+				text: t('timeline.broken-chapters-banner', { count: brokenLinkCount })
+			});
+			if (timelineManager.pruneBrokenChapterLinks) {
+				const cleanBtn = banner.createEl('button', {
+					type: 'button',
+					cls: 'wn-timeline-broken-banner-btn',
+					text: t('timeline.clean-broken-chapters')
+				});
+				let isCleaning = false;
+				cleanBtn.onclick = () => {
+					if (isCleaning) return;
+					isCleaning = true;
+					cleanBtn.disabled = true;
+					void (async () => {
+						onSaveStateChange(true);
+						try {
+							const res = await timelineManager.pruneBrokenChapterLinks!(bookFolder);
+							if (res.removedLinks > 0) {
+								showPluginNotice(t('timeline.clean-broken-chapters-done', { count: res.removedLinks }));
+							}
+						} catch (err) {
+							Logger.error('[TimelineBoard] 清理失效章节关联失败:', err);
+							cleanBtn.disabled = false;
+						} finally {
+							isCleaning = false;
+							onSaveStateChange(false);
+							reloadBoard();
+						}
+					})();
+				};
+			}
+		}
+
 		const openTimelineEntry = async (entry: TimelineEntry, entryIndex: number): Promise<void> => {
 			if (!timelineFile) {
 				showWarningNotice(t('common.file-not-found', { name: t('common.default-timeline-filename') }));
@@ -1898,7 +1957,8 @@ export class TimelineBoardRenderer {
 			onRequestPendingInputFocus,
 			onSaveStateChange,
 			reloadBoard,
-			dragController
+			dragController,
+			resolveLinkToFile
 		});
 
 		Logger.info(`[Perf] TimelineBoardRenderer.render completed in ${(performance.now() - tStart).toFixed(2)}ms (${displayEntries.length} entries, ${pendingEvents.length} pending, ${files.length} total files, ${unscheduled.length} unscheduled)`);

@@ -1,4 +1,4 @@
-import { showWarningNotice } from '../services/PluginNoticeService';
+import { showPluginNotice, showWarningNotice } from '../services/PluginNoticeService';
 import type { App, WorkspaceLeaf, TFile } from 'obsidian';
 import { setIcon, setTooltip } from 'obsidian';
 import {
@@ -24,7 +24,7 @@ import { CreativeView } from './CreativeView';
 import { rafThrottle } from '../utils/dom';
 import { t } from '../i18n';
 import { getDefaultFileName } from '../i18n/data-keys';
-import { ChapterSorter } from '../services/ChapterSorter';
+import { ChapterSorter, type ChapterReferenceResolver } from '../services/ChapterSorter';
 import { TimelineAddModal } from './TimelineAddModal';
 import { TimelineSpanModal, buildTimelineNodeRefOptions } from './TimelineSpanModal';
 import { renderWaterfallSpanGutter } from './components/timeline/TimelineWaterfallSpans';
@@ -54,9 +54,12 @@ export type TimelineViewManager = Pick<
 > & Partial<Pick<
 	TimelineManager,
 	| 'parseSpans'
+	| 'parsePendingEvents'
 	| 'addSpan'
 	| 'updateSpan'
 	| 'deleteSpan'
+	| 'findBrokenChapterLinks'
+	| 'pruneBrokenChapterLinks'
 >>;
 
 export type TimelineViewSettings = TimelineFormSettings &
@@ -325,6 +328,77 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 			});
 		}
 
+		const timelineFile = this.manager.getTimelineFile(folder);
+		const canResolveChapters = typeof this.app?.vault?.getAbstractFileByPath === 'function';
+		const chapterRefIndex = canResolveChapters
+			? ChapterSorter.createReferenceIndex(this.app, this.plugin, folder, {
+				sourcePath: timelineFile?.path || ''
+			})
+			: undefined;
+
+		const brokenReport = !canResolveChapters
+			? { brokenLinkCount: 0 }
+			: (this.manager.findBrokenChapterLinks
+				? this.manager.findBrokenChapterLinks(content, folder, timelineFile || undefined)
+				: (() => {
+					let brokenLinkCount = 0;
+					const inspect = (raw?: string) => {
+						if (!raw) return;
+						for (const link of parseTimelineChapterList(raw)) {
+							if (chapterRefIndex && !chapterRefIndex.resolve(link)) brokenLinkCount += 1;
+						}
+					};
+					for (const entry of entries) {
+						if (entry.items && entry.items.length > 0) {
+							entry.items.forEach(it => inspect(it.chapter));
+						} else {
+							inspect(entry.chapter);
+						}
+					}
+					return { brokenLinkCount };
+				})());
+
+		if (brokenReport.brokenLinkCount > 0) {
+			const banner = header.createDiv({ cls: 'wn-timeline-broken-banner' });
+			const bannerMain = banner.createDiv({ cls: 'wn-timeline-broken-banner-main' });
+			const iconEl = bannerMain.createSpan({ cls: 'wn-timeline-broken-banner-icon' });
+			iconEl.setAttr('aria-hidden', 'true');
+			setIcon(iconEl, 'alert-triangle');
+			bannerMain.createSpan({
+				cls: 'wn-timeline-broken-banner-text',
+				text: t('timeline.broken-chapters-banner', { count: brokenReport.brokenLinkCount })
+			});
+			if (this.manager.pruneBrokenChapterLinks) {
+				const cleanBtn = banner.createEl('button', {
+					type: 'button',
+					cls: 'wn-timeline-broken-banner-btn',
+					text: t('timeline.clean-broken-chapters')
+				});
+				let isCleaning = false;
+				cleanBtn.onclick = () => {
+					if (isCleaning) return;
+					isCleaning = true;
+					cleanBtn.disabled = true;
+					const actionFolder = folder;
+					void (async () => {
+						try {
+							const res = await this.manager.pruneBrokenChapterLinks!(actionFolder);
+							if (res.removedLinks > 0) {
+								showPluginNotice(t('timeline.clean-broken-chapters-done', { count: res.removedLinks }));
+							}
+							if (!this.isRefreshCurrent(generation, actionFolder)) return;
+							await this.renderFromContent(res.content ?? content, actionFolder);
+						} catch (e) {
+							console.error('[TimelineView] 清理失效章节关联失败:', e);
+							cleanBtn.disabled = false;
+						} finally {
+							isCleaning = false;
+						}
+					})();
+				};
+			}
+		}
+
 		// 筛选后渲染
 		const filtered = filterTimelineEntries(entries, this.selectedTypes, this.selectedLores);
 
@@ -355,7 +429,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 				const formEl = this.renderEditForm(timeline, entry, originalIndex, entries, folder);
 				itemElByDisplayPos.set(displayIndex, formEl);
 			} else {
-				const itemEl = this.renderEntry(timeline, entry, originalIndex, entries, folder, isLast, typeOptions);
+				const itemEl = this.renderEntry(timeline, entry, originalIndex, entries, folder, isLast, typeOptions, chapterRefIndex);
 				itemElByDisplayPos.set(displayIndex, itemEl);
 			}
 		});
@@ -399,7 +473,7 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 		}
 	}
 
-	private renderEntry(container: HTMLElement, entry: TimelineEntry, index: number, allEntries: TimelineEntry[], folder: string, isLast?: boolean, precomputedTypeOptions?: string[]): HTMLElement {
+	private renderEntry(container: HTMLElement, entry: TimelineEntry, index: number, allEntries: TimelineEntry[], folder: string, isLast?: boolean, precomputedTypeOptions?: string[], chapterRefIndex?: ChapterReferenceResolver): HTMLElement {
 		const generation = this.refreshGeneration;
 		const ownerWindow = this.containerEl.ownerDocument?.defaultView ?? null;
 		const item = container.createDiv({ cls: 'wn-timeline-item' });
@@ -616,10 +690,19 @@ export class TimelineView extends CreativeView<TimelineViewPlugin> {
 				const linksContainer = itemEl.createDiv({ cls: 'wn-timeline-chapter-links' });
 
 				chapters.forEach((chapterName, index) => {
+					const resolved = chapterRefIndex ? chapterRefIndex.resolve(chapterName) : null;
+					const isBroken = Boolean(chapterRefIndex && !resolved);
 					const link = linksContainer.createEl('a', {
 						text: ChapterSorter.extractWikilinkDisplay(chapterName),
-						cls: 'wn-timeline-chapter-link'
+						cls: isBroken ? 'wn-timeline-chapter-link is-broken' : 'wn-timeline-chapter-link'
 					});
+					if (isBroken) {
+						link.createSpan({
+							cls: 'wn-broken-link-tag',
+							text: t('timeline.chapter-link-broken-badge')
+						});
+						setTooltip(link, t('timeline.chapter-link-broken'));
+					}
 					link.onclick = () => {
 						void (async () => {
 							try {

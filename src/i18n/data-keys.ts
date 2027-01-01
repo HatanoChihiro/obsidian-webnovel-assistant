@@ -47,7 +47,7 @@ const FORESHADOWING_LABELS = {
 		tags: 'Tags',
 		status: 'Status',
 		recoveredAt: 'Resolved in',
-		expectedRecovery: 'Planned Recovery',
+		expectedRecovery: 'Planned Resolution',
 	},
 	'ja': {
 		description: '説明',

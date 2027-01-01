@@ -13,6 +13,14 @@ import { findBookRoot } from '../utils/path';
 import { ForeshadowingParser } from '../utils/ForeshadowingParser';
 import { Logger } from '../utils/Logger';
 import { ChapterSorter } from './ChapterSorter';
+import {
+	findBookRootByPath,
+	getBasenameFromMarkdownPath,
+	rewriteChapterLinkForRename,
+	rewriteForeshadowingChapterLinks
+} from '../utils/chapterLinkSync';
+
+const FORESHADOWING_RENAME_SETTLE_MS = 120;
 
 /**
  * 伏笔管理服务
@@ -23,14 +31,126 @@ export class ForeshadowingManager {
 	private writer = new SerializedWriter();
 	/** 本次会话已完成旧标签格式升级检查的伏笔文件路径 */
 	private normalizedTagFiles = new Set<string>();
+	private destroyed = false;
+	private pendingChapterRenames = new Map<string, { file: TFile; originalOldPath: string; currentPath: string; timer: number }>();
 
 	constructor(
 		private app: App,
 		private plugin: WebNovelAssistantPlugin
-	) {}
+	) {
+		this.registerEvents();
+	}
 
 	async destroy(): Promise<void> {
+		this.destroyed = true;
+		for (const pending of this.pendingChapterRenames.values()) {
+			window.clearTimeout(pending.timer);
+		}
+		this.pendingChapterRenames.clear();
 		await this.writer.flush();
+	}
+
+	private registerEvents(): void {
+		if (typeof this.app?.vault?.on !== 'function' || typeof this.plugin?.registerEvent !== 'function') {
+			return;
+		}
+		this.plugin.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+			if (this.destroyed) return;
+			if (!(file instanceof TFile) || file.extension !== 'md') return;
+			if (this.app.workspace && this.app.workspace.layoutReady === false) return;
+			this.scheduleChapterRenameSync(file, oldPath);
+		}));
+	}
+
+	public notifyChapterRenamed(file: TFile, oldPath: string): void {
+		if (this.destroyed || !file || file.extension !== 'md') return;
+		this.scheduleChapterRenameSync(file, oldPath);
+	}
+
+	private scheduleChapterRenameSync(file: TFile, oldPath: string): void {
+		if (!oldPath || file.path === oldPath) return;
+
+		let originalOldPath = oldPath;
+		const chained = this.pendingChapterRenames.get(oldPath);
+		if (chained) {
+			window.clearTimeout(chained.timer);
+			this.pendingChapterRenames.delete(oldPath);
+			originalOldPath = chained.originalOldPath;
+		}
+		const existingForNew = this.pendingChapterRenames.get(file.path);
+		if (existingForNew) {
+			window.clearTimeout(existingForNew.timer);
+			this.pendingChapterRenames.delete(file.path);
+		}
+
+		if (originalOldPath === file.path) return;
+
+		const currentPath = file.path;
+		const timer = window.setTimeout(() => {
+			const record = this.pendingChapterRenames.get(currentPath);
+			if (!record || record.timer !== timer) return;
+			this.pendingChapterRenames.delete(currentPath);
+			if (this.destroyed) return;
+			void this.syncRenamedChapterLinks(record.file, record.originalOldPath).catch(err => {
+				Logger.error(`[ForeshadowingManager] 同步改名章节链接失败 (${record.originalOldPath} -> ${record.file.path}):`, err);
+			});
+		}, FORESHADOWING_RENAME_SETTLE_MS);
+
+		this.pendingChapterRenames.set(currentPath, {
+			file,
+			originalOldPath,
+			currentPath,
+			timer
+		});
+	}
+
+	/**
+	 * 章节改名后同步更新所属作品伏笔文档中的章节引用与回收记录链接（幂等，保留摘录正文与排版）。
+	 */
+	async syncRenamedChapterLinks(file: TFile, oldPath: string): Promise<boolean> {
+		if (this.destroyed || !file || !oldPath || file.path === oldPath) return false;
+		const bookFolder = findBookRootByPath(this.app, this.plugin, oldPath);
+		if (bookFolder === null) return false;
+
+		const foreshadowingFile = this.findForeshadowingFile(bookFolder);
+		if (!foreshadowingFile || foreshadowingFile.path === file.path || foreshadowingFile.path === oldPath) {
+			return false;
+		}
+
+		return this.writer.enqueue(async () => {
+			if (this.destroyed) return false;
+			const targetFile = this.findForeshadowingFile(bookFolder);
+			if (!targetFile || targetFile.path === file.path) return false;
+
+			const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, bookFolder);
+			const referenceIndex = ChapterSorter.createReferenceIndex(this.app, this.plugin, bookFolder, {
+				eligibleChapters,
+				sourcePath: targetFile.path
+			});
+			const oldBasenameLower = getBasenameFromMarkdownPath(oldPath).toLowerCase().trim();
+			const hasOtherChapterWithOldBasename = eligibleChapters.some(
+				ch => ch.path !== file.path && ch.basename.toLowerCase().trim() === oldBasenameLower
+			);
+
+			let updated = false;
+			await this.app.vault.process(targetFile, (existing) => {
+				const res = rewriteForeshadowingChapterLinks(existing, (rawLink) =>
+					rewriteChapterLinkForRename(rawLink, file, oldPath, bookFolder, targetFile.path, {
+						app: this.app,
+						plugin: this.plugin,
+						eligibleChapters,
+						referenceIndex,
+						useAlias: true,
+						hasOtherChapterWithOldBasename
+					})
+				);
+				if (!res.changed) return existing;
+				updated = true;
+				return res.content;
+			});
+
+			return updated;
+		});
 	}
 
 	/**

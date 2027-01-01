@@ -44,13 +44,13 @@ body.theme-dark {
 
 ## 2. Three Ready-to-Use Themes
 
-Drop any file below into `.obsidian/snippets/` to use immediately, or fork it as a starting template:
+Preview and download any of the three ready-to-use themes from the [Official Theme Gallery](https://studio.chihirokk.online/en/webnovel/#themes), drop it into `.obsidian/snippets/` to use immediately, or fork it as a starting template:
 
 | Theme File | Mode | Highlights |
 |---|---|---|
-| [webnovel-celadon-paper.css](themes/webnovel-celadon-paper.css) | Light / Dark | **Celadon Paper / Celadon Ink Night**: warm xuan-paper & slate-celadon ink surfaces, muted celadon accents, subtle rounded graph labels, fine dot-grid canvas, and full light/dark celadon custom cursors |
-| [webnovel-fresh-eyecare.css](themes/webnovel-fresh-eyecare.css) | Light / Dark | **Warm Sage Tea / Pine Night Eye-Care**: low-glare warm sage & muted pine frosted cards, 9 soft sticky-note slots, and amber star badges |
-| [webnovel-cute-strawberry.css](themes/webnovel-cute-strawberry.css) | Light / Dark | **Strawberry Cream Journal / Blueberry Night**: dusty rose milk-tea palette, cocoa outlines with offset hard shadows, stitched inner borders, 3-color washi tape, candy-striped progress bars, corner SVG stickers, pill graph labels with star/heart markers, and full custom kawaii cursors |
+| [`webnovel-celadon-paper.css`](https://studio.chihirokk.online/en/webnovel/#themes) | Light / Dark | **Celadon Paper / Celadon Ink Night**: warm xuan-paper & slate-celadon ink surfaces, muted celadon accents, subtle rounded graph labels, fine dot-grid canvas, and full light/dark celadon custom cursors |
+| [`webnovel-fresh-eyecare.css`](https://studio.chihirokk.online/en/webnovel/#themes) | Light / Dark | **Warm Sage Tea / Pine Night Eye-Care**: low-glare warm sage & muted pine frosted cards, 9 soft sticky-note slots, and amber star badges |
+| [`webnovel-cute-strawberry.css`](https://studio.chihirokk.online/en/webnovel/#themes) | Light / Dark | **Strawberry Cream Journal / Blueberry Night**: dusty rose milk-tea palette, cocoa outlines with offset hard shadows, stitched inner borders, 3-color washi tape, candy-striped progress bars, corner SVG stickers, pill graph labels with star/heart markers, and full custom kawaii cursors |
 
 > Enable only one of these theme snippets at a time to avoid conflicting overrides.
 
@@ -76,7 +76,7 @@ body.theme-light {
 }
 ```
 
-To lock Obsidian's built-in accent color along with the snippet (so you do not need to change Appearance settings manually), override `--accent-h`, `--accent-s`, `--accent-l`, `--color-accent`, `--interactive-accent`, and `--text-accent` inside `body.theme-light` / `body.theme-dark` (see [webnovel-celadon-paper.css](themes/webnovel-celadon-paper.css)). To harmonize Obsidian's built-in status colors (notices, callouts, danger buttons, and plugin status indicators), also override `--color-red` through `--color-pink` (with `-rgb` pairs), `--text-success/warning/error`, and `--background-modifier-error/success`.
+To lock Obsidian's built-in accent color along with the snippet (so you do not need to change Appearance settings manually), override `--accent-h`, `--accent-s`, `--accent-l`, `--color-accent`, `--interactive-accent`, and `--text-accent` inside `body.theme-light` / `body.theme-dark` (see `webnovel-celadon-paper.css` in the [Official Theme Gallery](https://studio.chihirokk.online/en/webnovel/#themes)). To harmonize Obsidian's built-in status colors (notices, callouts, danger buttons, and plugin status indicators), also override `--color-red` through `--color-pink` (with `-rgb` pairs), `--text-success/warning/error`, and `--background-modifier-error/success`.
 
 ---
 
@@ -306,13 +306,13 @@ body.theme-light {
 }
 ```
 
-See [webnovel-celadon-paper.css](themes/webnovel-celadon-paper.css) and [webnovel-cute-strawberry.css](themes/webnovel-cute-strawberry.css) for complete 11-cursor setups including Obsidian's native UI selectors.
+See `webnovel-celadon-paper.css` and `webnovel-cute-strawberry.css` in the [Official Theme Gallery](https://studio.chihirokk.online/en/webnovel/#themes) for complete 11-cursor setups including Obsidian's native UI selectors.
 
 ---
 
 ## 4. Decorative Borders & Pitfalls
 
-For journal-style **inner dashed stitching, washi tape, and corner stickers**, use `::before` / `::after` with inline `data:image/svg+xml` (see section 5 of [webnovel-cute-strawberry.css](themes/webnovel-cute-strawberry.css)). Keep these 4 rules in mind:
+For journal-style **inner dashed stitching, washi tape, and corner stickers**, use `::before` / `::after` with inline `data:image/svg+xml` (see section 5 of `webnovel-cute-strawberry.css` in the [Official Theme Gallery](https://studio.chihirokk.online/en/webnovel/#themes)). Keep these 4 rules in mind:
 
 1. **Always set `pointer-events: none;`** on decorative pseudo-elements so buttons and the graph canvas stay clickable.
 2. **URL-encode `#` as `%23`** inside SVG Data URIs (e.g. write `#5c3d34` as `%235c3d34`), otherwise the SVG will fail to render.

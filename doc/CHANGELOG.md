@@ -1,19 +1,62 @@
+## 🛠 v4.3.7
+
+### 功能优化
+
+- **官方合规与数据存储优化**：插件设置备份与临时文件清理全面改用 Obsidian 原生存储接口，不再直接访问系统文件系统；云端初始化备份等文档遍历统一遵循工作区范围，提升安全性与跨平台一致性。
+- **成品主题统一迁至官网主题库**：三套明暗双模式成品主题移至官网主题库提供在线预览与下载，文档与说明中的主题入口同步更新。
+- **云端章节接力、重命名迁移与无效快照治理**：多端轮流续写并上传章节后，切回原设备可静默自动拉取对方基于最新版本的续写内容，离线同时修改或存在跨设备时钟偏差时仍严格保护本地改动；删除或重命名章节时支持跨端安全同步，对端未修改的旧文件自动移入回收站，存在本地改动则弹窗对比确认。重命名章节时自动迁移原有云端历史快照以保持版本记录连续，已删除章节的历史快照保留 30 天宽限期后自动回收，并在云存储设置中提供手动扫描与清理历史无效快照入口。
+- **英文界面术语与本地化润色**：英文模式下的摸鱼时长统一为更地道的 Idle Time 与 Idle Duration，伏笔预计回收与相关提示统一为 Planned Resolution 与 Resolution 术语并兼容旧版文档标签，中文“的/地/得”校对项明确标注适用语种，同时修正英文界面伏笔徽章与阶段备注中的全角冒号显示。
+
+### 问题修复
+
+- **修复设定文件夹与功能文档被误计入章节与字数的问题**：将作品目录或上层分类目录设为严格章节模式例外目录时，内部的设定文件夹不再被误统计为章节与字数；关闭严格章节模式后，此前保留的例外目录配置也不再影响设定目录排除。同时确保带数字前缀的自定义功能文档和合并章节产物始终被排除在章节列表与合并范围之外，并优化外部同步或调整例外目录后的缓存实时刷新。
+- **修复新版移动端沉浸模式下原生底部导航栏仍可见的问题**：进入移动端沉浸模式时同步隐藏新版 Obsidian 移动端原生底部导航栏，并在收起软键盘或切回前台时保持隐藏，退出沉浸模式后自动恢复。
+- **修复已删章节被云端接力拉回及本地临时救援备份堆积的问题**：本地删除或重命名章节后不再被云端同步重新创建，离线删章后若他端有更新改动会弹窗供用户确认；云端重要数据同步成功写入后自动清理本次及历史残留的临时救援备份，手动恢复备份最多保留最近 3 份，防止插件目录持续堆积旧备份文件。
+- **修复章节改名或删除后时间线与伏笔章节关联不同步的问题**：重命名章节时，自动同步更新所属作品时间线与伏笔中的章节关联并刷新旧别名，兼容多书同名章节、批量重排与关闭自动更新链接的场景；删除章节时，时间线自动解除已删章节关联并保留事件内容，对离线外部删除造成的失效关联在界面顶部提供提醒与一键清理；伏笔在章节删除后完整保留摘录与回收记录，并在界面标注失效章节提示。
+
+### English Changelog
+
+#### Improvements
+
+- **Platform Compliance & Storage Refinement**: Switched plugin settings backup and temporary file cleanup to Obsidian's native storage API without direct filesystem access, and aligned cloud initialization document scanning with workspace scoping for stronger security and cross-platform consistency.
+- **Ready-to-Use Themes Moved to Official Gallery**: Moved the three light/dark ready-to-use themes to the Official Theme Gallery for online preview and download, with updated theme links across documentation.
+- **Cloud Chapter Relay, Rename Migration & Stale Snapshot Cleanup**: Switching back to a previously used device after continuing a chapter elsewhere now silently pulls follow-up edits while still guarding true concurrent offline changes and cross-device clock skew. Deleting or renaming chapters syncs safely across devices by moving unmodified peer copies to Trash and prompting on local edits, while seamlessly migrating cloud snapshot history on rename so version timelines stay continuous. Deleted chapter snapshots are auto-reclaimed after a 30-day grace period, and cloud settings now include a manual scan-and-cleanup tool for legacy stale snapshots.
+- **English Terminology & Localization Polish**: Refined English UI wording by standardizing idle-time labels to Idle Time and Idle Duration, unifying foreshadowing labels to Planned Resolution and Resolution while staying backward-compatible with legacy document labels, clarifying the Chinese language scope of De/Di/De grammar checks, and replacing full-width colons on English foreshadowing badges and stage notes.
+
+#### Bug Fixes
+
+- **Fixed Lore Folders and Functional Docs Being Counted as Chapters and Word Counts**: Setting a work folder or parent category as a strict chapter mode exception no longer causes its inner lore folder to be counted as chapters or word counts, and turning off strict chapter mode prevents previously saved exception directories from overriding lore exclusion. Also ensured numbered custom functional documents and merged chapter files stay excluded from chapter lists and merging, and improved cache refresh after external settings sync or exception directory changes.
+- **Fixed Native Bottom Navigation Bar Remaining Visible in Mobile Immersive Mode**: Entering mobile immersive mode now hides Obsidian's native mobile bottom navigation bar and keeps it hidden after dismissing the keyboard or returning to the app, automatically restoring it upon exit.
+- **Fixed Deleted Chapters Reappearing via Cloud Relay and Accumulating Local Rescue Backups**: Locally deleted or renamed chapters are no longer recreated by cloud chapter sync, and remote edits made after an offline deletion now prompt for confirmation instead of silently restoring files. Temporary rescue backups created before cloud data sync are now automatically removed once the merge succeeds, and manual restore backups rotate to keep the latest 3 copies.
+- **Fixed Timeline and Foreshadowing Chapter Links Not Syncing on Rename or Delete**: Renaming a chapter now automatically updates its links and clears stale aliases across the work's timeline and foreshadowing documents, even with duplicate chapter names across works, batch reordering, or Obsidian's automatic link updates disabled. Deleting a chapter automatically unlinks it from timeline events while preserving the events themselves, surfaces a banner with one-click cleanup for stale links left by offline external deletions, and preserves foreshadowing excerpts and resolution logs while marking missing chapters clearly in the UI.
+
 ## 🛠 v4.3.6
 
 **小狗有话说：**
 
-Hi，大家好！我是 WNA 的开发者千寻。<br>
-转眼已经是年末，从开始做 WNA 到现在，竟然已经过去了小半年。<br>
-回想起来还是有点不可思议，最开始我其实只是想做一个能够准确统计中文字数的 Obsidian 插件，结果在写作的过程中需求逐步膨胀，竟然变得如此庞大。<br>
-更没想到的是，过程中收获了这么多人的喜爱，甚至还有很多非中文用户。能够与来自全球各地的创作者沟通交流，是一段让人惊喜的奇妙体验。<br>
-感谢大家的支持，WNA 也到了一个全新的阶段，在功能上应该没什么可增加的了，以后会把更多的重心放在优化和修复上。<br>
-不过上次我说完这句话后就给沉浸模式和工作台做了大升级，所以也不好说 XD<br>
-值此辞旧迎新之际，给大家带来了一项新功能：章节快照云存储。<br>
-之前我们的章节快照对比只能基于 Obsidian 的本地文件恢复，无法实现多端查看同一份快照和回放，而支持的第三方同步服务又不是每个人都有能力部署的。<br>
-由此，本次新增了基于对象存储的云端快照源。如果你有自己的云存储服务（如阿里云 OSS、Cloudflare R2 等），可以直接复用；如果没有的话，也可以选择我们提供的云存储服务。<br>
-需要注意的是，它并非作用于整个笔记库，仅针对插件工作区内的 MD 文档、写作数据、便签内容、插件设置等进行备份和可选的客户端同步，因此与你本身在使用的同步服务并不冲突。<br>
-当然，对于只用 Obsidian 写作的人来说，也和同步没什么差别就是了。<br>
-现在去官网（https://studio.chihirokk.online）注册账号体验，会给每个新用户赠送 15 天 / 50 MB 的试用；之前有赞助过的朋友，可以把赞助截图发送到官网的联系邮箱，领取一个月的会员哦。
+Hi，大家好！我是 WNA 的开发者千寻。
+
+转眼已经是年末，从开始做 WNA 到现在，竟然已经过去了小半年。
+
+回想起来还是有点不可思议，最开始我其实只是想做一个能够准确统计中文字数的 Obsidian 插件，结果在写作的过程中需求逐步膨胀，竟然变得如此庞大。
+
+更没想到的是，过程中收获了这么多人的喜爱，甚至还有很多非中文用户。能够与来自全球各地的创作者沟通交流，是一段让人惊喜的奇妙体验。
+
+感谢大家的支持，WNA 也到了一个全新的阶段，在功能上应该没什么可增加的了，以后会把更多的重心放在优化和修复上。
+
+不过上次我说完这句话后就给沉浸模式和工作台做了大升级，所以也不好说 XD
+
+值此辞旧迎新之际，给大家带来了一项新功能：章节快照云存储。
+
+之前我们的章节快照对比只能基于 Obsidian 的本地文件恢复，无法实现多端查看同一份快照和回放，而支持的第三方同步服务又不是每个人都有能力部署的。
+
+由此，本次新增了基于对象存储的云端快照源。如果你有自己的云存储服务（如阿里云 OSS、Cloudflare R2 等），可以直接复用；如果没有的话，也可以选择我们提供的云存储服务。
+
+需要注意的是，它并非作用于整个笔记库，仅针对插件工作区内的 MD 文档、写作数据、便签内容、插件设置等进行备份和可选的客户端同步，因此与你本身在使用的同步服务并不冲突。
+
+当然，对于只用 Obsidian 写作的人来说，也和同步没什么差别就是了。
+
+现在去官网（[https://studio.chihirokk.online](https://studio.chihirokk.online)）注册账号体验，会给每个新用户赠送 15 天 / 50 MB 的试用；之前有赞助过的朋友，可以把赞助截图发送到官网的联系邮箱，领取一个月的会员哦。
 
 祝福大家新的一年写作顺利，用这个插件创作更多有趣的故事吧！XD
 
@@ -57,18 +100,29 @@ Hi，大家好！我是 WNA 的开发者千寻。<br>
 
 **A Note from Koinu:**
 
-Hi everyone! I'm Chihiro, the developer of WNA.<br>
-The end of the year is already here—it's hard to believe nearly half a year has passed since I first started building WNA.<br>
-Looking back, it still feels a bit surreal. At first, I only wanted to make an Obsidian plugin that could accurately count Chinese words, yet as I kept writing, more and more needs piled up until it somehow grew into something this massive.<br>
-What surprised me even more was receiving so much love along the way, including from so many non-Chinese users. Connecting and chatting with writers from all over the world has been such a wonderful and unexpected experience.<br>
-Thanks to everyone's support, WNA has reached a brand-new stage. Feature-wise, there probably isn't much left to add, so going forward I'll put more focus on optimization and bug fixes.<br>
-Then again, last time I said that, I ended up giving Immersive Mode and the Workbench a huge overhaul—so who knows XD<br>
-As we ring in the new year, here's a new feature for everyone: cloud storage for chapter snapshots.<br>
-Previously, chapter snapshot comparison could only rely on Obsidian's local File Recovery, making it impossible to view and replay the same snapshots across devices, while the supported third-party sync service isn't something everyone has the setup to self-host.<br>
-That's why we've added an object-storage-based cloud snapshot source. If you already have your own cloud storage service (such as Aliyun OSS, Cloudflare R2, etc.), you can reuse it directly; if not, you can also opt for the hosted cloud storage service we provide.<br>
-Please note that it doesn't apply to your entire vault—it only backs up and optionally syncs Markdown documents inside the plugin workspace, writing stats, sticky notes, and plugin settings across clients, so it won't conflict with whatever sync service you already use.<br>
-Of course, if you only use Obsidian for writing, it's basically no different from syncing your whole vault anyway.<br>
-Sign up on the official website (https://studio.chihirokk.online) to give it a try—every new user gets a 15-day / 50 MB trial. If you've previously sponsored the project, feel free to email a screenshot of your sponsorship to the contact address on the official website to claim a free 1-month membership.
+Hi everyone! I'm Chihiro, the developer of WNA.
+
+The end of the year is already here—it's hard to believe nearly half a year has passed since I first started building WNA.
+
+Looking back, it still feels a bit surreal. At first, I only wanted to make an Obsidian plugin that could accurately count Chinese words, yet as I kept writing, more and more needs piled up until it somehow grew into something this massive.
+
+What surprised me even more was receiving so much love along the way, including from so many non-Chinese users. Connecting and chatting with writers from all over the world has been such a wonderful and unexpected experience.
+
+Thanks to everyone's support, WNA has reached a brand-new stage. Feature-wise, there probably isn't much left to add, so going forward I'll put more focus on optimization and bug fixes.
+
+Then again, last time I said that, I ended up giving Immersive Mode and the Workbench a huge overhaul—so who knows XD
+
+As we ring in the new year, here's a new feature for everyone: cloud storage for chapter snapshots.
+
+Previously, chapter snapshot comparison could only rely on Obsidian's local File Recovery, making it impossible to view and replay the same snapshots across devices, while the supported third-party sync service isn't something everyone has the setup to self-host.
+
+That's why we've added an object-storage-based cloud snapshot source. If you already have your own cloud storage service (such as Aliyun OSS, Cloudflare R2, etc.), you can reuse it directly; if not, you can also opt for the hosted cloud storage service we provide.
+
+Please note that it doesn't apply to your entire vault—it only backs up and optionally syncs Markdown documents inside the plugin workspace, writing stats, sticky notes, and plugin settings across clients, so it won't conflict with whatever sync service you already use.
+
+Of course, if you only use Obsidian for writing, it's basically no different from syncing your whole vault anyway.
+
+Sign up on the official website ([https://studio.chihirokk.online](https://studio.chihirokk.online)) to give it a try—every new user gets a 15-day / 50 MB trial. If you've previously sponsored the project, feel free to email a screenshot of your sponsorship to the contact address on the official website to claim a free 1-month membership.
 
 Wishing everyone smooth writing in the new year—hope this plugin helps you create many more fun and wonderful stories! XD
 

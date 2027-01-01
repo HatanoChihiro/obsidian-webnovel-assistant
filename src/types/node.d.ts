@@ -3,17 +3,6 @@
  * 避免在 Obsidian 插件中引入完整的 @types/node 导致类型冲突
  */
 
-declare module 'fs' {
-    export function writeFileSync(path: string, data: string | Uint8Array, options?: { encoding?: string; mode?: number; flag?: string } | string | null): void;
-    export function readFileSync(path: string, options?: { encoding?: string; flag?: string } | string | null): string | Uint8Array;
-}
-
-declare module 'path' {
-    export function join(...paths: string[]): string;
-    export function dirname(path: string): string;
-    export function basename(path: string, ext?: string): string;
-}
-
 declare module 'http' {
     export interface Server {
         listen(port: number, hostname?: string, callback?: () => void): this;

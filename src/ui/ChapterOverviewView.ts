@@ -2,7 +2,7 @@ import { TFile, TFolder, Vault, type TAbstractFile, type WorkspaceLeaf, ItemView
 import type { ParsedForeshadowingEntry } from '../types/foreshadowing';
 import { ChapterSorter } from '../services/ChapterSorter';
 import { t } from '../i18n';
-import { getCurrentBookContext, findBookRoot, type CurrentBookContextPlugin } from '../utils/path';
+import { getCurrentBookContext, findBookRoot, isLoreFileExplicitlyInStrictException, type CurrentBookContextPlugin } from '../utils/path';
 import { getDeterministicChapterDisplayOrder } from '../utils/chapterDisplayOrder';
 import { CorkboardGridRenderer, type CorkboardGridPlugin } from './components/CorkboardGridRenderer';
 import type { AccurateCountSettings } from '../types/settings';
@@ -32,7 +32,7 @@ export type ChapterOverviewSettings = Pick<
 	| 'timeline'
 	| 'foreshadowing'
 	| 'novelInfo'
-> & Partial<Pick<AccurateCountSettings, 'workbenchSearchHistory'>>;
+> & Partial<Pick<AccurateCountSettings, 'workbenchSearchHistory' | 'strictChapterExceptions'>>;
 
 export type ChapterOverviewCacheManager = Pick<
 	CacheManager,
@@ -248,22 +248,29 @@ export class ChapterOverviewView extends ItemView {
             return;
         }
 
+        const isEligibleForList = (file: TFile): boolean =>
+            typeof this.plugin.cacheManager?.isEligibleForChapterList === 'function'
+                ? this.plugin.cacheManager.isEligibleForChapterList(file)
+                : true;
+
         let bookFiles: TFile[];
         if (this.currentBookPath && this.currentBookPath !== '/') {
             const bookFolder = this.app.vault.getAbstractFileByPath(this.currentBookPath);
             if (bookFolder instanceof TFolder) {
                 const list: TFile[] = [];
                 Vault.recurseChildren(bookFolder, (child: TAbstractFile) => {
-                    if (child instanceof TFile && child.extension === 'md' && this.plugin.cacheManager.isEligibleForChapterList(child)) {
+                    if (child instanceof TFile && child.extension === 'md' && isEligibleForList(child)) {
                         list.push(child);
                     }
                 });
                 bookFiles = list;
             } else {
-                bookFiles = this.plugin.getTrackedMarkdownFiles().filter(f => f.path.startsWith(this.currentBookPath + '/'));
+                bookFiles = this.plugin.getTrackedMarkdownFiles().filter(
+                    f => f.path.startsWith(this.currentBookPath + '/') && isEligibleForList(f)
+                );
             }
         } else {
-            bookFiles = this.plugin.getTrackedMarkdownFiles();
+            bookFiles = this.plugin.getTrackedMarkdownFiles().filter(isEligibleForList);
         }
 
         const files = bookFiles.filter(file => {
@@ -271,7 +278,7 @@ export class ChapterOverviewView extends ItemView {
             // 排除设定文件夹（除非用户主动设为例外）
             const lorePath = this.plugin.settings.loreFolderName || t('common.default-lore-folder-name');
             if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
-                return this.plugin.isFileInStrictChapterException(file);
+                return isLoreFileExplicitlyInStrictException(file.path, this.plugin.settings);
             }
             if (this.plugin.settings.enableStrictChapterMode
                 && !ChapterSorter.isChapterFile(file.name)

@@ -1,6 +1,6 @@
 {
 	"name": "web-novel-assistant",
-	"version": "4.3.6",
+	"version": "4.3.7",
 	"description": "An all-in-one writing studio for novel and story writers — accurate word count, goal tracking, story timeline, foreshadowing manager, chapter corkboard, and lore graphs",
 	"main": "main.js",
 	"scripts": {
@@ -11,8 +11,8 @@
 		"dev:css": "esbuild src/styles/index.css --bundle --outfile=styles.css --watch",
 		"dev": "concurrently \"npm:dev:js\" \"npm:dev:css\"",
 		"type-check": "tsc --noEmit",
-		"prebuild": "npm run type-check && npm run lint",
-		"build": "esbuild main.ts --bundle --format=cjs --external:obsidian --external:@codemirror/* --minify --charset=utf8 --outfile=main.js",
+		"check": "npm run type-check && npm run lint",
+		"build": "npm run build:css && npm run build:js",
 		"test": "vitest run",
 		"test:quiet": "vitest run --reporter=dot",
 		"test:coverage": "vitest run --coverage",

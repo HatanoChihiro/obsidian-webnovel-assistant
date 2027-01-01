@@ -12,9 +12,7 @@ import { JsonSnapshotStore } from '../utils/JsonSnapshotStore';
 import { getPluginDir } from '../utils/platform';
 import {
 	cleanupOrphanTempFiles,
-	tryFsyncVaultFile,
-	tryWriteVaultFileAtomically,
-	type DesktopFsDeps
+	tryWriteVaultFileAtomically
 } from '../utils/atomicFileWrite';
 import { normalizeLoreTemplateHistory } from '../services/LoreTemplateService';
 import { sanitizeWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
@@ -50,7 +48,6 @@ const ORPHAN_TEMP_FILE_PATTERN = /^data\.json.*\.tmp$/;
 interface SettingsManagerPersistenceOptions {
 	now?: () => number;
 	backupIntervalMs?: number;
-	desktopFsDeps?: DesktopFsDeps;
 }
 
 interface DataFilePaths {
@@ -77,7 +74,6 @@ export class SettingsManager {
 	private lastHealthyMetrics: { historyCount: number; notesCount: number; hasCustomWorkspace: boolean } | null = null;
 	private nowFn: () => number;
 	private backupIntervalMs: number;
-	private desktopFsDeps?: DesktopFsDeps;
 
 	private validationRules: ValidationRule[] = [
 		{
@@ -158,7 +154,6 @@ export class SettingsManager {
 		this.settings = { ...this.defaultSettings };
 		this.nowFn = options?.now ?? (() => Date.now());
 		this.backupIntervalMs = options?.backupIntervalMs ?? BACKUP_MIN_INTERVAL_MS;
-		this.desktopFsDeps = options?.desktopFsDeps;
 
 		this.store = new JsonSnapshotStore<Record<string, unknown>>({
 			write: async (content) => {
@@ -276,7 +271,72 @@ export class SettingsManager {
 		const dir = getPluginDir(this.plugin);
 		const rescuePath = `${dir}/data.json.${safeTag}-${this.nowFn()}.bak`;
 		await this.writeRawFileSafely(rescuePath, serialized);
+		if (safeTag !== 'cloud-data-sync') {
+			await this.pruneLocalRescueBackups(safeTag, 3);
+		}
 		return rescuePath;
+	}
+
+	/**
+	 * 清理插件目录下同 tag 的本地救援备份，仅保留最新 keepLatest 份（0 表示全部清理）。
+	 * 绝不触碰主数据文件 data.json 或常规滚动备份 data.json.bak。
+	 */
+	public async pruneLocalRescueBackups(tag: string, keepLatest = 0): Promise<number> {
+		const paths = this.getDataFilePaths();
+		const adapter = this.plugin?.app?.vault?.adapter;
+		if (
+			!paths ||
+			!adapter ||
+			typeof adapter.list !== 'function' ||
+			typeof adapter.remove !== 'function'
+		) {
+			return 0;
+		}
+		const safeTag = tag.replace(/[^a-zA-Z0-9_-]/g, '');
+		if (!safeTag) return 0;
+
+		const prefix = `data.json.${safeTag}-`;
+		const suffix = '.bak';
+		let listed: { files: string[]; folders: string[] };
+		try {
+			listed = await adapter.list(paths.dir);
+		} catch (error) {
+			Logger.warn(`[SettingsManager] 列出插件目录救援备份失败:`, error);
+			return 0;
+		}
+
+		const matches: Array<{ path: string; ts: number }> = [];
+		for (const filePath of listed.files) {
+			const normalized = filePath.replace(/\\/g, '/');
+			const slash = normalized.lastIndexOf('/');
+			const filename = slash >= 0 ? normalized.slice(slash + 1) : normalized;
+			if (!filename.startsWith(prefix) || !filename.endsWith(suffix)) {
+				continue;
+			}
+			const tsPart = filename.slice(prefix.length, -suffix.length);
+			if (!/^\d+$/.test(tsPart)) continue;
+			const ts = Number.parseInt(tsPart, 10);
+			if (!Number.isFinite(ts)) continue;
+			matches.push({ path: filePath, ts });
+		}
+
+		const keepCount = Math.max(0, Math.floor(keepLatest));
+		if (matches.length <= keepCount) {
+			return 0;
+		}
+
+		matches.sort((a, b) => b.ts - a.ts);
+		const toRemove = matches.slice(keepCount);
+		let removed = 0;
+		for (const item of toRemove) {
+			try {
+				await adapter.remove(item.path);
+				removed += 1;
+			} catch (error) {
+				Logger.warn(`[SettingsManager] 清理旧救援备份 ${item.path} 失败:`, error);
+			}
+		}
+		return removed;
 	}
 
 	private getDataFilePaths(): DataFilePaths | null {
@@ -327,8 +387,7 @@ export class SettingsManager {
 		const wroteAtomically = await tryWriteVaultFileAtomically(
 			adapter,
 			relativePath,
-			content,
-			this.desktopFsDeps
+			content
 		);
 		if (!wroteAtomically) {
 			await adapter.write(relativePath, content);
@@ -337,14 +396,6 @@ export class SettingsManager {
 
 	private async persistPrimaryData(snapshot: Record<string, unknown>): Promise<void> {
 		await this.plugin.saveData(snapshot);
-		const paths = this.getDataFilePaths();
-		if (paths) {
-			await tryFsyncVaultFile(
-				this.plugin.app.vault.adapter,
-				paths.dataPath,
-				this.desktopFsDeps
-			);
-		}
 	}
 
 	private isNonEmptyRecord(value: unknown): value is Record<string, unknown> {
@@ -574,8 +625,7 @@ export class SettingsManager {
 			this.scheduleStartupMaintenance(() => cleanupOrphanTempFiles(
 				this.plugin.app.vault.adapter,
 				paths.dir,
-				ORPHAN_TEMP_FILE_PATTERN,
-				this.desktopFsDeps
+				ORPHAN_TEMP_FILE_PATTERN
 			));
 		}
 		try {

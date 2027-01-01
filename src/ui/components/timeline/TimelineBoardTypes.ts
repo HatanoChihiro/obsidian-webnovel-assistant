@@ -139,6 +139,8 @@ export type TimelineBoardTimelineManager = Pick<
 	| 'addSpan'
 	| 'updateSpan'
 	| 'deleteSpan'
+	| 'findBrokenChapterLinks'
+	| 'pruneBrokenChapterLinks'
 >>;
 
 export type TimelineBoardCharacterManager = Pick<

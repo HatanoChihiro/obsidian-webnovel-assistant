@@ -74,6 +74,7 @@ export interface TimelineBoardSidebarParams {
 	onSaveStateChange: (isSaving: boolean) => void;
 	reloadBoard: () => void;
 	dragController: TimelineBoardDragController;
+	resolveLinkToFile?: (link: string) => TFile | null;
 }
 
 export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): void {
@@ -109,7 +110,8 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 		onRequestPendingInputFocus,
 		onSaveStateChange,
 		reloadBoard,
-		dragController
+		dragController,
+		resolveLinkToFile
 	} = params;
 
 	const { pendingInlineSaves, registerPendingInlineSave, awaitPendingInlineSaves, setupDropzone } = dragController;
@@ -456,10 +458,18 @@ export function renderTimelineBoardSidebar(params: TimelineBoardSidebarParams): 
 				if (chapters.length > 0) {
 					const chapterBadges = card.createDiv('wn-timeline-pending-card-chapters');
 					for (const ch of chapters) {
-						chapterBadges.createSpan({
-							cls: 'wn-timeline-pending-chapter-pill',
+						const isBroken = Boolean(resolveLinkToFile && !resolveLinkToFile(ch));
+						const pill = chapterBadges.createSpan({
+							cls: isBroken ? 'wn-timeline-pending-chapter-pill is-broken' : 'wn-timeline-pending-chapter-pill',
 							text: ChapterSorter.extractWikilinkDisplay(ch)
 						});
+						if (isBroken) {
+							pill.createSpan({
+								cls: 'wn-broken-link-tag',
+								text: t('timeline.chapter-link-broken-badge')
+							});
+							setTooltip(pill, t('timeline.chapter-link-broken'));
+						}
 					}
 				}
 			}

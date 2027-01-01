@@ -31,8 +31,8 @@ Disabling a statistic removes its nodes from the page. CSS cannot display an ite
 | `.status-dot`, `.status-dot.active`, `.status-dot.paused` | 12px indicator, tracking, and paused states |
 | `.time-row` | Time statistics container holding `.time-item` elements |
 | `.time-item`, `.time-label`, `.time-value` | One time statistic, its label, and value |
-| `.time-value.focus`, `.time-value.slack` | Focus and slack values |
-| `#totalTime`, `#focusTime`, `#slackTime` | Individual total, focus, and slack values |
+| `.time-value.focus`, `.time-value.slack` | Focus and idle time values |
+| `#totalTime`, `#focusTime`, `#slackTime` | Individual total, focus, and idle time values |
 | `.divider` | Divider below the time section |
 | `.goal-row`, `.goal-label`, `.goal-value` | Chapter/daily goal row, label, and value group |
 | `.current-val`, `.target-val`, `.sep`, `.percent` | Current count, target, slash, and percentage |

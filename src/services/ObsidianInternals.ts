@@ -118,11 +118,21 @@ interface CapacitorRuntimeInternal {
 	};
 }
 
+interface MobileNavbarButtonsInternal {
+	setHidden?: (hidden: boolean) => unknown;
+}
+
 interface MobileNavbarInternal {
+	isVisible?: boolean;
 	onScroll?: (...args: unknown[]) => unknown;
 	hideNavigation?: (...args: unknown[]) => unknown;
 	restoreNavigation?: (...args: unknown[]) => unknown;
+	hide?: () => unknown;
+	show?: () => unknown;
+	buttons?: MobileNavbarButtonsInternal | null;
 }
+
+type MobileNavbarSuppressibleKey = 'onScroll' | 'hideNavigation' | 'restoreNavigation' | 'show';
 
 export interface MobileFullscreenHandle {
 	readonly isNativeFullscreen: boolean;
@@ -130,10 +140,10 @@ export interface MobileFullscreenHandle {
 }
 
 /**
- * 复用 Obsidian 移动端阅读全屏的 Capacitor StatusBar 桥接能力：
- * - 在沉浸会话期间隐藏系统顶部状态栏，并添加 `wn-immersive-mobile-fullscreen`
- * - 暂时抑制 `app.mobileNavbar` 的滚动/点击自动恢复，防止点击屏幕或切章时将系统状态栏弹回
- * - 切回前台或收起软键盘后重新确认隐藏，退出沉浸时恢复方法与状态栏
+ * 复用 Obsidian 移动端阅读全屏的 Capacitor StatusBar 与原生导航栏桥接能力：
+ * - 在沉浸会话期间隐藏系统顶部状态栏与新版原生底部导航栏（`has-native-chrome`），并添加 `wn-immersive-mobile-fullscreen`
+ * - 暂时抑制 `app.mobileNavbar` 的滚动/点击/键盘收起自动恢复，防止点击屏幕、收起键盘或切章时将原生导航栏弹回
+ * - 切回前台或收起软键盘后重新确认隐藏，退出沉浸时恢复方法、原生底栏与系统状态栏
  */
 export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Document): MobileFullscreenHandle {
 	const ownerWindow = ownerDocument.defaultView;
@@ -152,15 +162,22 @@ export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Documen
 		? (app as { mobileNavbar?: MobileNavbarInternal | null }).mobileNavbar ?? null
 		: null;
 
+	const origHide = (mobileNavbar && typeof mobileNavbar.hide === 'function') ? mobileNavbar.hide : null;
+	const origShow = (mobileNavbar && typeof mobileNavbar.show === 'function') ? mobileNavbar.show : null;
+	const canToggleNativeNavbar = Boolean(origHide && origShow);
+
 	const savedNavbarProps: Array<{
-		key: keyof MobileNavbarInternal;
+		key: MobileNavbarSuppressibleKey;
 		hadOwn: boolean;
-		value: MobileNavbarInternal[keyof MobileNavbarInternal];
+		value: MobileNavbarInternal[MobileNavbarSuppressibleKey];
 		noop: (...args: unknown[]) => void;
 	}> = [];
 
 	if (mobileNavbar && typeof mobileNavbar === 'object') {
-		for (const key of ['onScroll', 'hideNavigation', 'restoreNavigation'] as const) {
+		const keysToSuppress: MobileNavbarSuppressibleKey[] = canToggleNativeNavbar
+			? ['onScroll', 'hideNavigation', 'restoreNavigation', 'show']
+			: ['onScroll', 'hideNavigation', 'restoreNavigation'];
+		for (const key of keysToSuppress) {
 			const hadOwn = Object.prototype.hasOwnProperty.call(mobileNavbar, key);
 			const value = mobileNavbar[key];
 			const noop = () => { /* suppressed while mobile immersive session is active */ };
@@ -185,8 +202,23 @@ export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Documen
 		}
 	};
 
+	const hideNativeNavbarSafely = () => {
+		if (!canToggleNativeNavbar || !mobileNavbar || !origHide) return;
+		try {
+			origHide.call(mobileNavbar);
+		} catch {
+			/* ignored */
+		}
+		try {
+			mobileNavbar.buttons?.setHidden?.(true);
+		} catch {
+			/* ignored */
+		}
+	};
+
 	ownerDocument.body?.classList?.add('wn-immersive-mobile-fullscreen');
 	hideStatusBarSafely();
+	hideNativeNavbarSafely();
 
 	let released = false;
 	const onVisibilityChange = () => {
@@ -194,16 +226,19 @@ export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Documen
 		if (ownerDocument.visibilityState === 'visible') {
 			ownerDocument.body?.classList?.remove('is-hidden-nav');
 			hideStatusBarSafely();
+			hideNativeNavbarSafely();
 		}
 	};
 	const onKeyboardHide = () => {
 		if (released) return;
 		ownerDocument.body?.classList?.remove('is-hidden-nav');
 		hideStatusBarSafely();
+		hideNativeNavbarSafely();
 	};
 
 	ownerDocument.addEventListener?.('visibilitychange', onVisibilityChange);
 	ownerWindow?.addEventListener?.('keyboardWillHide', onKeyboardHide);
+	ownerWindow?.addEventListener?.('keyboardDidHide', onKeyboardHide);
 
 	return {
 		isNativeFullscreen: true,
@@ -212,6 +247,7 @@ export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Documen
 			released = true;
 			ownerDocument.removeEventListener?.('visibilitychange', onVisibilityChange);
 			ownerWindow?.removeEventListener?.('keyboardWillHide', onKeyboardHide);
+			ownerWindow?.removeEventListener?.('keyboardDidHide', onKeyboardHide);
 			ownerDocument.body?.classList?.remove('wn-immersive-mobile-fullscreen');
 			ownerDocument.body?.classList?.remove('is-hidden-nav');
 			if (mobileNavbar && typeof mobileNavbar === 'object') {
@@ -226,6 +262,20 @@ export function enterMobileNativeFullscreen(app: unknown, ownerDocument: Documen
 						}
 					} catch {
 						/* ignored */
+					}
+				}
+				if (canToggleNativeNavbar && origShow) {
+					try {
+						origShow.call(mobileNavbar);
+					} catch {
+						/* ignored */
+					}
+					if (mobileNavbar.isVisible === true) {
+						try {
+							mobileNavbar.buttons?.setHidden?.(false);
+						} catch {
+							/* ignored */
+						}
 					}
 				}
 			}

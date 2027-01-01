@@ -417,9 +417,7 @@ export class CommandManager {
 				void (async () => {
 					try {
 						const res = await cloudSnap.backupAllChaptersInitial({
-							getEligibleFiles: () => this.plugin.app.vault
-								.getMarkdownFiles()
-								.filter(f => this.plugin.cacheManager.isEligibleForChapterList(f)),
+							getEligibleFiles: () => this.plugin.getTrackedMarkdownFiles(false),
 						});
 						showPluginNotice(t('notice.cloud-bulk-init-done', {
 							uploaded: res.uploaded,

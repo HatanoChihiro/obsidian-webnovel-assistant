@@ -65,6 +65,43 @@ export function isCandidateSubpath(bookPath: string, targetPath: string, candida
 }
 
 /**
+ * 判断位于设定目录内的文件是否被用户「显式」配置在严格章节模式例外目录中。
+ * 约束：
+ * 1. 仅在开启严格章节模式（enableStrictChapterMode === true）时生效；
+ * 2. 匹配到的例外条目本身必须指向设定目录或其内部子路径（路径段中包含任一设定目录候选名），
+ *    防止将作品目录或上层分类目录设为严格模式例外时，误伤其内部的设定文件夹。
+ */
+export function isLoreFileExplicitlyInStrictException(
+	filePath: string,
+	settings?: Partial<Pick<AccurateCountSettings, 'enableStrictChapterMode' | 'strictChapterExceptions' | 'loreFolderName'>> | null
+): boolean {
+	if (!filePath || !settings?.enableStrictChapterMode) return false;
+	const exceptions = settings.strictChapterExceptions;
+	if (!exceptions || exceptions.length === 0) return false;
+
+	const loreCandidates = getCandidateNames(settings.loreFolderName, 'loreFolderName');
+	if (loreCandidates.size === 0) return false;
+
+	const normalizedFilePath = filePath.replace(/^\/+|\/+$/g, '');
+	for (const rawEntry of exceptions) {
+		const normalizedEntry = rawEntry.trim().replace(/^\/+|\/+$/g, '');
+		if (!normalizedEntry) continue;
+
+		const matchesFile =
+			normalizedFilePath === `${normalizedEntry}.md` ||
+			normalizedFilePath.startsWith(`${normalizedEntry}/`);
+		if (!matchesFile) continue;
+
+		const entrySegments = normalizedEntry.split('/');
+		if (entrySegments.some(segment => loreCandidates.has(segment))) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
  * 智能解析当前文件所在的“小说根目录”（支持跨卷递归冒泡查找）
  * 查找优先级：
  * 1. 向上查找到指定的工作区文件夹（workspaceFolders）

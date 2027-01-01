@@ -357,6 +357,12 @@ body.is-phone .wn-cloud-official-card-footer {
 	border-color: color-mix(in srgb, var(--wn-cloud-relay-tone) 22%, var(--background-modifier-border));
 }
 
+.wn-cloud-relay-item.is-deletable {
+	--wn-cloud-relay-tone: var(--text-warning, var(--interactive-accent));
+	background: color-mix(in srgb, var(--wn-cloud-relay-tone) 7%, var(--background-secondary));
+	border-color: color-mix(in srgb, var(--wn-cloud-relay-tone) 24%, var(--background-modifier-border));
+}
+
 .wn-cloud-relay-item.is-conflict {
 	--wn-cloud-relay-tone: var(--wn-status-failed);
 	background: color-mix(in srgb, var(--wn-cloud-relay-tone) 7%, var(--background-secondary));
@@ -374,12 +380,14 @@ body.is-phone .wn-cloud-official-card-footer {
 
 .wn-cloud-relay-item.is-new:hover,
 .wn-cloud-relay-item.is-updatable:hover,
+.wn-cloud-relay-item.is-deletable:hover,
 .wn-cloud-relay-item.is-conflict:hover {
 	background: color-mix(in srgb, var(--wn-cloud-relay-tone) 11%, var(--background-secondary));
 }
 
 .wn-cloud-relay-item.is-selected.is-new,
 .wn-cloud-relay-item.is-selected.is-updatable,
+.wn-cloud-relay-item.is-selected.is-deletable,
 .wn-cloud-relay-item.is-selected.is-conflict {
 	background: color-mix(in srgb, var(--wn-cloud-relay-tone) 14%, var(--background-secondary));
 	border-color: color-mix(in srgb, var(--wn-cloud-relay-tone) 44%, var(--background-modifier-border));
@@ -413,9 +421,35 @@ body.is-phone .wn-cloud-official-card-footer {
 	color: var(--wn-status-done);
 }
 
+.wn-cloud-relay-item.is-deletable .wn-cloud-relay-badge {
+	background: var(--wn-status-pending-light);
+	color: var(--text-warning, var(--interactive-accent));
+}
+
 .wn-cloud-relay-item.is-conflict .wn-cloud-relay-badge {
 	background: var(--wn-status-failed-light);
 	color: var(--wn-status-failed);
+}
+
+.wn-cloud-relay-delete-banner {
+	padding: 8px 10px;
+	border-bottom: 1px solid color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-modifier-border));
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 8%, var(--background-secondary));
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	line-height: 1.45;
+}
+
+.wn-cloud-relay-diff-inner {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+}
+
+.wn-cloud-hidden {
+	display: none;
 }
 
 .wn-cloud-relay-diff {

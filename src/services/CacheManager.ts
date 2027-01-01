@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import { CACHE_CONFIG } from '../constants';
 import { getPluginDir, isMobile } from '../utils/platform';
 import { isExcludedFromWordCount } from '../utils/validation';
+import { isLoreFileExplicitlyInStrictException } from '../utils/path';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { JsonSnapshotStore } from '../utils/JsonSnapshotStore';
 import { Logger } from '../utils/Logger';
@@ -600,7 +601,8 @@ export class CacheManager {
 	public isFileInLoreFolder(file: TAbstractFile): boolean {
 		if (!this._loreCandidatesCache) {
 			this._loreCandidatesCache = new Set<string>();
-			this._loreCandidatesCache.add(this.plugin.settings.loreFolderName || getDefaultFileName("loreFolderName"));
+			const configuredLoreName = this.plugin.settings.loreFolderName?.trim();
+			this._loreCandidatesCache.add(configuredLoreName || getDefaultFileName("loreFolderName"));
 			for (const name of getDefaultFileNameCandidates("loreFolderName")) this._loreCandidatesCache.add(name);
 		}
 
@@ -634,9 +636,9 @@ export class CacheManager {
 			return false;
 		}
 
-		// 设定文件夹下的文件默认不认定为章节，除非用户主动设为例外
+		// 设定文件夹下的文件默认不认定为章节，仅当严格模式开启且例外目录显式指向设定目录或其子路径时才放行
 		if (this.isFileInLoreFolder(file)) {
-			return this.isFileInStrictChapterException(file);
+			return isLoreFileExplicitlyInStrictException(file.path, this.plugin.settings);
 		}
 
 		if (

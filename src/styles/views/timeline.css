@@ -550,3 +550,96 @@ body:is(.is-phone, .is-tablet) .wn-timeline-view-container .wn-timeline-actions 
 .wn-timeline-view-continues-icon:hover {
 	color: var(--interactive-accent);
 }
+
+/* Broken Chapter Links Banner & Indicators */
+.wn-timeline-broken-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin: 6px 0 8px;
+	padding: 8px 10px;
+	border-radius: var(--radius-m, 8px);
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 8%, var(--background-secondary));
+	border: 1px solid color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 24%, var(--background-modifier-border));
+	font-family: var(--font-interface);
+}
+
+.wn-timeline-broken-banner-main {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	flex: 1 1 180px;
+}
+
+.wn-timeline-broken-banner-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	color: var(--text-warning, var(--interactive-accent));
+}
+
+.wn-timeline-broken-banner-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+.wn-timeline-broken-banner-text {
+	font-size: var(--wn-font-body);
+	line-height: 1.4;
+	color: var(--text-normal);
+}
+
+.wn-timeline-broken-banner-btn {
+	margin: 0;
+	padding: 4px 10px;
+	height: auto;
+	min-height: 0;
+	flex-shrink: 0;
+	border-radius: var(--radius-s, 4px);
+	border: 1px solid color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 36%, var(--background-modifier-border));
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 14%, var(--background-primary));
+	color: var(--text-normal);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-body);
+	line-height: 1.3;
+	cursor: var(--wn-cursor-pointer, pointer);
+	box-shadow: none;
+}
+
+.wn-timeline-broken-banner-btn:hover {
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 22%, var(--background-primary));
+	border-color: var(--text-warning, var(--interactive-accent));
+}
+
+.wn-timeline-broken-banner-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.wn-timeline-chapter-link.is-broken,
+.wn-timeline-pending-chapter-pill.is-broken,
+.wn-trajectory-chapter-marker.is-broken {
+	color: var(--text-muted);
+	text-decoration: line-through;
+	opacity: 0.85;
+}
+
+.wn-broken-link-tag {
+	display: inline-flex;
+	align-items: center;
+	margin-left: 4px;
+	padding: 1px 5px;
+	border-radius: var(--radius-s, 4px);
+	font-family: var(--font-interface);
+	font-size: var(--wn-font-badge);
+	font-weight: 500;
+	line-height: 1.2;
+	text-decoration: none;
+	color: var(--text-warning, var(--interactive-accent));
+	background: color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 12%, var(--background-primary));
+	border: 1px solid color-mix(in srgb, var(--text-warning, var(--interactive-accent)) 28%, var(--background-modifier-border));
+}

@@ -14,13 +14,21 @@ function formatRelayTime(ts: number): string {
 	return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function getRelayStatusLabel(status: CloudRelayItemStatus): string {
-	switch (status) {
+function getRelayStatusLabel(item: CloudRelayCheckItem): string {
+	switch (item.status) {
 		case 'new-file':
 			return t('cloud.relay-status-new');
 		case 'auto-updatable':
 			return t('cloud.relay-status-updatable');
+		case 'auto-deletable':
+			return t('cloud.relay-status-deletable');
 		case 'conflict':
+			if (item.conflictReason === 'deleted-remotely-modified-locally') {
+				return t('cloud.relay-status-conflict-deleted-remote');
+			}
+			if (item.conflictReason === 'deleted-locally-modified-remotely') {
+				return t('cloud.relay-status-conflict-deleted-local');
+			}
 			return t('cloud.relay-status-conflict');
 		case 'up-to-date':
 		default:
@@ -34,12 +42,23 @@ function getRelayStatusClass(status: CloudRelayItemStatus): string {
 			return 'is-new';
 		case 'auto-updatable':
 			return 'is-updatable';
+		case 'auto-deletable':
+			return 'is-deletable';
 		case 'conflict':
 			return 'is-conflict';
 		case 'up-to-date':
 		default:
 			return 'is-up-to-date';
 	}
+}
+
+function isRemoteDeletionItem(item: CloudRelayCheckItem | null): boolean {
+	return Boolean(
+		item &&
+		(item.status === 'auto-deletable' ||
+			item.conflictReason === 'deleted-remotely-modified-locally' ||
+			item.deletedEntry)
+	);
 }
 
 /**
@@ -140,7 +159,8 @@ export class CloudLatestChapterSyncModal extends Modal {
 			void this.handleAction('save-copy');
 		});
 		this.overwriteBtn.addEventListener('click', () => {
-			void this.handleAction('overwrite');
+			const selected = this.getSelectedItem();
+			void this.handleAction(isRemoteDeletionItem(selected) ? 'trash-local' : 'overwrite');
 		});
 
 		this.updateActionButtons();
@@ -165,17 +185,33 @@ export class CloudLatestChapterSyncModal extends Modal {
 
 	private updateActionButtons(): void {
 		const selected = this.getSelectedItem();
-		const hasSafe = this.items.some(i => i.status === 'new-file' || i.status === 'auto-updatable');
+		const isRemoteDelete = isRemoteDeletionItem(selected);
+		const isLocalDeleteConflict =
+			selected?.status === 'conflict' &&
+			selected.conflictReason === 'deleted-locally-modified-remotely';
+		const hasSafe = this.items.some(
+			i => i.status === 'new-file' || i.status === 'auto-updatable' || i.status === 'auto-deletable'
+		);
 		if (this.autoPullBtn) {
 			this.autoPullBtn.disabled = this.isBusy || !hasSafe;
 		}
 		if (this.overwriteBtn) {
+			if (isRemoteDelete) {
+				this.overwriteBtn.setText(t('cloud.relay-action-trash-local'));
+			} else if (isLocalDeleteConflict) {
+				this.overwriteBtn.setText(t('cloud.relay-action-restore-cloud'));
+			} else {
+				this.overwriteBtn.setText(t('cloud.relay-action-overwrite'));
+			}
 			this.overwriteBtn.disabled = this.isBusy || !selected || selected.status === 'up-to-date';
 		}
 		if (this.saveCopyBtn) {
-			this.saveCopyBtn.disabled = this.isBusy || !selected;
+			this.saveCopyBtn.disabled = this.isBusy || !selected || isRemoteDelete || !selected.entry.objectKey;
 		}
 		if (this.keepLocalBtn) {
+			this.keepLocalBtn.setText(
+				isLocalDeleteConflict ? t('cloud.relay-action-keep-deleted') : t('cloud.relay-action-keep-local')
+			);
 			this.keepLocalBtn.disabled = this.isBusy || !selected || selected.status !== 'conflict';
 		}
 	}
@@ -240,18 +276,24 @@ export class CloudLatestChapterSyncModal extends Modal {
 			});
 			headEl.createSpan({
 				cls: 'wn-cloud-relay-badge',
-				text: getRelayStatusLabel(item.status),
+				text: getRelayStatusLabel(item),
 			});
 
 			const metaParts = [
 				formatRelayTime(item.entry.ts),
 				item.entry.deviceTag,
-				`${item.entry.charCount} chars`,
 			];
-			if (item.localCharCount !== undefined) {
-				const delta = item.entry.charCount - item.localCharCount;
-				const sign = delta > 0 ? '+' : '';
-				metaParts.push(`Δ ${sign}${delta}`);
+			if (isRemoteDeletionItem(item)) {
+				if (item.localCharCount !== undefined) {
+					metaParts.push(`${item.localCharCount} chars`);
+				}
+			} else {
+				metaParts.push(`${item.entry.charCount} chars`);
+				if (item.localCharCount !== undefined) {
+					const delta = item.entry.charCount - item.localCharCount;
+					const sign = delta > 0 ? '+' : '';
+					metaParts.push(`Δ ${sign}${delta}`);
+				}
 			}
 			rowEl.createDiv({
 				cls: 'wn-cloud-backup-item-meta',
@@ -284,18 +326,44 @@ export class CloudLatestChapterSyncModal extends Modal {
 		});
 
 		try {
-			const cloudText = await this.cloudSnapshotService.readSnapshotByObjectKey(
-				item.entry.objectKey,
-				item.entry.digest
-			);
-			if (isStale()) return;
-
 			let localText = '';
 			const existing = this.app.vault.getAbstractFileByPath(item.entry.path);
 			if (existing instanceof TFile) {
 				localText = (await this.app.vault.read(existing)).replace(/\r\n/g, '\n');
 			}
 			if (isStale()) return;
+
+			if (isRemoteDeletionItem(item)) {
+				diffEl.empty();
+				diffEl.createDiv({
+					cls: 'wn-cloud-relay-delete-banner',
+					text: t('cloud.relay-diff-remote-deleted-hint'),
+				});
+				const previewHost = diffEl.createDiv({ cls: 'wn-cloud-relay-diff-inner' });
+				await renderCloudDiff(previewHost, localText, '', {
+					isCancelled: isStale,
+				});
+				return;
+			}
+
+			const cloudText = await this.cloudSnapshotService.readSnapshotByObjectKey(
+				item.entry.objectKey,
+				item.entry.digest
+			);
+			if (isStale()) return;
+
+			if (item.conflictReason === 'deleted-locally-modified-remotely') {
+				diffEl.empty();
+				diffEl.createDiv({
+					cls: 'wn-cloud-relay-delete-banner',
+					text: t('cloud.relay-diff-local-deleted-hint'),
+				});
+				const previewHost = diffEl.createDiv({ cls: 'wn-cloud-relay-diff-inner' });
+				await renderCloudDiff(previewHost, '', cloudText, {
+					isCancelled: isStale,
+				});
+				return;
+			}
 
 			await renderCloudDiff(diffEl, localText, cloudText, {
 				isCancelled: isStale,
@@ -316,7 +384,18 @@ export class CloudLatestChapterSyncModal extends Modal {
 		this.updateActionButtons();
 		try {
 			const res = await this.relayService.syncLatestChapters({ autoApplySafe: true });
-			const msg = t('notice.cloud-relay-auto-synced', { count: res.autoApplied.length });
+			const deletedCount = res.autoDeleted.length;
+			let msg: string;
+			if (res.autoApplied.length > 0 && deletedCount > 0) {
+				msg = t('notice.cloud-relay-auto-synced-with-deletes', {
+					count: res.autoApplied.length,
+					deleted: deletedCount,
+				});
+			} else if (deletedCount > 0) {
+				msg = t('notice.cloud-relay-auto-trashed', { count: deletedCount });
+			} else {
+				msg = t('notice.cloud-relay-auto-synced', { count: res.autoApplied.length });
+			}
 			showImportantNotice(msg);
 			this.setStatus(msg);
 		} catch (err) {
@@ -327,16 +406,25 @@ export class CloudLatestChapterSyncModal extends Modal {
 		}
 	}
 
-	private async handleAction(action: 'overwrite' | 'save-copy' | 'keep-local'): Promise<void> {
+	private async handleAction(action: 'overwrite' | 'save-copy' | 'keep-local' | 'trash-local'): Promise<void> {
 		const selected = this.getSelectedItem();
 		if (!selected || this.isBusy) return;
 		this.isBusy = true;
 		this.updateActionButtons();
 		try {
-			const res = await this.relayService.applyCloudEntry(selected.entry, action);
-			const msg = action === 'keep-local'
-				? t('notice.cloud-relay-kept-local')
-				: t('notice.cloud-relay-applied', { path: res.appliedPath ?? selected.entry.path });
+			const res = await this.relayService.applyCloudEntry(selected.entry, action, {
+				...(selected.deletedEntry ? { deletedEntry: selected.deletedEntry } : {}),
+			});
+			let msg: string;
+			if (action === 'trash-local') {
+				msg = t('notice.cloud-relay-trashed', { path: res.appliedPath ?? selected.entry.path });
+			} else if (action === 'keep-local') {
+				msg = selected.conflictReason === 'deleted-locally-modified-remotely'
+					? t('notice.cloud-relay-kept-deleted', { path: selected.entry.path })
+					: t('notice.cloud-relay-kept-local');
+			} else {
+				msg = t('notice.cloud-relay-applied', { path: res.appliedPath ?? selected.entry.path });
+			}
 			showImportantNotice(msg);
 			this.setStatus(msg);
 		} catch (err) {

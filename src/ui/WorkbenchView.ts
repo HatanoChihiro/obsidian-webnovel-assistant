@@ -5,7 +5,7 @@ import type { ParsedForeshadowingEntry } from '../types/foreshadowing';
 import type { AccurateCountSettings } from '../types/settings';
 import type { TaskSettings } from '../types/task';
 import { ChapterSorter } from '../services/ChapterSorter';
-import { getCurrentBookContext, findBookRoot, getLatestChapterFolderPath, type CurrentBookContextPlugin } from '../utils/path';
+import { getCurrentBookContext, findBookRoot, getLatestChapterFolderPath, isLoreFileExplicitlyInStrictException, type CurrentBookContextPlugin } from '../utils/path';
 import { getDeterministicChapterDisplayOrder, sortNovelFoldersForSwitchMenu } from '../utils/chapterDisplayOrder';
 import { collectTimelineTypeOptions } from '../utils/timelineColors';
 import { t } from '../i18n';
@@ -98,6 +98,7 @@ export type WorkbenchViewSettings = Pick<
 	| 'workbenchSearchHistory'
 > & {
 	task?: Pick<TaskSettings, 'fileName'>;
+	strictChapterExceptions?: string[];
 };
 
 export type WorkbenchCacheManager = Pick<
@@ -686,7 +687,7 @@ export class WorkbenchView extends ItemView {
     private isEligibleChapterFile(file: TFile): boolean {
         const lorePath = this.plugin.settings.loreFolderName || t('common.default-lore-folder-name');
         if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
-            return this.plugin.isFileInStrictChapterException(file);
+            return isLoreFileExplicitlyInStrictException(file.path, this.plugin.settings);
         }
         if (this.plugin.settings.enableStrictChapterMode
             && !ChapterSorter.isChapterFile(file.name)
@@ -2426,7 +2427,11 @@ export class WorkbenchView extends ItemView {
                 return list;
             }
         }
-        return this.plugin.getTrackedMarkdownFiles();
+        return this.plugin.getTrackedMarkdownFiles().filter((child) =>
+            typeof this.plugin.cacheManager?.isEligibleForChapterList === 'function'
+                ? this.plugin.cacheManager.isEligibleForChapterList(child)
+                : true
+        );
     }
 
     private getChapterEvents(file: TFile, fallbackMap: Map<string, string[]>): string[] {

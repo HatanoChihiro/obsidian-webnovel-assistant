@@ -13,10 +13,10 @@ import { CreativeView } from './CreativeView';
 import type { ForeshadowingManager } from '../services/ForeshadowingManager';
 import { ForeshadowingParser } from '../utils/ForeshadowingParser';
 import { getForeshadowingStatusText, getDefaultFileName } from '../i18n/data-keys';
-import { t } from '../i18n';
+import { getLocale, t } from '../i18n';
 import { openFileAndFocus, smartLocateAndHighlight, getLeafForFileNavigation } from '../utils/leaf';
 import type { ChapterSorterSettings } from '../services/ChapterSorter';
-import { ChapterSorter } from '../services/ChapterSorter';
+import { ChapterSorter, type ChapterReferenceResolver } from '../services/ChapterSorter';
 import type { CurrentBookContextPlugin } from '../utils/path';
 import { MultiSelectFilterRow } from './components/MultiSelectFilterRow';
 import { ForeshadowingBoardRenderer } from './components/ForeshadowingBoardRenderer';
@@ -440,6 +440,12 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 		});
 
 		const list = container.createDiv({ cls: 'wn-foreshadowing-view-list' });
+		const foreshadowingFile = this.getForeshadowingFile(targetFolder);
+		const chapterRefIndex = typeof this.app?.vault?.getAbstractFileByPath === 'function'
+			? ChapterSorter.createReferenceIndex(this.app, this.plugin, targetFolder, {
+				sourcePath: foreshadowingFile?.path || ''
+			})
+			: undefined;
 
 		groups.forEach(group => {
 			if (group.items.length === 0) return;
@@ -450,13 +456,13 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			groupHeader.createSpan({ text: `${group.items.length}`, cls: 'wn-foreshadowing-group-count' });
 
 			// 条目列表
-			group.items.forEach(entry => this.renderEntry(list, entry, targetFolder));
+			group.items.forEach(entry => this.renderEntry(list, entry, targetFolder, chapterRefIndex));
 		});
 
 		this.restorePendingFilterFocus(reqGen, targetFolder);
 	}
 
-	private renderEntry(container: HTMLElement, entry: ParsedForeshadowingEntry, folder: string) {
+	private renderEntry(container: HTMLElement, entry: ParsedForeshadowingEntry, folder: string, chapterRefIndex?: ChapterReferenceResolver) {
 		const generation = this.refreshGeneration;
 		const statusCls = entry.status === ForeshadowingStatus.Planned
 			? 'planned'
@@ -530,8 +536,9 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 			const expectedBadge = expectedRow.createSpan({ cls: 'wn-foreshadowing-expected-badge' });
 			const iconEl = expectedBadge.createSpan({ cls: 'wn-foreshadowing-expected-icon' });
 			setIcon(iconEl, 'target');
+			const colon = getLocale() === 'en' ? ': ' : '：';
 			expectedBadge.createSpan({
-				text: `${t('foreshadowing.expected-recovery-short')}：${expectedText}`
+				text: `${t('foreshadowing.expected-recovery-short')}${colon}${expectedText}`
 			});
 		}
 
@@ -552,11 +559,20 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 					metaEl.createSpan({ cls: 'wn-card-source-tag', text: t('common.tag-source') });
 
 					if (c.source) {
+						const isBroken = Boolean(chapterRefIndex && !chapterRefIndex.resolve(target));
 						const chapterLink = metaEl.createSpan({
-							cls: 'wn-card-chapter-link wn-clickable-link',
+							cls: isBroken ? 'wn-card-chapter-link wn-clickable-link is-broken' : 'wn-card-chapter-link wn-clickable-link',
 							text: ` [[${ChapterSorter.extractWikilinkDisplay(c.source)}]]`
 						});
-						setTooltip(chapterLink, t('common.jump-to-reference'));
+						if (isBroken) {
+							chapterLink.createSpan({
+								cls: 'wn-broken-link-tag',
+								text: t('timeline.chapter-link-broken-badge')
+							});
+							setTooltip(chapterLink, t('foreshadowing.chapter-link-broken'));
+						} else {
+							setTooltip(chapterLink, t('common.jump-to-reference'));
+						}
 						chapterLink.onclick = async (e) => {
 							e.stopPropagation();
 							const foreshadowingFile = this.getForeshadowingFile(folder);
@@ -606,13 +622,22 @@ export class ForeshadowingView extends CreativeView<ForeshadowingViewPlugin> {
 				const tag = log.stageType === 'stage' ? t('common.tag-stage-log') : t('common.tag-final-log');
 				metaEl.createSpan({ cls: `wn-log-tag-label mod-${log.stageType}`, text: tag });
 
+				const isLogBroken = Boolean(chapterRefIndex && !chapterRefIndex.resolve(log.file));
 				const linkSpan = metaEl.createSpan({
-					cls: 'wn-card-chapter-link wn-clickable-link',
+					cls: isLogBroken ? 'wn-card-chapter-link wn-clickable-link is-broken' : 'wn-card-chapter-link wn-clickable-link',
 					text: ` [[${ChapterSorter.extractWikilinkDisplay(log.file)}]]`
 				});
+				if (isLogBroken) {
+					linkSpan.createSpan({
+						cls: 'wn-broken-link-tag',
+						text: t('timeline.chapter-link-broken-badge')
+					});
+					setTooltip(linkSpan, t('foreshadowing.chapter-link-broken'));
+				}
 
 				if (log.time) metaEl.createSpan({ cls: 'wn-log-time', text: ` · ${log.time}` });
-				if (log.note) metaEl.createSpan({ cls: 'wn-log-note', text: `：${log.note}` });
+				const noteColon = getLocale() === 'en' ? ': ' : '：';
+				if (log.note) metaEl.createSpan({ cls: 'wn-log-note', text: `${noteColon}${log.note}` });
 
 				linkSpan.onclick = async () => {
 					await this.openRecoveryLocation(log.file, [log.quote, log.note, entry.description], folder);

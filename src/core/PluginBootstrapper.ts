@@ -33,6 +33,8 @@ import { ChapterReferenceService } from '../services/ChapterReferenceService';
 import { RelationGraphManager } from '../services/RelationGraphManager';
 import { TypographyManager } from '../services/TypographyManager';
 import { ChapterSorter } from '../services/ChapterSorter';
+import { findBookRootByPath } from '../utils/chapterLinkSync';
+import { getDefaultFileNameCandidates } from '../i18n/data-keys';
 import { ObsOverlayServer } from '../services/ObsServer';
 import { MobileFloatingStats } from '../ui/MobileFloatingStats';
 import { DICT_FOLDER_NAME, DICT_FOLDER_NAME_EN, ProofreadingManager } from '../services/ProofreadingManager';
@@ -50,7 +52,7 @@ import { GraphRenderer } from '../ui/components/GraphRenderer';
 import { NativeSnapshotService } from '../services/NativeSnapshotService';
 import { ChapterSnapshotManager } from '../services/ChapterSnapshotManager';
 import { LocalCredentialStore } from '../services/cloud/LocalCredentialStore';
-import { CloudSnapshotService } from '../services/cloud/CloudSnapshotService';
+import { CloudSnapshotService, sanitizeDeviceTag } from '../services/cloud/CloudSnapshotService';
 import {
 	CloudDataBackupService,
 	shouldIncludeInCloudBackupCoreDocs,
@@ -523,11 +525,29 @@ export class PluginBootstrapper {
 				cloud.retentionPolicyUpdatedAt = policy.updatedAt;
 				await this.plugin.settingsManager.saveSettings();
 			},
+			getRelayBaseDigests: (path: string) =>
+				this.services.get('CloudChapterRelayService').getUploadBaseDigests(path),
+			getRelayKnownDigest: (path: string) =>
+				this.services.get('CloudChapterRelayService').getKnownChapterDigest(path),
+			onChapterSnapshotsUploaded: (entries) => {
+				this.services.get('CloudChapterRelayService').recordLocalSnapshotsUploaded(entries);
+			},
+			onChapterDeletedLocally: (entry) => {
+				this.services.get('CloudChapterRelayService').recordLocalChapterDeleted(
+					entry.path,
+					entry.deletedAt,
+					entry.deletedDigest
+				);
+			},
+			onChapterCreatedLocally: (path: string) => {
+				this.services.get('CloudChapterRelayService').clearLocalChapterDeleted(path);
+			},
 		}));
 		this.services.registerLazy('CloudChapterRelayService', () => new CloudChapterRelayService({
 			app: this.plugin.app,
 			cloudSnapshotService: this.services.get('CloudSnapshotService'),
 			getSnapshotSettings: () => this.plugin.settings?.snapshot,
+			getLocalDeviceTag: () => sanitizeDeviceTag(getDeviceId()),
 			onBeforeCreateChapter: (path: string) => {
 				this.services.getOptional('WritingJourneyService')?.markHandledCreate(path, 5000);
 			},
@@ -591,7 +611,7 @@ export class PluginBootstrapper {
 
 					const docs: CloudBackupCoreDoc[] = [];
 					let totalBytes = 0;
-					const mdFiles = this.plugin.app.vault.getMarkdownFiles();
+					const mdFiles = this.plugin.getVaultMarkdownFiles();
 					for (const file of mdFiles) {
 						if (docs.length >= maxDocs || totalBytes >= maxTotalBytes) break;
 						if (!shouldIncludeInCloudBackupCoreDocs(
@@ -625,7 +645,7 @@ export class PluginBootstrapper {
 
 					const docs: CloudBackupCoreDoc[] = [];
 					let totalBytes = 0;
-					const mdFiles = this.plugin.app.vault.getMarkdownFiles();
+					const mdFiles = this.plugin.getVaultMarkdownFiles();
 					for (const file of mdFiles) {
 						if (docs.length >= maxDocs || totalBytes >= maxTotalBytes) break;
 						const isInWorkspace = this.plugin.cacheManager.isFileInWorkspace(file);
@@ -672,6 +692,8 @@ export class PluginBootstrapper {
 			getSettings: () => this.plugin.settings,
 			isSettingsHealthy: () => this.plugin.settingsManager.isHealthy(),
 			writeLocalRescueBackup: (tag?: string) => this.plugin.settingsManager.writeLocalRescueBackup(tag),
+			cleanupLocalRescueBackups: (tag: string, keepLatest?: number) =>
+				this.plugin.settingsManager.pruneLocalRescueBackups(tag, keepLatest),
 			applySyncedData: async (patch) => {
 				if (patch.historyData !== undefined) {
 					this.plugin.settings.historyData = patch.historyData;
@@ -748,6 +770,15 @@ export class PluginBootstrapper {
 				})
 			);
 			this.plugin.registerEvent(
+				this.plugin.app.vault.on('delete', (file) => {
+					if (!this.plugin.app.workspace?.layoutReady) return;
+					if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
+					if (file instanceof TFile && file.extension === 'md') {
+						this.services.get('CloudSnapshotService').notifyFileDeleted(file);
+					}
+				})
+			);
+			this.plugin.registerEvent(
 				this.plugin.app.vault.on('modify', (file) => {
 					if (this.plugin.settings?.snapshot?.provider !== 'cloud-s3') return;
 					if (file instanceof TFile && file.extension === 'md') {
@@ -762,7 +793,11 @@ export class PluginBootstrapper {
 			);
 
 			let activeRelayModal: CloudLatestChapterSyncModal | null = null;
-			const handleAutoRelayResult = (res: { autoApplied: unknown[]; conflicts: unknown[] }) => {
+			const handleAutoRelayResult = (res: {
+				autoApplied: unknown[];
+				autoDeleted?: unknown[];
+				conflicts: unknown[];
+			}) => {
 				if (this.plugin.isUnloading) return;
 				if (res.conflicts.length > 0) {
 					showWarningNotice(t('notice.cloud-relay-conflicts-found', { count: res.conflicts.length }));
@@ -782,8 +817,18 @@ export class PluginBootstrapper {
 						activeRelayModal = modal;
 						modal.open();
 					}
-				} else if (res.autoApplied.length > 0) {
-					showPluginNotice(t('notice.cloud-relay-auto-synced', { count: res.autoApplied.length }));
+				} else {
+					const deletedCount = res.autoDeleted?.length ?? 0;
+					if (res.autoApplied.length > 0 && deletedCount > 0) {
+						showPluginNotice(t('notice.cloud-relay-auto-synced-with-deletes', {
+							count: res.autoApplied.length,
+							deleted: deletedCount,
+						}));
+					} else if (res.autoApplied.length > 0) {
+						showPluginNotice(t('notice.cloud-relay-auto-synced', { count: res.autoApplied.length }));
+					} else if (deletedCount > 0) {
+						showPluginNotice(t('notice.cloud-relay-auto-trashed', { count: deletedCount }));
+					}
 				}
 			};
 
@@ -885,6 +930,58 @@ export class PluginBootstrapper {
 		this.services.registerLazy('RelationGraphManager', () => new RelationGraphManager(this.plugin.app, this.plugin));
 		this.services.register('TypographyManager', new TypographyManager(this.plugin.app, this.plugin));
 		this.services.register('ProofreadingManager', new ProofreadingManager(this.plugin.app, this.plugin));
+
+		if (typeof this.plugin.app?.vault?.on !== 'function' || typeof this.plugin.registerEvent !== 'function') {
+			return;
+		}
+
+		// 懒加载路由：用户尚未打开时间线/伏笔视图前若直接改名或删除章节，按需唤醒对应服务同步章节关联
+		const hasBookFeatureFile = (bookFolder: string, configuredName: string | undefined, key: 'timelineFileName' | 'foreshadowingFileName'): boolean => {
+			const candidates = new Set<string>();
+			if (configuredName?.trim()) candidates.add(configuredName.trim());
+			for (const name of getDefaultFileNameCandidates(key)) candidates.add(name);
+			for (const fileName of candidates) {
+				const path = bookFolder ? `${bookFolder}/${fileName}.md` : `${fileName}.md`;
+				if (this.plugin.app.vault.getAbstractFileByPath(path) instanceof TFile) {
+					return true;
+				}
+			}
+			return false;
+		};
+
+		this.plugin.registerEvent(
+			this.plugin.app.vault.on('rename', (file, oldPath) => {
+				if (this.plugin.isUnloading || !this.plugin.app.workspace?.layoutReady) return;
+				if (!(file instanceof TFile) || file.extension !== 'md') return;
+				const needTimeline = !this.services.getIfInstantiated('TimelineManager');
+				const needForeshadowing = !this.services.getIfInstantiated('ForeshadowingManager');
+				if (!needTimeline && !needForeshadowing) return;
+
+				const bookFolder = findBookRootByPath(this.plugin.app, this.plugin, oldPath);
+				if (bookFolder === null) return;
+
+				if (needTimeline && hasBookFeatureFile(bookFolder, this.plugin.settings?.timeline?.fileName, 'timelineFileName')) {
+					this.services.get('TimelineManager').notifyChapterRenamed(file, oldPath);
+				}
+				if (needForeshadowing && hasBookFeatureFile(bookFolder, this.plugin.settings?.foreshadowing?.fileName, 'foreshadowingFileName')) {
+					this.services.get('ForeshadowingManager').notifyChapterRenamed(file, oldPath);
+				}
+			})
+		);
+
+		this.plugin.registerEvent(
+			this.plugin.app.vault.on('delete', (file) => {
+				if (this.plugin.isUnloading || !this.plugin.app.workspace?.layoutReady) return;
+				if (!(file instanceof TFile) || file.extension !== 'md') return;
+				if (this.services.getIfInstantiated('TimelineManager')) return;
+
+				const bookFolder = findBookRootByPath(this.plugin.app, this.plugin, file.path);
+				if (bookFolder === null) return;
+				if (hasBookFeatureFile(bookFolder, this.plugin.settings?.timeline?.fileName, 'timelineFileName')) {
+					this.services.get('TimelineManager').notifyChapterDeleted(file.path);
+				}
+			})
+		);
 	}
 
 	/**

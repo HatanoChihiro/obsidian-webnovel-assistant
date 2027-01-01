@@ -630,16 +630,38 @@ export default class AccurateChineseCountPlugin extends Plugin implements WebNov
 
 	async onExternalSettingsChange(): Promise<void> {
 		if (this.isUnloading || !this.settingsManager) return;
+		const prevScopeSignature = JSON.stringify([
+			this.settings?.workspaceFolders ?? [],
+			this.settings?.loreFolderName ?? '',
+			Boolean(this.settings?.enableStrictChapterMode),
+			this.settings?.strictChapterExceptions ?? [],
+			this.settings?.chapterNamingRules ?? [],
+		]);
 		const changed = await this.settingsManager.reloadExternalSettings();
 		if (!changed || this.isUnloading) return;
 
 		ChapterSorter.setCustomRules(this.settings.chapterNamingRules || []);
+		this.cacheManager?.resetLoreCache();
 		this.historyManager?.reloadFromSettings();
 		this.stickyNoteManager?.reloadFromSettings();
 		this.services.getIfInstantiated('ChapterReferenceService')?.refreshSettings();
+
+		const nextScopeSignature = JSON.stringify([
+			this.settings?.workspaceFolders ?? [],
+			this.settings?.loreFolderName ?? '',
+			Boolean(this.settings?.enableStrictChapterMode),
+			this.settings?.strictChapterExceptions ?? [],
+			this.settings?.chapterNamingRules ?? [],
+		]);
+		if (nextScopeSignature !== prevScopeSignature && this.settings.showExplorerCounts) {
+			this.cacheManager?.clearCache();
+			void this.buildFolderCache();
+		} else {
+			this.fileExplorerPatcher?.refreshFolderCounts();
+		}
+
 		this.refreshStatusViews();
 		this.mobileFloatingStats?.update();
-		this.fileExplorerPatcher?.refreshFolderCounts();
 		if (this.settings.enableHomepage) {
 			void this.homepageManager?.refreshHomepageViews();
 		}

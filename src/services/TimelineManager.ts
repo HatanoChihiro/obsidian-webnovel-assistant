@@ -8,6 +8,12 @@ import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
 
 import { SerializedWriter } from '../utils/SerializedWriter';
+import {
+	findBookRootByPath,
+	getBasenameFromMarkdownPath,
+	isRawLinkMatchingChapterPath,
+	rewriteChapterLinkForRename
+} from '../utils/chapterLinkSync';
 import { ChapterSorter } from './ChapterSorter';
 import {
 	NODE_ID_COMMENT_REGEX,
@@ -96,6 +102,15 @@ export {
 	type ChapterTimelineNode
 } from './timeline/TimelineModel';
 
+export interface BrokenTimelineChapterLinksReport {
+	brokenLinks: string[];
+	brokenLinkCount: number;
+	affectedItemCount: number;
+}
+
+const CHAPTER_RENAME_SETTLE_MS = 120;
+const CHAPTER_DELETE_SETTLE_MS = 150;
+
 /**
  * 时间线管理服务
  * 负责时间线文件的读写、格式化、条目管理
@@ -106,9 +121,19 @@ export class TimelineManager {
 	private destroyed = false;
 	private contentReads = new Map<TFile, { path: string; mtime: number | undefined; size: number | undefined; promise: Promise<string> }>();
 	private parsedEntries = new Map<string, { content: string; version: number; label: string; manager: WebNovelAssistantPlugin['characterManager']; entries: TimelineEntry[] }>();
+	private pendingChapterRenames = new Map<string, { file: TFile; originalOldPath: string; currentPath: string; timer: number }>();
+	private pendingChapterDeletes = new Map<string, { path: string; timer: number }>();
 
 	async destroy(): Promise<void> {
 		this.destroyed = true;
+		for (const pending of this.pendingChapterRenames.values()) {
+			window.clearTimeout(pending.timer);
+		}
+		this.pendingChapterRenames.clear();
+		for (const pending of this.pendingChapterDeletes.values()) {
+			window.clearTimeout(pending.timer);
+		}
+		this.pendingChapterDeletes.clear();
 		this.contentReads.clear();
 		this.parsedEntries.clear();
 		await this.writer.flush();
@@ -139,11 +164,23 @@ export class TimelineManager {
 					this.handleVaultModify(file);
 				})
 			);
-			this.plugin.registerEvent(this.app.vault.on('rename', (file) => {
+			this.plugin.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
 				if (file instanceof TFile) this.contentReads.delete(file);
+				if (this.destroyed) return;
+				if (!(file instanceof TFile) || file.extension !== 'md') return;
+				if (this.app.workspace && this.app.workspace.layoutReady === false) return;
+				this.scheduleChapterRenameSync(file, oldPath);
 			}));
 			this.plugin.registerEvent(this.app.vault.on('delete', (file) => {
 				if (file instanceof TFile) this.contentReads.delete(file);
+				if (this.destroyed) return;
+				if (!(file instanceof TFile) || file.extension !== 'md') return;
+				if (this.app.workspace && this.app.workspace.layoutReady === false) return;
+				this.scheduleChapterDeleteSync(file.path);
+			}));
+			this.plugin.registerEvent(this.app.vault.on('create', (file) => {
+				if (!(file instanceof TFile) || file.extension !== 'md') return;
+				this.cancelPendingChapterDelete(file.path);
 			}));
 		}
 	}
@@ -1953,5 +1990,417 @@ export class TimelineManager {
 		expectedSpan?: TimelineSpan
 	): Promise<string> {
 		return deleteSpanOp(this.getSpanOpsContext(), spanId, folderPath, expectedSpan);
+	}
+
+	public notifyChapterRenamed(file: TFile, oldPath: string): void {
+		if (this.destroyed || !file || file.extension !== 'md') return;
+		this.contentReads.delete(file);
+		this.scheduleChapterRenameSync(file, oldPath);
+	}
+
+	public notifyChapterDeleted(deletedPath: string): void {
+		if (this.destroyed || !deletedPath) return;
+		this.scheduleChapterDeleteSync(deletedPath);
+	}
+
+	private cancelPendingChapterDelete(path: string): void {
+		const pending = this.pendingChapterDeletes.get(path);
+		if (!pending) return;
+		window.clearTimeout(pending.timer);
+		this.pendingChapterDeletes.delete(path);
+	}
+
+	private scheduleChapterRenameSync(file: TFile, oldPath: string): void {
+		if (!oldPath || file.path === oldPath) return;
+		this.cancelPendingChapterDelete(file.path);
+		this.cancelPendingChapterDelete(oldPath);
+
+		let originalOldPath = oldPath;
+		const chained = this.pendingChapterRenames.get(oldPath);
+		if (chained) {
+			window.clearTimeout(chained.timer);
+			this.pendingChapterRenames.delete(oldPath);
+			originalOldPath = chained.originalOldPath;
+		}
+		const existingForNew = this.pendingChapterRenames.get(file.path);
+		if (existingForNew) {
+			window.clearTimeout(existingForNew.timer);
+			this.pendingChapterRenames.delete(file.path);
+		}
+
+		if (originalOldPath === file.path) return;
+
+		const currentPath = file.path;
+		const timer = window.setTimeout(() => {
+			const record = this.pendingChapterRenames.get(currentPath);
+			if (!record || record.timer !== timer) return;
+			this.pendingChapterRenames.delete(currentPath);
+			if (this.destroyed) return;
+			void this.syncRenamedChapterLinks(record.file, record.originalOldPath).catch(err => {
+				console.error(`[TimelineManager] 同步改名章节链接失败 (${record.originalOldPath} -> ${record.file.path}):`, err);
+			});
+		}, CHAPTER_RENAME_SETTLE_MS);
+
+		this.pendingChapterRenames.set(currentPath, {
+			file,
+			originalOldPath,
+			currentPath,
+			timer
+		});
+	}
+
+	private scheduleChapterDeleteSync(deletedPath: string): void {
+		if (!deletedPath) return;
+		const existing = this.pendingChapterDeletes.get(deletedPath);
+		if (existing) {
+			window.clearTimeout(existing.timer);
+			this.pendingChapterDeletes.delete(deletedPath);
+		}
+
+		const timer = window.setTimeout(() => {
+			const record = this.pendingChapterDeletes.get(deletedPath);
+			if (!record || record.timer !== timer) return;
+			this.pendingChapterDeletes.delete(deletedPath);
+			if (this.destroyed) return;
+			void this.removeDeletedChapterLinks(record.path).catch(err => {
+				console.error(`[TimelineManager] 清理已删章节关联失败 (${record.path}):`, err);
+			});
+		}, CHAPTER_DELETE_SETTLE_MS);
+
+		this.pendingChapterDeletes.set(deletedPath, { path: deletedPath, timer });
+	}
+
+	/**
+	 * 章节改名后同步更新所属作品时间线文档中的章节关联（主节点 + 待定事件，幂等且兼容 Obsidian 自动更新）。
+	 */
+	async syncRenamedChapterLinks(file: TFile, oldPath: string): Promise<boolean> {
+		if (this.destroyed || !file || !oldPath || file.path === oldPath) return false;
+		const bookFolder = findBookRootByPath(this.app, this.plugin, oldPath);
+		if (bookFolder === null) return false;
+
+		const timelineFile = this.getTimelineFile(bookFolder);
+		if (!timelineFile || timelineFile.path === file.path || timelineFile.path === oldPath) {
+			return false;
+		}
+
+		return this.writer.enqueue(async () => {
+			if (this.destroyed) return false;
+			const tlFile = this.getTimelineFile(bookFolder);
+			if (!tlFile || tlFile.path === file.path) return false;
+
+			const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, bookFolder);
+			const referenceIndex = ChapterSorter.createReferenceIndex(this.app, this.plugin, bookFolder, {
+				eligibleChapters,
+				sourcePath: tlFile.path
+			});
+			const oldBasenameLower = getBasenameFromMarkdownPath(oldPath).toLowerCase().trim();
+			const hasOtherChapterWithOldBasename = eligibleChapters.some(
+				ch => ch.path !== file.path && ch.basename.toLowerCase().trim() === oldBasenameLower
+			);
+
+			const rewriteChapterStr = (rawChapter: string): { changed: boolean; value: string } => {
+				if (!rawChapter) return { changed: false, value: rawChapter };
+				const links = parseTimelineChapterList(rawChapter);
+				if (links.length === 0) return { changed: false, value: rawChapter };
+				let listChanged = false;
+				const nextLinks: string[] = [];
+				for (const link of links) {
+					const res = rewriteChapterLinkForRename(link, file, oldPath, bookFolder, tlFile.path, {
+						app: this.app,
+						plugin: this.plugin,
+						eligibleChapters,
+						referenceIndex,
+						useAlias: false,
+						hasOtherChapterWithOldBasename
+					});
+					if (res.changed) listChanged = true;
+					if (!nextLinks.includes(res.value)) {
+						nextLinks.push(res.value);
+					}
+				}
+				if (!listChanged) return { changed: false, value: rawChapter };
+				return { changed: true, value: serializeTimelineChapterList(nextLinks) };
+			};
+
+			let finalContent = '';
+			let mutated = false;
+
+			await this.processTimelineFile(tlFile, (existing) => {
+				const latestEntries = this.parseEntries(existing, bookFolder);
+				const pendingEvents = this.parsePendingEvents(existing, bookFolder);
+
+				for (const entry of latestEntries) {
+					if (entry.items && entry.items.length > 0) {
+						let entryChanged = false;
+						for (const item of entry.items) {
+							const res = rewriteChapterStr(item.chapter);
+							if (res.changed) {
+								item.chapter = res.value;
+								entryChanged = true;
+							}
+						}
+						if (entryChanged) {
+							entry.chapter = aggregateTimelineChapterLists(entry.items.map(it => it.chapter));
+							mutated = true;
+						}
+					} else if (entry.chapter) {
+						const res = rewriteChapterStr(entry.chapter);
+						if (res.changed) {
+							entry.chapter = res.value;
+							mutated = true;
+						}
+					}
+				}
+
+				for (const ev of pendingEvents) {
+					const res = rewriteChapterStr(ev.chapter);
+					if (res.changed) {
+						ev.chapter = res.value;
+						mutated = true;
+					}
+				}
+
+				if (!mutated) return existing;
+				finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
+				return finalContent;
+			});
+
+			if (mutated) {
+				const resultingEntries = this.parseEntries(finalContent, bookFolder);
+				await this.reconcileFrontmatter(bookFolder, resultingEntries, tlFile);
+			}
+			return mutated;
+		});
+	}
+
+	/**
+	 * 运行时检测到章节删除时，移除所属作品时间线中指向该章节的关联（保留事件描述与节点本身）。
+	 */
+	async removeDeletedChapterLinks(deletedPath: string): Promise<boolean> {
+		if (this.destroyed || !deletedPath) return false;
+		// 若缓冲期内文件已被重新创建（例如外部原子覆盖），跳过清理
+		if (this.app.vault.getAbstractFileByPath(deletedPath) instanceof TFile) {
+			return false;
+		}
+		const bookFolder = findBookRootByPath(this.app, this.plugin, deletedPath);
+		if (bookFolder === null) return false;
+
+		const timelineFile = this.getTimelineFile(bookFolder);
+		if (!timelineFile || timelineFile.path === deletedPath) {
+			return false;
+		}
+
+		return this.writer.enqueue(async () => {
+			if (this.destroyed) return false;
+			if (this.app.vault.getAbstractFileByPath(deletedPath) instanceof TFile) {
+				return false;
+			}
+			const tlFile = this.getTimelineFile(bookFolder);
+			if (!tlFile || tlFile.path === deletedPath) return false;
+
+			const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, bookFolder);
+			const deletedBasenameLower = getBasenameFromMarkdownPath(deletedPath).toLowerCase().trim();
+			const hasOtherChapterWithSameBasename = eligibleChapters.some(
+				ch => ch.basename.toLowerCase().trim() === deletedBasenameLower
+			);
+
+			const filterChapterStr = (rawChapter: string): { changed: boolean; value: string } => {
+				if (!rawChapter) return { changed: false, value: rawChapter };
+				const links = parseTimelineChapterList(rawChapter);
+				if (links.length === 0) return { changed: false, value: rawChapter };
+				const nextLinks = links.filter(
+					link => !isRawLinkMatchingChapterPath(link, deletedPath, bookFolder, hasOtherChapterWithSameBasename)
+				);
+				if (nextLinks.length === links.length) return { changed: false, value: rawChapter };
+				return { changed: true, value: serializeTimelineChapterList(nextLinks) };
+			};
+
+			let mutated = false;
+			await this.processTimelineFile(tlFile, (existing) => {
+				const latestEntries = this.parseEntries(existing, bookFolder);
+				const pendingEvents = this.parsePendingEvents(existing, bookFolder);
+
+				for (const entry of latestEntries) {
+					if (entry.items && entry.items.length > 0) {
+						let entryChanged = false;
+						for (const item of entry.items) {
+							const res = filterChapterStr(item.chapter);
+							if (res.changed) {
+								item.chapter = res.value;
+								entryChanged = true;
+							}
+						}
+						if (entryChanged) {
+							entry.chapter = aggregateTimelineChapterLists(entry.items.map(it => it.chapter));
+							mutated = true;
+						}
+					} else if (entry.chapter) {
+						const res = filterChapterStr(entry.chapter);
+						if (res.changed) {
+							entry.chapter = res.value;
+							mutated = true;
+						}
+					}
+				}
+
+				for (const ev of pendingEvents) {
+					const res = filterChapterStr(ev.chapter);
+					if (res.changed) {
+						ev.chapter = res.value;
+						mutated = true;
+					}
+				}
+
+				if (!mutated) return existing;
+				return this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
+			});
+
+			return mutated;
+		});
+	}
+
+	/**
+	 * 检测时间线文档中解析不到现存文件的失效章节关联（主节点 + 待定事件）。
+	 */
+	findBrokenChapterLinks(
+		content: string,
+		folderPath?: string,
+		timelineFile?: TFile
+	): BrokenTimelineChapterLinksReport {
+		if (!content) {
+			return { brokenLinks: [], brokenLinkCount: 0, affectedItemCount: 0 };
+		}
+		const folder = this.normalizeFolderPath(folderPath);
+		const tlFile = timelineFile || this.getTimelineFile(folder);
+		const sourcePath = tlFile ? tlFile.path : this.getTimelineFilePath(folder);
+		const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, folder);
+		const referenceIndex = ChapterSorter.createReferenceIndex(this.app, this.plugin, folder, {
+			eligibleChapters,
+			sourcePath
+		});
+
+		const entries = this.parseEntries(content, folder);
+		const pendingEvents = this.parsePendingEvents(content, folder);
+		const brokenLinks: string[] = [];
+		let brokenLinkCount = 0;
+		let affectedItemCount = 0;
+
+		const inspectChapterStr = (rawChapter: string) => {
+			if (!rawChapter) return;
+			const links = parseTimelineChapterList(rawChapter);
+			let itemHasBroken = false;
+			for (const link of links) {
+				if (!referenceIndex.resolve(link)) {
+					brokenLinkCount += 1;
+					itemHasBroken = true;
+					if (!brokenLinks.includes(link)) {
+						brokenLinks.push(link);
+					}
+				}
+			}
+			if (itemHasBroken) affectedItemCount += 1;
+		};
+
+		for (const entry of entries) {
+			if (entry.items && entry.items.length > 0) {
+				for (const item of entry.items) {
+					inspectChapterStr(item.chapter);
+				}
+			} else if (entry.chapter) {
+				inspectChapterStr(entry.chapter);
+			}
+		}
+		for (const ev of pendingEvents) {
+			inspectChapterStr(ev.chapter);
+		}
+
+		return { brokenLinks, brokenLinkCount, affectedItemCount };
+	}
+
+	/**
+	 * 一键清理时间线文档中所有解析不到现存文件的失效章节关联（保留事件描述与有效章节链接）。
+	 */
+	async pruneBrokenChapterLinks(
+		folderPath?: string
+	): Promise<{ removedLinks: number; affectedItems: number; content: string | null }> {
+		const folder = this.normalizeFolderPath(folderPath);
+		return this.writer.enqueue(async () => {
+			const tlFile = this.getTimelineFile(folder);
+			if (!tlFile) {
+				return { removedLinks: 0, affectedItems: 0, content: null };
+			}
+			const eligibleChapters = ChapterSorter.getAllChapters(this.app, this.plugin, folder);
+			const referenceIndex = ChapterSorter.createReferenceIndex(this.app, this.plugin, folder, {
+				eligibleChapters,
+				sourcePath: tlFile.path
+			});
+
+			let removedLinks = 0;
+			let affectedItems = 0;
+			let finalContent: string | null = null;
+
+			const pruneChapterStr = (rawChapter: string): { changed: boolean; value: string } => {
+				if (!rawChapter) return { changed: false, value: rawChapter };
+				const links = parseTimelineChapterList(rawChapter);
+				if (links.length === 0) return { changed: false, value: rawChapter };
+				const validLinks = links.filter(link => referenceIndex.resolve(link) !== null);
+				const removed = links.length - validLinks.length;
+				if (removed === 0) return { changed: false, value: rawChapter };
+				removedLinks += removed;
+				affectedItems += 1;
+				return { changed: true, value: serializeTimelineChapterList(validLinks) };
+			};
+
+			await this.processTimelineFile(tlFile, (existing) => {
+				const latestEntries = this.parseEntries(existing, folder);
+				const pendingEvents = this.parsePendingEvents(existing, folder);
+				let mutated = false;
+
+				for (const entry of latestEntries) {
+					if (entry.items && entry.items.length > 0) {
+						let entryChanged = false;
+						for (const item of entry.items) {
+							const res = pruneChapterStr(item.chapter);
+							if (res.changed) {
+								item.chapter = res.value;
+								entryChanged = true;
+							}
+						}
+						if (entryChanged) {
+							entry.chapter = aggregateTimelineChapterLists(entry.items.map(it => it.chapter));
+							mutated = true;
+						}
+					} else if (entry.chapter) {
+						const res = pruneChapterStr(entry.chapter);
+						if (res.changed) {
+							entry.chapter = res.value;
+							mutated = true;
+						}
+					}
+				}
+
+				for (const ev of pendingEvents) {
+					const res = pruneChapterStr(ev.chapter);
+					if (res.changed) {
+						ev.chapter = res.value;
+						mutated = true;
+					}
+				}
+
+				if (!mutated) {
+					finalContent = existing;
+					return existing;
+				}
+				finalContent = this.serializeDocument(latestEntries, pendingEvents, this.parseSpans(existing));
+				return finalContent;
+			});
+
+			if (removedLinks > 0 && finalContent !== null) {
+				const resultingEntries = this.parseEntries(finalContent, folder);
+				await this.reconcileFrontmatter(folder, resultingEntries, tlFile);
+			}
+
+			return { removedLinks, affectedItems, content: finalContent };
+		});
 	}
 }

@@ -136,8 +136,6 @@ declare module 'obsidian' {
 
 declare global {
     interface Window {
-        require(module: 'fs'): unknown;
-        require(module: 'path'): unknown;
         require(module: 'http'): unknown;
     }
 }

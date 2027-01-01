@@ -44,13 +44,13 @@ body.theme-dark {
 
 ## 2. 三套开箱即用成品主题
 
-你可以直接下载并放入 `.obsidian/snippets/` 启用，也可以把它们当作二次改色模板：
+你可以前往 [官网主题库](https://studio.chihirokk.online/zh/webnovel/#themes) 预览并下载以下三套成品主题，放入 `.obsidian/snippets/` 启用，也可以把它们当作二次改色模板：
 
 | 主题文件 | 适用模式 | 风格特色 |
 |---|---|---|
-| [webnovel-celadon-paper.css](themes/webnovel-celadon-paper.css) | 浅色 / 深色 | **青瓷纸墨 / 青瓷墨夜素雅风**：宣纸暖白与青黛墨夜底色、青瓷低饱和强调、微圆角标签、细点阵图谱，附带全场景明暗双态青瓷自定义鼠标指针 |
-| [webnovel-fresh-eyecare.css](themes/webnovel-fresh-eyecare.css) | 浅色 / 深色 | **温润豆沙茶绿 / 暖灰松林护眼风**：低白度低蓝光苔绿与暖灰暗松微玻璃、9 组柔和护眼便签色槽、星标重要节点 |
-| [webnovel-cute-strawberry.css](themes/webnovel-cute-strawberry.css) | 浅色 / 深色 | **草莓奶油手账 / 蓝莓可可夜空风**：豆沙草莓奶茶粉、可可棕粗描边斜向硬阴影、内虚线缝线、三色交替和纸胶带、糖果斜纹进度条、四角 SVG 贴纸、星心胶囊图谱与全场景可爱自定义鼠标指针 |
+| [`webnovel-celadon-paper.css`](https://studio.chihirokk.online/zh/webnovel/#themes) | 浅色 / 深色 | **青瓷纸墨 / 青瓷墨夜素雅风**：宣纸暖白与青黛墨夜底色、青瓷低饱和强调、微圆角标签、细点阵图谱，附带全场景明暗双态青瓷自定义鼠标指针 |
+| [`webnovel-fresh-eyecare.css`](https://studio.chihirokk.online/zh/webnovel/#themes) | 浅色 / 深色 | **温润豆沙茶绿 / 暖灰松林护眼风**：低白度低蓝光苔绿与暖灰暗松微玻璃、9 组柔和护眼便签色槽、星标重要节点 |
+| [`webnovel-cute-strawberry.css`](https://studio.chihirokk.online/zh/webnovel/#themes) | 浅色 / 深色 | **草莓奶油手账 / 蓝莓可可夜空风**：豆沙草莓奶茶粉、可可棕粗描边斜向硬阴影、内虚线缝线、三色交替和纸胶带、糖果斜纹进度条、四角 SVG 贴纸、星心胶囊图谱与全场景可爱自定义鼠标指针 |
 
 > 启用其中一套时，建议先关闭另外两套主题片段，避免变量互相覆盖。
 
@@ -76,7 +76,7 @@ body.theme-light {
 }
 ```
 
-如果想连 Obsidian 外观的强调色也一起固定（免得每次切片段还要手动改外观颜色），可以在 `body.theme-light` / `body.theme-dark` 中覆写 `--accent-h`、`--accent-s`、`--accent-l`、`--color-accent`、`--interactive-accent`、`--text-accent`（可参考 [webnovel-celadon-paper.css](themes/webnovel-celadon-paper.css)）。如需一并柔化 Obsidian 原生的红/绿/黄等状态色（通知、Callout、危险按钮及插件内状态指示），可同时覆写 `--color-red`～`--color-pink`（及对应 `-rgb`）、`--text-success/warning/error` 与 `--background-modifier-error/success`。
+如果想连 Obsidian 外观的强调色也一起固定（免得每次切片段还要手动改外观颜色），可以在 `body.theme-light` / `body.theme-dark` 中覆写 `--accent-h`、`--accent-s`、`--accent-l`、`--color-accent`、`--interactive-accent`、`--text-accent`（可参考 [官网主题库](https://studio.chihirokk.online/zh/webnovel/#themes) 中的 `webnovel-celadon-paper.css`）。如需一并柔化 Obsidian 原生的红/绿/黄等状态色（通知、Callout、危险按钮及插件内状态指示），可同时覆写 `--color-red`～`--color-pink`（及对应 `-rgb`）、`--text-success/warning/error` 与 `--background-modifier-error/success`。
 
 ---
 
@@ -306,13 +306,13 @@ body.theme-light {
 }
 ```
 
-完整 11 态示例与 Obsidian 原生 UI 选择器可直接参考 [webnovel-celadon-paper.css](themes/webnovel-celadon-paper.css) 与 [webnovel-cute-strawberry.css](themes/webnovel-cute-strawberry.css)。
+完整 11 态示例与 Obsidian 原生 UI 选择器可直接参考 [官网主题库](https://studio.chihirokk.online/zh/webnovel/#themes) 中的 `webnovel-celadon-paper.css` 与 `webnovel-cute-strawberry.css`。
 
 ---
 
 ## 4. 进阶装饰与避坑指南
 
-想做出手账风的**内虚线缝线、和纸胶带、四角贴纸**，可以用 `::before` / `::after` 配合 `data:image/svg+xml` 实现（示例见 [webnovel-cute-strawberry.css](themes/webnovel-cute-strawberry.css) 第 5 节）。写进阶装饰时注意以下 4 点：
+想做出手账风的**内虚线缝线、和纸胶带、四角贴纸**，可以用 `::before` / `::after` 配合 `data:image/svg+xml` 实现（示例见 [官网主题库](https://studio.chihirokk.online/zh/webnovel/#themes) 中的 `webnovel-cute-strawberry.css` 第 5 节）。写进阶装饰时注意以下 4 点：
 
 1. **必须加 `pointer-events: none;`**，避免伪元素盖住按钮或图谱画布导致点不动。
 2. **SVG Data URI 中的 `#` 必须编码为 `%23`**（例如 `#5c3d34` 写成 `%235c3d34`），否则颜色会失效甚至整条背景不显示。

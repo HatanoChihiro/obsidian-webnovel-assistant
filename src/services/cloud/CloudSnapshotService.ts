@@ -4,9 +4,14 @@ import {
 	type CloudBulkInitProgress,
 	type CloudBulkInitResult,
 	type CloudConnectionResult,
+	type CloudDeletedChapterEntry,
 	type CloudOfficialResolvedConfig,
+	type CloudOrphanChapterGroup,
+	type CloudOrphanCleanupResult,
+	type CloudOrphanScanResult,
 	type CloudRecentChapterEntry,
 	type CloudRecentChaptersIndex,
+	type CloudRecentChaptersIndexState,
 	type CloudResolvedStorageConfig,
 	type CloudRetentionPolicy,
 	type CloudS3Credentials,
@@ -42,6 +47,11 @@ import { Logger } from '../../utils/Logger';
 export const CLOUD_VAULT_CANARY_KEY = 'meta/vault.json';
 export const CLOUD_RECENT_INDEX_KEY = 'meta/recent.wnc1';
 const RECENT_INDEX_MAX_ENTRIES = 20;
+const DELETED_INDEX_MAX_ENTRIES = 100;
+const DEFAULT_DELETED_SNAPSHOT_GRACE_DAYS = 30;
+const DELETED_PRUNE_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const ORPHAN_SCAN_RECENT_PROTECT_DAYS = 7;
+const RECENT_ENTRY_MAX_BASE_DIGESTS = 16;
 const RELAY_ECHO_SUPPRESS_MS = 5_000;
 const CONTENT_CACHE_MAX_SIZE = 60;
 const KEY_CACHE_MAX_SIZE = 500;
@@ -174,6 +184,11 @@ export interface CloudSnapshotServiceDeps {
 	maxWaitMs?: number;
 	retentionPolicyTtlMs?: number;
 	onRetentionPolicySynced?: (policy: CloudRetentionPolicy) => Promise<void> | void;
+	getRelayBaseDigests?: (path: string) => string[];
+	getRelayKnownDigest?: (path: string) => string | undefined;
+	onChapterSnapshotsUploaded?: (entries: ReadonlyArray<{ path: string; digest: string; ts: number }>) => void;
+	onChapterDeletedLocally?: (entry: { path: string; deletedAt: number; deletedDigest?: string }) => void;
+	onChapterCreatedLocally?: (path: string) => void;
 }
 
 function defaultCountWords(text: string): number {
@@ -202,17 +217,33 @@ function sleepMs(ms: number): Promise<void> {
 	return Promise.resolve();
 }
 
-function parseRecentChaptersIndexJson(raw: string): CloudRecentChapterEntry[] {
+function normalizeBaseDigests(raw: unknown, excludeDigest?: string): string[] {
+	if (!Array.isArray(raw)) return [];
+	const excluded = excludeDigest?.toLowerCase();
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const item of raw) {
+		if (typeof item !== 'string' || !/^[0-9a-f]{64}$/i.test(item)) continue;
+		const lower = item.toLowerCase();
+		if (lower === excluded || seen.has(lower)) continue;
+		seen.add(lower);
+		result.push(lower);
+		if (result.length >= RECENT_ENTRY_MAX_BASE_DIGESTS) break;
+	}
+	return result;
+}
+
+function parseRecentChaptersIndexState(raw: string): CloudRecentChaptersIndexState {
 	try {
 		const parsed: unknown = JSON.parse(raw);
 		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-			return [];
+			return { entries: [], deleted: [] };
 		}
 		const rec = parsed as Record<string, unknown>;
 		if (rec.version !== 1 || !Array.isArray(rec.entries)) {
-			return [];
+			return { entries: [], deleted: [] };
 		}
-		const result: CloudRecentChapterEntry[] = [];
+		const entries: CloudRecentChapterEntry[] = [];
 		for (const item of rec.entries) {
 			if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
 			const e = item as Record<string, unknown>;
@@ -222,21 +253,59 @@ function parseRecentChaptersIndexJson(raw: string): CloudRecentChapterEntry[] {
 				typeof e.ts === 'number' && Number.isFinite(e.ts) && e.ts > 0 &&
 				typeof e.digest === 'string' && /^[0-9a-f]{64}$/i.test(e.digest)
 			) {
-				result.push({
+				const digest = e.digest.toLowerCase();
+				const baseDigests = normalizeBaseDigests(e.baseDigests, digest);
+				entries.push({
 					path: e.path,
 					objectKey: e.objectKey,
 					ts: e.ts,
 					deviceTag: typeof e.deviceTag === 'string' ? e.deviceTag : 'dev',
-					digest: e.digest.toLowerCase(),
+					digest,
 					charCount: typeof e.charCount === 'number' && Number.isFinite(e.charCount) ? Math.max(0, Math.trunc(e.charCount)) : 0,
+					...(baseDigests.length > 0 ? { baseDigests } : {}),
 				});
 			}
 		}
-		result.sort((a, b) => b.ts - a.ts);
-		return result.slice(0, RECENT_INDEX_MAX_ENTRIES);
+		const deleted: CloudDeletedChapterEntry[] = [];
+		if (Array.isArray(rec.deleted)) {
+			for (const item of rec.deleted) {
+				if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+				const d = item as Record<string, unknown>;
+				if (
+					typeof d.path === 'string' && d.path.length > 0 &&
+					typeof d.pathHash === 'string' && /^[0-9a-f]{64}$/i.test(d.pathHash) &&
+					typeof d.deletedAt === 'number' && Number.isFinite(d.deletedAt) && d.deletedAt > 0
+				) {
+					const deletedDigest =
+						typeof d.deletedDigest === 'string' && /^[0-9a-f]{64}$/i.test(d.deletedDigest)
+							? d.deletedDigest.toLowerCase()
+							: undefined;
+					deleted.push({
+						path: d.path,
+						pathHash: d.pathHash.toLowerCase(),
+						deletedAt: Math.trunc(d.deletedAt),
+						deviceTag: typeof d.deviceTag === 'string' ? d.deviceTag : 'dev',
+						...(deletedDigest ? { deletedDigest } : {}),
+					});
+				}
+			}
+		}
+		entries.sort((a, b) => b.ts - a.ts);
+		deleted.sort((a, b) => b.deletedAt - a.deletedAt);
+		return {
+			entries: entries.slice(0, RECENT_INDEX_MAX_ENTRIES),
+			deleted: deleted.slice(0, DELETED_INDEX_MAX_ENTRIES),
+		};
 	} catch {
-		return [];
+		return { entries: [], deleted: [] };
 	}
+}
+
+function getBasenameFromPath(filePath: string): string {
+	const normalized = filePath.replace(/\\/g, '/');
+	const slash = normalized.lastIndexOf('/');
+	const filename = slash >= 0 ? normalized.slice(slash + 1) : normalized;
+	return filename.toLowerCase().endsWith('.md') ? filename.slice(0, -3) : filename;
 }
 
 function clampPolicyInt(value: unknown, max: number): number | null {
@@ -317,6 +386,11 @@ export class CloudSnapshotService {
 	private maxWaitMs: number;
 	private retentionPolicyTtlMs: number;
 	private onRetentionPolicySynced?: (policy: CloudRetentionPolicy) => Promise<void> | void;
+	private getRelayBaseDigests?: (path: string) => string[];
+	private getRelayKnownDigest?: (path: string) => string | undefined;
+	private onChapterSnapshotsUploaded?: (entries: ReadonlyArray<{ path: string; digest: string; ts: number }>) => void;
+	private onChapterDeletedLocally?: (entry: { path: string; deletedAt: number; deletedDigest?: string }) => void;
+	private onChapterCreatedLocally?: (path: string) => void;
 
 	private contentCache = new Map<string, string>();
 	private keyToEntry = new Map<number, KeyCacheEntry>();
@@ -326,9 +400,15 @@ export class CloudSnapshotService {
 	private saveQueues = new Map<string, Promise<unknown>>();
 	private recentIndexQueue: Promise<unknown> = Promise.resolve();
 	private cachedRecentEntries: Map<string, CloudRecentChapterEntry> | null = null;
+	private cachedDeletedEntries: Map<string, CloudDeletedChapterEntry> | null = null;
 	private pendingRecentEntries = new Map<string, CloudRecentChapterEntry>();
+	private pendingRecentDeletions = new Map<string, CloudDeletedChapterEntry>();
+	private pendingDeletionPrep = new Set<Promise<unknown>>();
+	private pendingRenameTasks = new Set<Promise<unknown>>();
 	private recentFlushPromise: Promise<void> | null = null;
 	private suppressedUntilByPath = new Map<string, number>();
+	private deleteSuppressedUntilByPath = new Map<string, number>();
+	private lastDeletedPruneTs = 0;
 	private pendingWrites = new Set<Promise<unknown>>();
 	private isDestroyed = false;
 
@@ -362,6 +442,11 @@ export class CloudSnapshotService {
 		this.maxWaitMs = deps.maxWaitMs ?? Math.max(this.debounceMs, DEFAULT_MAX_WAIT_MS);
 		this.retentionPolicyTtlMs = deps.retentionPolicyTtlMs ?? RETENTION_POLICY_CACHE_TTL_MS;
 		this.onRetentionPolicySynced = deps.onRetentionPolicySynced;
+		this.getRelayBaseDigests = deps.getRelayBaseDigests;
+		this.getRelayKnownDigest = deps.getRelayKnownDigest;
+		this.onChapterSnapshotsUploaded = deps.onChapterSnapshotsUploaded;
+		this.onChapterDeletedLocally = deps.onChapterDeletedLocally;
+		this.onChapterCreatedLocally = deps.onChapterCreatedLocally;
 	}
 
 	public getCloudS3Settings(): CloudS3SnapshotSettings {
@@ -946,6 +1031,12 @@ export class CloudSnapshotService {
 		}
 
 		if (!options?.skipRecentIndex) {
+			let baseDigests: string[] = [];
+			try {
+				baseDigests = normalizeBaseDigests(this.getRelayBaseDigests?.(path), digest);
+			} catch (err) {
+				Logger.warn(`[CloudSnapshotService] Failed to read relay base digests for ${path}:`, err);
+			}
 			this.scheduleRecentIndexUpdate({
 				path,
 				objectKey,
@@ -953,7 +1044,13 @@ export class CloudSnapshotService {
 				deviceTag,
 				digest,
 				charCount: normalized.length,
+				...(baseDigests.length > 0 ? { baseDigests } : {}),
 			});
+			try {
+				this.onChapterSnapshotsUploaded?.([{ path, digest, ts }]);
+			} catch (err) {
+				Logger.warn(`[CloudSnapshotService] Failed to record local upload baseline for ${path}:`, err);
+			}
 		}
 
 		if (!options?.skipPrune && (settings.maxSnapshotsPerChapter > 0 || settings.retentionDays > 0)) {
@@ -1011,22 +1108,25 @@ export class CloudSnapshotService {
 		});
 	}
 
-	private scheduleRecentIndexUpdate(entry: CloudRecentChapterEntry): void {
-		if (this.isDestroyed) return;
-		const prev = this.pendingRecentEntries.get(entry.path);
-		if (!prev || entry.ts >= prev.ts) {
-			this.pendingRecentEntries.set(entry.path, entry);
-		}
+	private startRecentIndexFlushLoop(): void {
 		if (this.recentFlushPromise) {
 			return;
 		}
 
 		const flushLoop = async (): Promise<void> => {
-			while (!this.isDestroyed && this.pendingRecentEntries.size > 0) {
-				const batch = Array.from(this.pendingRecentEntries.values());
+			while (
+				!this.isDestroyed &&
+				(this.pendingRecentEntries.size > 0 || this.pendingRecentDeletions.size > 0)
+			) {
+				const upsertBatch = Array.from(this.pendingRecentEntries.values());
+				const deleteBatch = Array.from(this.pendingRecentDeletions.values());
 				this.pendingRecentEntries.clear();
+				this.pendingRecentDeletions.clear();
 				try {
-					await this.upsertRecentChaptersIndex(batch);
+					await this.mutateRecentChaptersIndex({
+						upserts: upsertBatch,
+						deletions: deleteBatch,
+					});
 				} catch (err) {
 					Logger.warn('[CloudSnapshotService] Failed to flush recent chapters index:', err);
 				}
@@ -1045,36 +1145,91 @@ export class CloudSnapshotService {
 		});
 	}
 
+	private scheduleRecentIndexUpdate(entry: CloudRecentChapterEntry): void {
+		if (this.isDestroyed) return;
+		const pendingDel = this.pendingRecentDeletions.get(entry.path);
+		if (pendingDel) {
+			if (entry.ts <= pendingDel.deletedAt) {
+				return;
+			}
+			this.pendingRecentDeletions.delete(entry.path);
+		}
+		const prev = this.pendingRecentEntries.get(entry.path);
+		if (!prev || entry.ts >= prev.ts) {
+			this.pendingRecentEntries.set(entry.path, entry);
+		}
+		this.startRecentIndexFlushLoop();
+	}
+
+	private scheduleRecentIndexDeletion(entry: CloudDeletedChapterEntry): void {
+		if (this.isDestroyed) return;
+		const pendingUpsert = this.pendingRecentEntries.get(entry.path);
+		if (pendingUpsert && pendingUpsert.ts <= entry.deletedAt) {
+			this.pendingRecentEntries.delete(entry.path);
+		}
+		const prev = this.pendingRecentDeletions.get(entry.path);
+		if (!prev || entry.deletedAt >= prev.deletedAt) {
+			this.pendingRecentDeletions.set(entry.path, entry);
+		}
+		this.startRecentIndexFlushLoop();
+	}
+
 	public async flushPendingRecentIndex(): Promise<void> {
+		while (this.pendingRenameTasks.size > 0) {
+			await Promise.allSettled(Array.from(this.pendingRenameTasks));
+		}
+		while (this.pendingDeletionPrep.size > 0) {
+			await Promise.allSettled(Array.from(this.pendingDeletionPrep));
+		}
 		while (this.recentFlushPromise) {
 			await this.recentFlushPromise;
 		}
 		await this.recentIndexQueue;
 	}
 
-	public async readRecentChaptersIndex(): Promise<CloudRecentChapterEntry[]> {
-		if (this.isDestroyed) return [];
+	public async readRecentChaptersIndexState(): Promise<CloudRecentChaptersIndexState> {
+		if (this.isDestroyed) return { entries: [], deleted: [] };
 		await this.flushPendingRecentIndex();
 		const ready = await this.ensureReadyForCloudOp(false);
 		const remote = await ready.adapter.getObject(CLOUD_RECENT_INDEX_KEY);
 		if (!remote) {
 			this.cachedRecentEntries = new Map<string, CloudRecentChapterEntry>();
-			return [];
+			this.cachedDeletedEntries = new Map<string, CloudDeletedChapterEntry>();
+			return { entries: [], deleted: [] };
 		}
 		const decoded = await decodeCloudText(remote.data, ready.settings.encryptEnabled ? ready.passphrase : undefined);
-		const entries = parseRecentChaptersIndexJson(decoded);
-		this.cachedRecentEntries = new Map(entries.map(item => [item.path, item]));
-		return entries;
+		const state = parseRecentChaptersIndexState(decoded);
+		this.cachedRecentEntries = new Map(state.entries.map(item => [item.path, item]));
+		this.cachedDeletedEntries = new Map(state.deleted.map(item => [item.path, item]));
+		return state;
 	}
 
-	public async upsertRecentChaptersIndex(entries: readonly CloudRecentChapterEntry[]): Promise<void> {
-		if (this.isDestroyed || entries.length === 0) return;
+	public async readRecentChaptersIndex(): Promise<CloudRecentChapterEntry[]> {
+		const state = await this.readRecentChaptersIndexState();
+		return state.entries;
+	}
+
+	private async mutateRecentChaptersIndex(options: {
+		upserts?: readonly CloudRecentChapterEntry[];
+		deletions?: readonly CloudDeletedChapterEntry[];
+		clearDeletedPaths?: ReadonlyMap<string, number>;
+	}): Promise<void> {
+		const upserts = options.upserts ?? [];
+		const deletions = options.deletions ?? [];
+		const clearDeletedPaths = options.clearDeletedPaths;
+		if (
+			this.isDestroyed ||
+			(upserts.length === 0 && deletions.length === 0 && (!clearDeletedPaths || clearDeletedPaths.size === 0))
+		) {
+			return;
+		}
 
 		const run = async (): Promise<void> => {
 			if (this.isDestroyed) return;
 			const ready = await this.ensureReadyForCloudOp(true);
-			// 每次写入前重新拉取远端最新索引，避免多端并发时覆盖其他设备刚写入的章节
+			// 每次写入前重新拉取远端最新索引，避免多端并发时覆盖其他设备刚写入的章节或墓碑
 			let baseEntries = new Map<string, CloudRecentChapterEntry>();
+			let baseDeleted = new Map<string, CloudDeletedChapterEntry>();
 			try {
 				const remote = await ready.adapter.getObject(CLOUD_RECENT_INDEX_KEY);
 				if (remote) {
@@ -1082,34 +1237,105 @@ export class CloudSnapshotService {
 						remote.data,
 						ready.settings.encryptEnabled ? ready.passphrase : undefined
 					);
-					for (const item of parseRecentChaptersIndexJson(decoded)) {
+					const parsed = parseRecentChaptersIndexState(decoded);
+					for (const item of parsed.entries) {
 						baseEntries.set(item.path, item);
+					}
+					for (const item of parsed.deleted) {
+						baseDeleted.set(item.path, item);
 					}
 				}
 			} catch (err) {
 				// 仅在索引载荷损坏/解密格式异常时重建；网络/5xx/超时等瞬时故障必须抛出，禁止清空远端索引
 				if (err instanceof CloudCryptoError || err instanceof SyntaxError) {
 					baseEntries = new Map<string, CloudRecentChapterEntry>();
+					baseDeleted = new Map<string, CloudDeletedChapterEntry>();
 				} else {
 					throw err;
 				}
 			}
 
-			for (const item of entries) {
+			for (const item of upserts) {
+				const existingDeleted = baseDeleted.get(item.path);
+				if (existingDeleted) {
+					if (item.ts <= existingDeleted.deletedAt) {
+						continue;
+					}
+					baseDeleted.delete(item.path);
+				}
 				const prev = baseEntries.get(item.path);
-				if (!prev || item.ts >= prev.ts) {
+				if (!prev || item.ts > prev.ts) {
 					baseEntries.set(item.path, item);
+				} else if (item.ts === prev.ts) {
+					if (item.digest === prev.digest) {
+						const mergedBases = normalizeBaseDigests(
+							[...(item.baseDigests ?? []), ...(prev.baseDigests ?? [])],
+							item.digest
+						);
+						baseEntries.set(item.path, {
+							...item,
+							...(mergedBases.length > 0 ? { baseDigests: mergedBases } : {}),
+						});
+					} else {
+						baseEntries.set(item.path, item);
+					}
 				}
 			}
 
-			const sorted = Array.from(baseEntries.values())
+			for (const del of deletions) {
+				const existingEntry = baseEntries.get(del.path);
+				if (existingEntry && existingEntry.ts > del.deletedAt) {
+					// 远端已有更新的写入，保留新写入而不回退为删除
+					continue;
+				}
+				if (existingEntry && existingEntry.ts <= del.deletedAt) {
+					baseEntries.delete(del.path);
+				}
+				const prevDel = baseDeleted.get(del.path);
+				if (!prevDel || del.deletedAt >= prevDel.deletedAt) {
+					baseDeleted.set(del.path, {
+						...del,
+						...(del.deletedDigest
+							? { deletedDigest: del.deletedDigest }
+							: prevDel?.deletedDigest
+								? { deletedDigest: prevDel.deletedDigest }
+								: {}),
+					});
+				}
+			}
+
+			if (clearDeletedPaths && clearDeletedPaths.size > 0) {
+				for (const [path, maxCleanedDeletedAt] of clearDeletedPaths.entries()) {
+					const currentDel = baseDeleted.get(path);
+					if (currentDel && currentDel.deletedAt <= maxCleanedDeletedAt) {
+						baseDeleted.delete(path);
+					}
+				}
+			}
+
+			// 交叉一致性校验：确保同一路径不会同时存在于 entries 与 deleted 中
+			for (const [path, del] of Array.from(baseDeleted.entries())) {
+				const entry = baseEntries.get(path);
+				if (!entry) continue;
+				if (entry.ts > del.deletedAt) {
+					baseDeleted.delete(path);
+				} else {
+					baseEntries.delete(path);
+				}
+			}
+
+			const sortedEntries = Array.from(baseEntries.values())
 				.sort((a, b) => b.ts - a.ts)
 				.slice(0, RECENT_INDEX_MAX_ENTRIES);
+			const sortedDeleted = Array.from(baseDeleted.values())
+				.sort((a, b) => b.deletedAt - a.deletedAt)
+				.slice(0, DELETED_INDEX_MAX_ENTRIES);
 
 			const payload: CloudRecentChaptersIndex = {
 				version: 1,
 				updatedAt: this.now(),
-				entries: sorted,
+				entries: sortedEntries,
+				...(sortedDeleted.length > 0 ? { deleted: sortedDeleted } : {}),
 			};
 
 			const encoded = await encodeCloudPayload(JSON.stringify(payload), {
@@ -1120,7 +1346,8 @@ export class CloudSnapshotService {
 			});
 
 			await ready.adapter.putObject(CLOUD_RECENT_INDEX_KEY, encoded, 'application/octet-stream');
-			this.cachedRecentEntries = new Map(sorted.map(item => [item.path, item]));
+			this.cachedRecentEntries = new Map(sortedEntries.map(item => [item.path, item]));
+			this.cachedDeletedEntries = new Map(sortedDeleted.map(item => [item.path, item]));
 		};
 
 		const chained = this.recentIndexQueue.then(run, run);
@@ -1131,6 +1358,41 @@ export class CloudSnapshotService {
 		} finally {
 			this.pendingWrites.delete(chained);
 		}
+	}
+
+	public async upsertRecentChaptersIndex(entries: readonly CloudRecentChapterEntry[]): Promise<void> {
+		await this.mutateRecentChaptersIndex({ upserts: entries });
+	}
+
+	public async recordDeletedChaptersInIndex(
+		entries: ReadonlyArray<{ path: string; deletedAt?: number; deletedDigest?: string }>
+	): Promise<void> {
+		if (this.isDestroyed || entries.length === 0) return;
+		const deviceTag = sanitizeDeviceTag(this.getDeviceId());
+		const nowMs = this.now();
+		const normalized: CloudDeletedChapterEntry[] = [];
+		for (const item of entries) {
+			const trimmed = item.path.replace(/\\/g, '/').trim();
+			if (!trimmed) continue;
+			const pathHash = await sha256Hex(trimmed);
+			const deletedDigest =
+				item.deletedDigest && /^[0-9a-f]{64}$/i.test(item.deletedDigest)
+					? item.deletedDigest.toLowerCase()
+					: undefined;
+			normalized.push({
+				path: trimmed,
+				pathHash,
+				deletedAt: Math.max(1, Math.trunc(item.deletedAt ?? nowMs)),
+				deviceTag,
+				...(deletedDigest ? { deletedDigest } : {}),
+			});
+		}
+		if (normalized.length === 0) return;
+		await this.mutateRecentChaptersIndex({ deletions: normalized });
+	}
+
+	public suppressDeleteEcho(path: string, durationMs = RELAY_ECHO_SUPPRESS_MS): void {
+		this.deleteSuppressedUntilByPath.set(path, this.now() + Math.max(0, durationMs));
 	}
 
 	public async hasAnyRemoteSnapshots(): Promise<boolean> {
@@ -1168,13 +1430,13 @@ export class CloudSnapshotService {
 		return text;
 	}
 
-	public async markChapterSyncedFromCloud(path: string, content: string): Promise<void> {
+	public async markChapterSyncedFromCloud(path: string, content: string, syncedTs?: number): Promise<void> {
 		const normalized = normalizeTextContent(content);
 		const digest = await sha256Hex(normalized);
 		const state = this.getOrCreateChapterState(path);
 		this.clearDebounceTimer(state);
 		state.lastDigest = digest;
-		state.lastSnapshotTs = this.now();
+		state.lastSnapshotTs = Math.max(this.now(), typeof syncedTs === 'number' && Number.isFinite(syncedTs) ? syncedTs : 0);
 		state.lastSnapshotWordCount = this.countWords(normalized);
 		state.dirty = false;
 		state.pendingSinceTs = null;
@@ -1305,6 +1567,12 @@ export class CloudSnapshotService {
 					if (ref) {
 						didUpload = true;
 						uploaded += 1;
+						let baseDigests: string[] = [];
+						try {
+							baseDigests = normalizeBaseDigests(this.getRelayBaseDigests?.(file.path), ref.digest);
+						} catch {
+							// 忽略本地基线读取异常
+						}
 						recentCandidates.push({
 							path: file.path,
 							objectKey: ref.objectKey,
@@ -1312,6 +1580,7 @@ export class CloudSnapshotService {
 							deviceTag: sanitizeDeviceTag(this.getDeviceId()),
 							digest: ref.digest,
 							charCount: normalized.length,
+							...(baseDigests.length > 0 ? { baseDigests } : {}),
 						});
 					}
 				} catch (err) {
@@ -1346,10 +1615,22 @@ export class CloudSnapshotService {
 
 		if (recentCandidates.length > 0 && !this.isDestroyed) {
 			recentCandidates.sort((a, b) => b.ts - a.ts);
+			const topRecent = recentCandidates.slice(0, RECENT_INDEX_MAX_ENTRIES);
 			try {
-				await this.upsertRecentChaptersIndex(recentCandidates.slice(0, RECENT_INDEX_MAX_ENTRIES));
+				await this.upsertRecentChaptersIndex(topRecent);
 			} catch (err) {
 				Logger.warn('[CloudSnapshotService] Failed to flush recent index after bulk backup:', err);
+			}
+			const localDeviceTag = sanitizeDeviceTag(this.getDeviceId());
+			const localUploaded = topRecent
+				.filter(entry => entry.deviceTag === localDeviceTag)
+				.map(entry => ({ path: entry.path, digest: entry.digest, ts: entry.ts }));
+			if (localUploaded.length > 0) {
+				try {
+					this.onChapterSnapshotsUploaded?.(localUploaded);
+				} catch (err) {
+					Logger.warn('[CloudSnapshotService] Failed to record bulk upload baselines:', err);
+				}
 			}
 		}
 
@@ -1597,6 +1878,428 @@ export class CloudSnapshotService {
 		return toDelete.length;
 	}
 
+	public async getDeletedSnapshotGraceDays(): Promise<number> {
+		const policy = await this.getEffectiveRetentionPolicy();
+		const retentionDays = Math.max(0, Math.floor(policy.retentionDays));
+		if (retentionDays > 0) {
+			return Math.max(1, Math.min(retentionDays, DEFAULT_DELETED_SNAPSHOT_GRACE_DAYS));
+		}
+		return DEFAULT_DELETED_SNAPSHOT_GRACE_DAYS;
+	}
+
+	/**
+	 * 清理超过宽限期的已删除章节云端历史快照，并移除对应的过期墓碑。
+	 */
+	public async pruneExpiredDeletedSnapshots(options?: {
+		force?: boolean;
+		deletedEntries?: readonly CloudDeletedChapterEntry[];
+	}): Promise<{ cleanedPaths: string[]; deletedObjects: number }> {
+		if (this.isDestroyed) {
+			return { cleanedPaths: [], deletedObjects: 0 };
+		}
+		const availability = this.getAvailability();
+		if (!availability.ok) {
+			return { cleanedPaths: [], deletedObjects: 0 };
+		}
+		const nowMs = this.now();
+		if (!options?.force && nowMs - this.lastDeletedPruneTs < DELETED_PRUNE_COOLDOWN_MS) {
+			return { cleanedPaths: [], deletedObjects: 0 };
+		}
+		this.lastDeletedPruneTs = nowMs;
+
+		const deletedList = options?.deletedEntries
+			? [...options.deletedEntries]
+			: (await this.readRecentChaptersIndexState()).deleted;
+		if (deletedList.length === 0) {
+			return { cleanedPaths: [], deletedObjects: 0 };
+		}
+
+		const graceDays = await this.getDeletedSnapshotGraceDays();
+		const cutoffTs = nowMs - graceDays * 86_400_000;
+		const expired = deletedList.filter(item => item.deletedAt <= cutoffTs);
+		if (expired.length === 0) {
+			return { cleanedPaths: [], deletedObjects: 0 };
+		}
+
+		const adapter = this.resolveAdapter(availability);
+		const cleanedPaths: string[] = [];
+		const clearedMap = new Map<string, number>();
+		let deletedObjects = 0;
+
+		for (const item of expired) {
+			if (this.isDestroyed) break;
+			// 安全阀：如果本机当前存在该路径文件，绝不清理云端快照
+			if (this.app.vault.getAbstractFileByPath(item.path) instanceof TFile) {
+				continue;
+			}
+			try {
+				const objects = await adapter.listAllObjects(`snapshots/${item.pathHash}/`);
+				let hasNewerSnapshot = false;
+				const keysToDelete: string[] = [];
+				for (const obj of objects) {
+					const parsed = parseCloudSnapshotObjectKey(obj.key);
+					if (!parsed) continue;
+					if (parsed.ts > item.deletedAt) {
+						hasNewerSnapshot = true;
+						break;
+					}
+					keysToDelete.push(obj.key);
+				}
+				if (hasNewerSnapshot) {
+					// 该目录在删除时间后出现了更新快照（例如其他设备重建同名章），跳过清理并清掉过期墓碑
+					clearedMap.set(item.path, item.deletedAt);
+					continue;
+				}
+				if (keysToDelete.length > 0) {
+					await adapter.deleteObjects(keysToDelete);
+					for (const objectKey of keysToDelete) {
+						this.contentCache.delete(objectKey);
+						this.keyToEntry.delete(computeCloudSnapshotKey(objectKey));
+					}
+					deletedObjects += keysToDelete.length;
+				}
+				cleanedPaths.push(item.path);
+				clearedMap.set(item.path, item.deletedAt);
+			} catch (err) {
+				Logger.warn(`[CloudSnapshotService] Failed to prune expired deleted snapshots for ${item.path}:`, err);
+			}
+		}
+
+		if (clearedMap.size > 0 && !this.isDestroyed) {
+			try {
+				await this.mutateRecentChaptersIndex({ clearDeletedPaths: clearedMap });
+			} catch (err) {
+				Logger.warn('[CloudSnapshotService] Failed to clear pruned tombstones:', err);
+			}
+		}
+
+		return { cleanedPaths, deletedObjects };
+	}
+
+	/**
+	 * 扫描云端不再对应当前本地活跃章节的孤儿快照目录。
+	 * 自动保护：
+	 * 1. 所有本地活跃章节路径对应的 hash；
+	 * 2. 云端 meta/recent.wnc1 中仍活跃的最近章节路径（防止误清他端刚创建的新章）；
+	 * 3. 最近 recentProtectDays 天（默认 7 天）内仍有更新的云端目录。
+	 */
+	public async scanOrphanSnapshots(
+		activeChapterPaths: readonly string[],
+		options?: { recentProtectDays?: number }
+	): Promise<CloudOrphanScanResult> {
+		if (this.isDestroyed) {
+			throw new Error('CloudSnapshotService is destroyed or shutting down');
+		}
+		const availability = this.getAvailability();
+		if (!availability.ok) {
+			throw new Error(availability.reason);
+		}
+		const adapter = this.resolveAdapter(availability);
+
+		const protectedHashes = new Set<string>();
+		for (const rawPath of activeChapterPaths) {
+			const normalized = rawPath.replace(/\\/g, '/').trim();
+			if (!normalized) continue;
+			protectedHashes.add((await sha256Hex(normalized)).toLowerCase());
+		}
+
+		try {
+			const recentState = await this.readRecentChaptersIndexState();
+			for (const entry of recentState.entries) {
+				const normalized = entry.path.replace(/\\/g, '/').trim();
+				if (!normalized) continue;
+				protectedHashes.add((await sha256Hex(normalized)).toLowerCase());
+			}
+		} catch (err) {
+			Logger.warn('[CloudSnapshotService] Failed to read recent index during orphan scan:', err);
+		}
+
+		const objects = await adapter.listAllObjects('snapshots/');
+		const grouped = new Map<string, CloudOrphanChapterGroup>();
+		for (const obj of objects) {
+			const parsed = parseCloudSnapshotObjectKey(obj.key);
+			if (!parsed) continue;
+			const existing = grouped.get(parsed.pathHash);
+			const size = Math.max(0, Number.isFinite(obj.size) ? obj.size : 0);
+			if (existing) {
+				existing.objectKeys.push(obj.key);
+				existing.snapshotCount += 1;
+				existing.totalBytes += size;
+				if (parsed.ts > existing.latestTs) {
+					existing.latestTs = parsed.ts;
+				}
+			} else {
+				grouped.set(parsed.pathHash, {
+					pathHash: parsed.pathHash,
+					objectKeys: [obj.key],
+					snapshotCount: 1,
+					totalBytes: size,
+					latestTs: parsed.ts,
+				});
+			}
+		}
+
+		const protectDays = Math.max(0, Math.floor(options?.recentProtectDays ?? ORPHAN_SCAN_RECENT_PROTECT_DAYS));
+		const protectCutoffTs = protectDays > 0 ? this.now() - protectDays * 86_400_000 : 0;
+
+		const orphanGroups: CloudOrphanChapterGroup[] = [];
+		let orphanSnapshotCount = 0;
+		let orphanTotalBytes = 0;
+		let protectedRecentGroups = 0;
+
+		for (const group of grouped.values()) {
+			if (protectedHashes.has(group.pathHash)) {
+				continue;
+			}
+			if (protectDays > 0 && group.latestTs > protectCutoffTs) {
+				protectedRecentGroups += 1;
+				continue;
+			}
+			orphanGroups.push(group);
+			orphanSnapshotCount += group.snapshotCount;
+			orphanTotalBytes += group.totalBytes;
+		}
+
+		orphanGroups.sort((a, b) => a.latestTs - b.latestTs);
+
+		return {
+			totalCloudChapters: grouped.size,
+			orphanGroups,
+			orphanSnapshotCount,
+			orphanTotalBytes,
+			protectedRecentGroups,
+		};
+	}
+
+	/**
+	 * 批量删除 scanOrphanSnapshots 确认的孤儿快照目录。
+	 */
+	public async deleteOrphanSnapshots(
+		groups: readonly CloudOrphanChapterGroup[]
+	): Promise<CloudOrphanCleanupResult> {
+		if (this.isDestroyed) {
+			throw new Error('CloudSnapshotService is destroyed or shutting down');
+		}
+		if (groups.length === 0) {
+			return { deletedGroups: 0, deletedObjects: 0, freedBytes: 0 };
+		}
+		const availability = this.getAvailability();
+		if (!availability.ok) {
+			throw new Error(availability.reason);
+		}
+		const adapter = this.resolveAdapter(availability);
+
+		const allKeys: string[] = [];
+		let freedBytes = 0;
+		for (const group of groups) {
+			for (const key of group.objectKeys) {
+				if (parseCloudSnapshotObjectKey(key)) {
+					allKeys.push(key);
+				}
+			}
+			freedBytes += Math.max(0, group.totalBytes);
+		}
+		if (allKeys.length === 0) {
+			return { deletedGroups: 0, deletedObjects: 0, freedBytes: 0 };
+		}
+
+		await adapter.deleteObjects(allKeys);
+		for (const objectKey of allKeys) {
+			this.contentCache.delete(objectKey);
+			this.keyToEntry.delete(computeCloudSnapshotKey(objectKey));
+		}
+
+		// 若清理掉的孤儿哈希正好有对应墓碑，一并从索引中移除
+		const deletedHashes = new Set(groups.map(g => g.pathHash.toLowerCase()));
+		try {
+			const state = await this.readRecentChaptersIndexState();
+			const clearMap = new Map<string, number>();
+			for (const del of state.deleted) {
+				if (deletedHashes.has(del.pathHash.toLowerCase())) {
+					clearMap.set(del.path, del.deletedAt);
+				}
+			}
+			if (clearMap.size > 0) {
+				await this.mutateRecentChaptersIndex({ clearDeletedPaths: clearMap });
+			}
+		} catch (err) {
+			Logger.warn('[CloudSnapshotService] Failed to clear tombstones after orphan cleanup:', err);
+		}
+
+		return {
+			deletedGroups: groups.length,
+			deletedObjects: allKeys.length,
+			freedBytes,
+		};
+	}
+
+	/**
+	 * 章节重命名时，将旧路径在云端的历史快照原样搬运到新路径目录下（密文不绑定路径，无需重新加解密），
+	 * 分批迁完再删旧对象，确保快照历史不断档且不留改名孤儿。
+	 */
+	public async migrateChapterSnapshots(
+		oldPath: string,
+		newPath: string
+	): Promise<{ migrated: number; deletedOld: number; failed: number }> {
+		if (this.isDestroyed) {
+			return { migrated: 0, deletedOld: 0, failed: 0 };
+		}
+		const normalizedOld = oldPath.replace(/\\/g, '/').trim();
+		const normalizedNew = newPath.replace(/\\/g, '/').trim();
+		if (!normalizedOld || !normalizedNew || normalizedOld === normalizedNew) {
+			return { migrated: 0, deletedOld: 0, failed: 0 };
+		}
+		const availability = this.getAvailability();
+		if (!availability.ok) {
+			return { migrated: 0, deletedOld: 0, failed: 0 };
+		}
+
+		// 等待旧路径正在进行的上传落盘，避免漏迁最后一份快照
+		const prevOldQueue = this.saveQueues.get(normalizedOld);
+		if (prevOldQueue) {
+			await prevOldQueue.catch(() => undefined);
+		}
+		if (this.isDestroyed) {
+			return { migrated: 0, deletedOld: 0, failed: 0 };
+		}
+
+		const oldPathHash = await sha256Hex(normalizedOld);
+		const newPathHash = await sha256Hex(normalizedNew);
+		if (oldPathHash === newPathHash) {
+			return { migrated: 0, deletedOld: 0, failed: 0 };
+		}
+
+		const adapter = this.resolveAdapter(availability);
+		const oldObjects = await adapter.listAllObjects(`snapshots/${oldPathHash}/`);
+		const validOldObjects = oldObjects.filter(obj => parseCloudSnapshotObjectKey(obj.key) !== null);
+		if (validOldObjects.length === 0) {
+			return { migrated: 0, deletedOld: 0, failed: 0 };
+		}
+
+		const existingNewObjects = await adapter.listAllObjects(`snapshots/${newPathHash}/`);
+		const existingNewFilenames = new Set<string>();
+		for (const obj of existingNewObjects) {
+			const slash = obj.key.lastIndexOf('/');
+			if (slash >= 0) {
+				existingNewFilenames.add(obj.key.slice(slash + 1));
+			}
+		}
+
+		const BATCH_SIZE = 10;
+		const CONCURRENCY = 4;
+		let migrated = 0;
+		let deletedOld = 0;
+		let failed = 0;
+
+		for (let start = 0; start < validOldObjects.length; start += BATCH_SIZE) {
+			if (this.isDestroyed) break;
+			const batch = validOldObjects.slice(start, start + BATCH_SIZE);
+			const batchDeletableOldKeys: string[] = [];
+			let cursor = 0;
+
+			const worker = async (): Promise<void> => {
+				while (cursor < batch.length && !this.isDestroyed) {
+					const obj = batch[cursor++];
+					const slash = obj.key.lastIndexOf('/');
+					if (slash < 0) continue;
+					const filename = obj.key.slice(slash + 1);
+					const newKey = `snapshots/${newPathHash}/${filename}`;
+
+					if (existingNewFilenames.has(filename)) {
+						batchDeletableOldKeys.push(obj.key);
+						continue;
+					}
+
+					try {
+						const remote = await adapter.getObject(obj.key);
+						if (!remote) {
+							continue;
+						}
+						await adapter.putObject(newKey, remote.data, 'application/octet-stream');
+						const cachedText = this.contentCache.get(obj.key);
+						if (cachedText !== undefined) {
+							this.setCachedContent(newKey, cachedText);
+						}
+						existingNewFilenames.add(filename);
+						batchDeletableOldKeys.push(obj.key);
+						migrated += 1;
+					} catch (err) {
+						failed += 1;
+						Logger.warn(
+							`[CloudSnapshotService] Failed to migrate snapshot ${obj.key} -> ${newKey}:`,
+							err
+						);
+					}
+				}
+			};
+
+			const workerCount = Math.min(CONCURRENCY, batch.length);
+			await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+			if (batchDeletableOldKeys.length > 0 && !this.isDestroyed) {
+				try {
+					await adapter.deleteObjects(batchDeletableOldKeys);
+					for (const oldKey of batchDeletableOldKeys) {
+						this.contentCache.delete(oldKey);
+						this.keyToEntry.delete(computeCloudSnapshotKey(oldKey));
+					}
+					deletedOld += batchDeletableOldKeys.length;
+				} catch (err) {
+					Logger.warn(
+						`[CloudSnapshotService] Failed to delete migrated old snapshots for ${normalizedOld}:`,
+						err
+					);
+				}
+			}
+		}
+
+		return { migrated, deletedOld, failed };
+	}
+
+	private enqueueChapterDeletion(path: string, deletedDigest?: string): void {
+		const normalizedPath = path.replace(/\\/g, '/').trim();
+		if (!normalizedPath) return;
+		const deletedAt = this.now();
+		this.pendingRecentEntries.delete(normalizedPath);
+
+		// 无论当前是否联网或配置就绪，先同步通知本机接力服务记录本地删除，防止断网场景下复活
+		try {
+			this.onChapterDeletedLocally?.({
+				path: normalizedPath,
+				deletedAt,
+				...(deletedDigest ? { deletedDigest } : {}),
+			});
+		} catch (err) {
+			Logger.warn(`[CloudSnapshotService] Failed to record local chapter deletion for ${normalizedPath}:`, err);
+		}
+
+		if (this.getSnapshotSettings()?.provider !== 'cloud-s3') return;
+		if (!this.getAvailability().ok) return;
+
+		const deviceTag = sanitizeDeviceTag(this.getDeviceId());
+		const prepPromise = sha256Hex(normalizedPath)
+			.then(pathHash => {
+				if (this.isDestroyed) return;
+				this.scheduleRecentIndexDeletion({
+					path: normalizedPath,
+					pathHash,
+					deletedAt,
+					deviceTag,
+					...(deletedDigest ? { deletedDigest } : {}),
+				});
+			})
+			.catch(err => {
+				Logger.warn(`[CloudSnapshotService] Failed to schedule deletion tombstone for ${normalizedPath}:`, err);
+			});
+
+		this.pendingDeletionPrep.add(prepPromise);
+		this.pendingWrites.add(prepPromise);
+		void prepPromise.finally(() => {
+			this.pendingDeletionPrep.delete(prepPromise);
+			this.pendingWrites.delete(prepPromise);
+		});
+	}
+
 	private isAutoActiveForFile(file: TFile | null): file is TFile {
 		if (this.isDestroyed || !file) return false;
 		if (this.getSnapshotSettings()?.provider !== 'cloud-s3') return false;
@@ -1616,6 +2319,7 @@ export class CloudSnapshotService {
 
 	public notifyFileCreated(file: TFile, content: string): void {
 		if (this.isDestroyed || !file || file.extension !== 'md') return;
+		this.onChapterCreatedLocally?.(file.path);
 		if ((this.suppressedUntilByPath.get(file.path) ?? 0) > this.now()) return;
 		if (this.getSnapshotSettings()?.provider !== 'cloud-s3') return;
 		if (!this.getAvailability().ok) return;
@@ -1642,8 +2346,40 @@ export class CloudSnapshotService {
 		});
 	}
 
+	public notifyFileDeleted(file: TFile): void {
+		if (this.isDestroyed || !file || file.extension !== 'md') return;
+		const oldState = this.chapterStates.get(file.path);
+		if (oldState) {
+			this.clearDebounceTimer(oldState);
+			this.chapterStates.delete(file.path);
+		}
+		const recent = this.recentCreates.get(file.path);
+		this.recentCreates.delete(file.path);
+		this.pendingRecentEntries.delete(file.path);
+
+		if ((this.deleteSuppressedUntilByPath.get(file.path) ?? 0) > this.now()) {
+			return;
+		}
+
+		const knownDigest = oldState?.lastDigest ?? this.getRelayKnownDigest?.(file.path);
+		// 从未上传过的临时未命名草稿被直接删除，不需要写云端墓碑
+		if (recent?.pendingInitialUpload && !knownDigest) {
+			return;
+		}
+		if (!this.isTrackedChapterFile(file) && !oldState && !knownDigest) {
+			return;
+		}
+		if (UNTITLED_BASENAME_REGEX.test(file.basename.trim()) && !knownDigest) {
+			return;
+		}
+
+		this.enqueueChapterDeletion(file.path, knownDigest ?? undefined);
+	}
+
 	public notifyFileRenamed(file: TFile, oldPath: string): void {
 		if (this.isDestroyed || !file || file.extension !== 'md') return;
+		if (file.path === oldPath) return;
+
 		const oldState = this.chapterStates.get(oldPath);
 		let wasDirty = false;
 		if (oldState) {
@@ -1651,33 +2387,80 @@ export class CloudSnapshotService {
 			this.chapterStates.delete(oldPath);
 			wasDirty = oldState.dirty;
 		}
+		this.pendingRecentEntries.delete(oldPath);
 
 		const recent = this.recentCreates.get(oldPath);
-		if (!recent) return;
-		this.recentCreates.delete(oldPath);
+		if (recent) {
+			this.recentCreates.delete(oldPath);
+		}
 
-		if (this.now() - recent.createdAt > RECENT_CREATE_TTL_MS) return;
+		const knownOldDigest = oldState?.lastDigest ?? this.getRelayKnownDigest?.(oldPath);
+		const oldBasename = getBasenameFromPath(oldPath);
+		const oldWasUnuploadedUntitled =
+			Boolean(recent?.pendingInitialUpload) && !knownOldDigest;
+		const oldHadUploadedActivity =
+			Boolean(oldState) ||
+			Boolean(knownOldDigest) ||
+			Boolean(recent && !recent.pendingInitialUpload);
+		const oldWasTracked =
+			!oldWasUnuploadedUntitled &&
+			(oldHadUploadedActivity ||
+				(!UNTITLED_BASENAME_REGEX.test(oldBasename.trim()) && this.isTrackedChapterFile(file)));
+
+		if (oldWasTracked && (this.deleteSuppressedUntilByPath.get(oldPath) ?? 0) <= this.now()) {
+			this.enqueueChapterDeletion(oldPath, knownOldDigest ?? undefined);
+		}
+
+		this.onChapterCreatedLocally?.(file.path);
+
 		if (this.getSnapshotSettings()?.provider !== 'cloud-s3') return;
 		if (!this.getAvailability().ok) return;
 
-		if (UNTITLED_BASENAME_REGEX.test(file.basename.trim())) {
-			this.recentCreates.set(file.path, recent);
+		if (recent && this.now() - recent.createdAt <= RECENT_CREATE_TTL_MS && oldWasUnuploadedUntitled) {
+			if (UNTITLED_BASENAME_REGEX.test(file.basename.trim())) {
+				this.recentCreates.set(file.path, recent);
+				return;
+			}
+			if (!this.isTrackedChapterFile(file)) return;
+
+			this.recentCreates.set(file.path, {
+				...recent,
+				pendingInitialUpload: false,
+			});
+			if (wasDirty) {
+				const newState = this.getOrCreateChapterState(file.path);
+				newState.dirty = true;
+				newState.modifySeq += 1;
+			}
+			void this.saveInitialSnapshotIfAbsent(file.path, recent.initialContent, wasDirty).catch(err => {
+				Logger.warn(`[CloudSnapshotService] Initial snapshot after rename failed for ${file.path}:`, err);
+			});
 			return;
 		}
-		if (!this.isTrackedChapterFile(file)) return;
 
-		this.recentCreates.set(file.path, {
-			...recent,
-			pendingInitialUpload: false,
-		});
-		if (wasDirty) {
-			const newState = this.getOrCreateChapterState(file.path);
-			newState.dirty = true;
-			newState.modifySeq += 1;
+		// 重命名到新的追踪路径时：先迁移旧路径的历史快照保证历史不断档，再补存当前版本更新 recent 索引
+		if (!UNTITLED_BASENAME_REGEX.test(file.basename.trim()) && this.isTrackedChapterFile(file)) {
+			const targetPath = file.path;
+			const renameTask = (async () => {
+				try {
+					await this.migrateChapterSnapshots(oldPath, targetPath);
+				} catch (err) {
+					Logger.warn(`[CloudSnapshotService] Snapshot migration after rename failed (${oldPath} -> ${targetPath}):`, err);
+				}
+				if (this.isDestroyed) return;
+				try {
+					await this.readAndSaveFile(targetPath);
+				} catch (err) {
+					Logger.warn(`[CloudSnapshotService] Snapshot after rename failed for ${targetPath}:`, err);
+				}
+			})();
+			this.pendingRenameTasks.add(renameTask);
+			this.pendingWrites.add(renameTask);
+			void renameTask.finally(() => {
+				this.pendingRenameTasks.delete(renameTask);
+				this.pendingWrites.delete(renameTask);
+			});
 		}
-		void this.saveInitialSnapshotIfAbsent(file.path, recent.initialContent, wasDirty).catch(err => {
-			Logger.warn(`[CloudSnapshotService] Initial snapshot after rename failed for ${file.path}:`, err);
-		});
 	}
 
 	public notifyFileModified(file: TFile, content: string): void {
@@ -1795,6 +2578,8 @@ export class CloudSnapshotService {
 		this.canaryCache.clear();
 		this.cachedOfficialStatus = null;
 		this.cachedRecentEntries = null;
+		this.cachedDeletedEntries = null;
+		this.lastDeletedPruneTs = 0;
 		clearDerivedKeyCache();
 	}
 
@@ -1806,6 +2591,7 @@ export class CloudSnapshotService {
 		this.chapterStates.clear();
 		this.recentCreates.clear();
 		this.suppressedUntilByPath.clear();
+		this.deleteSuppressedUntilByPath.clear();
 		if (this.pendingWrites.size > 0) {
 			await raceWithTimeout(
 				Promise.allSettled(Array.from(this.pendingWrites)),
@@ -1814,6 +2600,9 @@ export class CloudSnapshotService {
 			this.pendingWrites.clear();
 		}
 		this.pendingRecentEntries.clear();
+		this.pendingRecentDeletions.clear();
+		this.pendingDeletionPrep.clear();
+		this.pendingRenameTasks.clear();
 		this.clearCache();
 	}
 }

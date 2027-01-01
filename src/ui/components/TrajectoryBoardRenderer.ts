@@ -827,6 +827,13 @@ export function renderTrajectoryMode(options: TrajectoryModeOptions): void {
 						})();
 					}
 				};
+			} else {
+				marker.addClass('is-broken');
+				marker.createSpan({
+					cls: 'wn-broken-link-tag',
+					text: t('timeline.chapter-link-broken-badge')
+				});
+				setTooltip(marker, t('timeline.chapter-link-broken'));
 			}
 
 			if (summaryText) {

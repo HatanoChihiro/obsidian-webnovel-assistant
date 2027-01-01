@@ -468,3 +468,9 @@ body.is-tablet .wn-foreshadowing-view-container .wn-foreshadowing-entry-actions 
 	color: var(--text-normal);
 	box-shadow: none;
 }
+
+.wn-card-chapter-link.is-broken {
+	color: var(--text-muted);
+	text-decoration: line-through;
+	opacity: 0.85;
+}

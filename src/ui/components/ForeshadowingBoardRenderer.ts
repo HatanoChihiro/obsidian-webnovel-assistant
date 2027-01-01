@@ -8,9 +8,9 @@ import {
 	executeForeshadowingRecovery,
 	type ForeshadowingModalPlugin
 } from './ForeshadowingModalHelpers';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
 import { getForeshadowingStatusText } from '../../i18n/data-keys';
-import type { ChapterSorterContext } from '../../services/ChapterSorter';
+import type { ChapterSorterContext, ChapterReferenceResolver } from '../../services/ChapterSorter';
 import { ChapterSorter } from '../../services/ChapterSorter';
 import { ForeshadowingParser } from '../../utils/ForeshadowingParser';
 import { smartLocateAndHighlight } from '../../utils/leaf';
@@ -358,6 +358,12 @@ export class ForeshadowingBoardRenderer {
 			}
 		};
 
+		const chapterRefIndex = typeof app?.vault?.getAbstractFileByPath === 'function'
+			? ChapterSorter.createReferenceIndex(app, plugin, currentBookPath === '/' ? '' : currentBookPath, {
+				sourcePath: foreshadowingFile.path
+			})
+			: undefined;
+
 		// 渲染卡片列表
 		for (const entry of entries) {
 			ForeshadowingBoardRenderer.renderCardItem({
@@ -367,7 +373,8 @@ export class ForeshadowingBoardRenderer {
 				entry,
 				foreshadowingFile,
 				currentBookPath,
-				reloadBoard
+				reloadBoard,
+				chapterRefIndex
 			});
 		}
 	}
@@ -380,8 +387,9 @@ export class ForeshadowingBoardRenderer {
 		foreshadowingFile: TFile;
 		currentBookPath: string;
 		reloadBoard: () => void;
+		chapterRefIndex?: ChapterReferenceResolver;
 	}): void {
-		const { app, plugin, container, entry, foreshadowingFile, currentBookPath, reloadBoard } = opts;
+		const { app, plugin, container, entry, foreshadowingFile, currentBookPath, reloadBoard, chapterRefIndex } = opts;
 		const fm = plugin.foreshadowingManager;
 
 		const isImportant = Boolean(entry.important);
@@ -436,7 +444,8 @@ export class ForeshadowingBoardRenderer {
 			});
 			const iconEl = expectedBadge.createSpan({ cls: 'wn-foreshadowing-expected-icon' });
 			setIcon(iconEl, 'target');
-			expectedBadge.createSpan({ text: `${t('foreshadowing.expected-recovery-short')}：${expectedText}` });
+			const colon = getLocale() === 'en' ? ': ' : '：';
+			expectedBadge.createSpan({ text: `${t('foreshadowing.expected-recovery-short')}${colon}${expectedText}` });
 		}
 
 		if (entry.tags && entry.tags.length > 0) {
@@ -619,10 +628,18 @@ export class ForeshadowingBoardRenderer {
 				sourceHeader.createSpan({ cls: 'wn-card-source-tag', text: t('common.tag-source') });
 
 				if (sourceChapterName) {
+					const isSourceBroken = Boolean(chapterRefIndex && !chapterRefIndex.resolve(sourceChapterName));
 					const chapterLink = sourceHeader.createSpan({
-						cls: 'wn-card-chapter-link wn-clickable-link',
+						cls: isSourceBroken ? 'wn-card-chapter-link wn-clickable-link is-broken' : 'wn-card-chapter-link wn-clickable-link',
 						text: `[[${ChapterSorter.extractWikilinkDisplay(sourceChapterName)}]]`
 					});
+					if (isSourceBroken) {
+						chapterLink.createSpan({
+							cls: 'wn-broken-link-tag',
+							text: t('timeline.chapter-link-broken-badge')
+						});
+						setTooltip(chapterLink, t('foreshadowing.chapter-link-broken'));
+					}
 
 					chapterLink.onclick = (e) => {
 						e.stopPropagation();
@@ -664,17 +681,26 @@ export class ForeshadowingBoardRenderer {
 				const tagLabel = log.stageType === 'stage' ? t('common.tag-stage-log') : t('common.tag-final-log');
 				logRow.createSpan({ cls: `wn-log-tag-label mod-${log.stageType}`, text: tagLabel });
 
+				const isLogBroken = Boolean(chapterRefIndex && !chapterRefIndex.resolve(log.file));
 				const logChapterLink = logRow.createSpan({
-					cls: 'wn-card-chapter-link wn-clickable-link',
+					cls: isLogBroken ? 'wn-card-chapter-link wn-clickable-link is-broken' : 'wn-card-chapter-link wn-clickable-link',
 					text: `[[${ChapterSorter.extractWikilinkDisplay(log.file)}]]`
 				});
+				if (isLogBroken) {
+					logChapterLink.createSpan({
+						cls: 'wn-broken-link-tag',
+						text: t('timeline.chapter-link-broken-badge')
+					});
+					setTooltip(logChapterLink, t('foreshadowing.chapter-link-broken'));
+				}
 
 				if (log.time) {
 					logRow.createSpan({ cls: 'wn-log-time', text: ` - ${log.time}` });
 				}
 
 				if (log.note) {
-					logRow.createSpan({ cls: 'wn-log-note', text: `：${log.note}` });
+					const noteColon = getLocale() === 'en' ? ': ' : '：';
+					logRow.createSpan({ cls: 'wn-log-note', text: `${noteColon}${log.note}` });
 				}
 
 				logChapterLink.onclick = (e) => {

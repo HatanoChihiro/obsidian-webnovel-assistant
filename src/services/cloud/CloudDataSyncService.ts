@@ -633,6 +633,7 @@ export interface CloudDataSyncServiceDeps {
 	getSettings: () => AccurateCountSettings | undefined;
 	isSettingsHealthy: () => boolean;
 	writeLocalRescueBackup: (tag?: string) => Promise<string | null>;
+	cleanupLocalRescueBackups?: (tag: string, keepLatest?: number) => Promise<number | void>;
 	applySyncedData: (patch: CloudDataSyncPatch) => Promise<void>;
 	now?: () => number;
 }
@@ -650,6 +651,7 @@ export class CloudDataSyncService {
 	private getSettings: () => AccurateCountSettings | undefined;
 	private isSettingsHealthy: () => boolean;
 	private writeLocalRescueBackup: (tag?: string) => Promise<string | null>;
+	private cleanupLocalRescueBackups?: (tag: string, keepLatest?: number) => Promise<number | void>;
 	private applySyncedData: (patch: CloudDataSyncPatch) => Promise<void>;
 	private now: () => number;
 
@@ -666,8 +668,22 @@ export class CloudDataSyncService {
 		this.getSettings = deps.getSettings;
 		this.isSettingsHealthy = deps.isSettingsHealthy;
 		this.writeLocalRescueBackup = deps.writeLocalRescueBackup;
+		this.cleanupLocalRescueBackups = deps.cleanupLocalRescueBackups;
 		this.applySyncedData = deps.applySyncedData;
 		this.now = deps.now ?? (() => Date.now());
+	}
+
+	private async applySyncedDataWithRescue(patch: CloudDataSyncPatch): Promise<void> {
+		await this.writeLocalRescueBackup('cloud-data-sync');
+		await this.applySyncedData(patch);
+		// 合并写入成功后再删除临时救援文件（含历史堆积），合并失败则保留兜底；常规 data.json.bak 始终保留
+		if (this.cleanupLocalRescueBackups) {
+			try {
+				await this.cleanupLocalRescueBackups('cloud-data-sync', 0);
+			} catch (err) {
+				Logger.warn('[CloudDataSyncService] Failed to clean up sync rescue backups:', err);
+			}
+		}
 	}
 
 	private readLocal(key: string): unknown {
@@ -982,10 +998,9 @@ export class CloudDataSyncService {
 			}
 		}
 
-		// 若即将写入插件数据（写作数据或便签），强制先保存本地救援备份
+		// 若即将写入插件数据（写作数据或便签），强制先保存本地救援备份，写入成功后自动清理临时备份
 		if (autoApplySafe && (patch.historyData !== undefined || patch.notesData !== undefined)) {
-			await this.writeLocalRescueBackup('cloud-data-sync');
-			await this.applySyncedData(patch);
+			await this.applySyncedDataWithRescue(patch);
 		}
 		if (autoApplySafe && pendingNotesBaseline !== null) {
 			state.notesBaseline = pendingNotesBaseline;
@@ -1381,8 +1396,7 @@ export class CloudDataSyncService {
 				copy.title = `${copy.title} (cloud)`;
 			}
 			currentNotes.push(copy);
-			await this.writeLocalRescueBackup('cloud-data-sync');
-			await this.applySyncedData({ notesData: currentNotes });
+			await this.applySyncedDataWithRescue({ notesData: currentNotes });
 
 			if (idx >= 0) {
 				state.notesBaseline[conflict.noteId] = await computeStickyNoteSemanticDigest(currentNotes[idx]);
@@ -1397,8 +1411,7 @@ export class CloudDataSyncService {
 			// 云端已删除：移除本地便签
 			if (idx >= 0) {
 				currentNotes.splice(idx, 1);
-				await this.writeLocalRescueBackup('cloud-data-sync');
-				await this.applySyncedData({ notesData: currentNotes });
+				await this.applySyncedDataWithRescue({ notesData: currentNotes });
 			}
 			delete state.notesBaseline[conflict.noteId];
 			this.saveState(state);
@@ -1413,8 +1426,7 @@ export class CloudDataSyncService {
 		} else {
 			currentNotes.push(nextNote);
 		}
-		await this.writeLocalRescueBackup('cloud-data-sync');
-		await this.applySyncedData({ notesData: currentNotes });
+		await this.applySyncedDataWithRescue({ notesData: currentNotes });
 		state.notesBaseline[conflict.noteId] = await computeStickyNoteSemanticDigest(nextNote);
 		this.saveState(state);
 	}

@@ -4,6 +4,7 @@ import { TFolder, TFile } from 'obsidian';
 import type { WebNovelAssistantPlugin } from '../types/plugin';
 import { ChapterSorter } from './ChapterSorter';
 import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
+import { isLoreFileExplicitlyInStrictException } from '../utils/path';
 import type { FileExplorerItem, FileExplorerView } from 'obsidian';
 import { getFileExplorerInternals } from './ObsidianInternals';
 // @ts-expect-error: monkey-around is ESM but esbuild bundles it fine
@@ -343,10 +344,7 @@ export class FileExplorerPatcher {
 
 		if (!inLore) return false;
 		if (file instanceof TFile) {
-			const isException = Boolean(
-				this.plugin.isFileInStrictChapterException?.(file)
-				|| this.plugin.cacheManager?.isFileInStrictChapterException?.(file)
-			);
+			const isException = isLoreFileExplicitlyInStrictException(file.path, this.plugin.settings);
 			if (isException) return false;
 		}
 		return true;

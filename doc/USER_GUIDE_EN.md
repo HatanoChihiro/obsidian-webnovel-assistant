@@ -87,7 +87,7 @@ Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web 
 
 ### First Use
 
-1. Open **Settings → WebNovel Assistant → General** and choose your workspace scope. Enter parent directories containing works, one per line, or leave empty for vault-wide use.
+1. Open **Settings → WebNovel Assistant → General** and choose your workspace scope. Enter parent directories containing works, one per line, or leave empty for vault-wide scanning. Even if your vault has only one novel, **each work must live inside its own dedicated work folder** rather than placing chapters or Novel Info directly in the vault root.
 2. Open an existing chapter, or right-click the first workspace folder to create or import a work. Existing works do not need to be imported again.
 3. Desktop and tablet status bar word count, chapter progress, and focus timer status are hidden by default; enable **Show Status Bar Word Count & Timer** in settings. Run **Set Chapter Word Count Goal**, or use the file menu, to set a goal.
 4. Run **Toggle Writing Workbench View** to manage chapters and references. Enable typography, proofreading, ordinary-editor typewriter scrolling, the mobile widget, or immersive manuscript mode as needed.
@@ -101,6 +101,7 @@ Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web 
 
 #### Overview
 - **Scanning and Work Recognition Boundary**: A workspace is the upper boundary for plugin scanning and work recognition, not an individual work folder. For normal use, set a top-level category containing multiple works, such as `Novels`; the plugin recursively recognizes categories, works, and volume folders below it.
+- **Dedicated Folder per Work**: The plugin is designed for multi-novel vaults—Novel Info, the Workbench, Lore, Foreshadowing, Timeline, and related features all rely on a dedicated work folder as their root, and **the Obsidian vault root itself is never recognized as a work folder**. Even if your entire vault is dedicated to a single novel, place its chapters, `Novel Info.md`, `Lore/`, `Foreshadowing.md`, etc. inside a work folder (e.g., `My Novel/`) rather than directly at the vault root.
 - **Default Location**: The first workspace determines the Creative Homepage location and the default parent folder for new/imported works. For example, with `Novels` as the workspace, a new work is created as `Novels/Work Name`. Do not set an individual work or volume folder: the homepage and new works would be placed inside that work, and homepage initialization can treat its direct child folders as works when creating missing work info.
 - **Scope of Effect**:
   - Work root recognition and work context in the Workbench, Chapter Overview, and Immersive Mode (including foreshadowing and timeline features that rely on that context)
@@ -108,14 +109,18 @@ Welcome to WebNovel Assistant! An Obsidian plugin designed specifically for web 
   - Chapter word counts, goals, writing increments and history, plus File Explorer word-count caching
   - Lore cache, editor highlights, and relation graph
   - Chapter sorting, file-event handling, and typography scope
-- **Outside the Scope and Empty Setting**: Files outside workspaces still show a basic word count, but do not participate in writing increments, history, or goals. Leaving this empty makes the scope vault-wide and scans more files.
+- **Outside the Scope and Empty Setting**: Files outside workspaces still show a basic word count, but do not participate in writing increments, history, or goals. Leaving this empty only sets the **scanning scope** to the entire vault (it does not turn the vault root itself into a novel folder) and scans more files.
+
+#### Recommended Folder Layouts
+- **Grouped under a parent folder (Recommended, Workspace Folders = `Novels`)**: `Novels/My Novel/Chapter 1.md`, `Novels/My Novel/Novel Info.md`, `Novels/My Novel/Lore/`
+- **Work folder directly at the vault root (single or multiple works, Workspace Folders = empty)**: `My Novel/Chapter 1.md`, `My Novel/Novel Info.md`, `My Novel/Lore/` (do not enter `My Novel` itself in Workspace Folders, and do not place chapters or lore directly in the vault root)
 
 #### How to Use
 1. Open plugin settings
 2. Find **Workspace Folders**
 3. Enter a top-level category (e.g., `Novels`), not an individual work or volume folder
 4. Enter one top-level directory per line; folder names may contain commas. The first is the default location for the homepage and new/imported works. Strict chapter mode exception directories also use one directory per line
-5. Leave empty for vault-wide scope
+5. Leave empty if you want vault-wide scanning (with each work folder placed directly at the vault root)
 
 #### Use Cases
 - Multiple projects in the same vault, but you only want the novel categories scanned and recognized as works
@@ -484,10 +489,10 @@ If word counts are displayed incorrectly:
 
 #### Overview
 - **Focus Time**: Tracks actual writing time
-- **Slack Time**: Tracks idle time
-- **Auto Detection**: Automatically switches to slack after 60 seconds of inactivity
+- **Idle Time**: Tracks inactive/idle time during a session
+- **Auto Detection**: Automatically switches to idle after 60 seconds of inactivity
 - **History**: Saves daily statistics
-- **Activity Scope**: Input in outlines, lore, reference documents, and excluded chapters within a workspace participates in focus/idle detection. Switching to an outside document immediately counts as slack, and outside input does not extend focused activity. An empty workspace setting means vault-wide scope. Chapter word-count eligibility is evaluated separately.
+- **Activity Scope**: Input in outlines, lore, reference documents, and excluded chapters within a workspace participates in focus/idle detection. Switching to an outside document immediately counts as idle, and outside input does not extend focused activity. An empty workspace setting means vault-wide scope. Chapter word-count eligibility is evaluated separately.
 
 #### How to Use
 
@@ -505,7 +510,7 @@ If word counts are displayed incorrectly:
 - Run **Reset Today's Writing Stats** from the command palette. **Clear all** resets today's writing data and stops the timer. **Clear net words** resets today's and the current session's net words while keeping the timer and time totals. **Correct net words** sets today's net words to the integer you enter.
 
 #### Related Settings
-- **Idle Timeout Threshold**: How many seconds without keyboard input count as slack time (default: 60 seconds)
+- **Idle Timeout Threshold**: How many seconds without keyboard input count as idle time (default: 60 seconds)
 
 > **Mobile** – Focus timing is available by default on phones and tablets. Use the floating widget’s play/pause button or the button beside Today’s Status in the Writing Status Panel. The timer excludes screen-off and background time, and data syncs with desktop. Under **Settings → Word Count**, you can adjust **Focus timer idle threshold** and, under **Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget** and configure its displayed stats independently from the immersive mode top bar.
 
@@ -532,7 +537,7 @@ Use the links after each panel title to jump to its detailed feature documentati
 4. **Foreshadowing Board Panel** (see [Foreshadowing Management](#foreshadowing-management)):
    - Dedicated management view for all plot threads and foreshadowing entries, including **Planned** entries created before any manuscript text exists (which automatically transition to Unresolved once linked to text).
    - Categorized into 3 collapsible sections: `Pending Resolution` (including Planned, Unresolved, and Resolution in Progress entries), `Resolved`, and `Abandoned`.
-   - Includes a top keyword search bar, an independent multi-select tag filter bar, star importance toggles/filtering, and a visual edit modal to update descriptions, tags, planned recovery targets, planted excerpts, and recovery logs.
+   - Includes a top keyword search bar, an independent multi-select tag filter bar, star importance toggles/filtering, and a visual edit modal to update descriptions, tags, planned resolution targets, planted excerpts, and resolution logs.
    - Clicking a foreshadowing card triggers precise jump-and-highlight positioning in the target note.
 5. **Task Board Panel** (see [Time-Limited Task Tracking](#time-limited-task-tracking)):
    - Consolidates timed writing tasks into a grid card view directly inside the workbench.
@@ -569,7 +574,7 @@ Use the links after each panel title to jump to its detailed feature documentati
 #### Overview
 - **Full-Screen Focus**: Enter a full-screen writing environment that hides all distracting elements including Obsidian sidebars, status bar, title bar, ribbon menu, and more.
 - **Top-Right Semi-Hidden Exit Button**: An exit button is deliberately designed in the top-right corner; it automatically hides upon entering immersive mode and becomes visible when hovering your mouse over the top-right corner for a quick exit (you can also exit via the command palette), designed specifically to minimize visual distractions and enhance immersion.
-- **Dynamic Dashboard**: Top bar displays the novel title in real time, focus/slack duration, today's net word count, and goal progress.
+- **Dynamic Dashboard**: Top bar displays the novel title in real time, focus/idle duration, today's net word count, and goal progress.
 - **Typewriter Scroll & Line Dimming**: Supports Typewriter Scroll and Context Line Dimming, toggleable via the central status bar for focused line writing.
 - **Slot-Based Layout**: Freely assign auxiliary panels to top, bottom, left, and right areas around the main editing zone. Unassigned panel areas collapse to edges to maximize editing area.
 - **Reference Documents (Desktop)**: Left-click an item in the immersive chapter list to open it in the main editor, or right-click to open it in the reference pane. Supporting documents such as Novel Info and Timeline remain in the list for reference access. Use the search icon at the top of a reference pane to find any Markdown file in the vault. Results show full paths to distinguish duplicate names. Selecting a file opens it in reading mode while preserving the main editor's file and selection.
@@ -592,7 +597,7 @@ Use the links after each panel title to jump to its detailed feature documentati
 - **Center Offset and Unfocused Line Opacity**: Fine-tune the active line's vertical position and the dimming strength of surrounding text.
 - **Slot Layout**: In settings under Immersive Mode, assign chapter list, chapter status, foreshadowing, timeline, notes, reference, chapter overview, or lore overview panels to the four regions.
 - **Auto-Hide Properties Panel**: When enabled, the Markdown properties panel at the top is automatically hidden in immersive mode.
-- **Top Dashboard Data Toggles**: Independently show or hide total time, focus time, slack time, chapter goal, daily goal, task goal, session net words, session speed, and current time (all nine stats); desktop also provides independent visibility toggles for typewriter and manuscript controls.
+- **Top Dashboard Data Toggles**: Independently show or hide total time, focus time, idle time, chapter goal, daily goal, task goal, session net words, session speed, and current time (all nine stats); desktop also provides independent visibility toggles for typewriter and manuscript controls.
 - **Note Typography & Style**: Note font sizes and display styles are now centrally managed under **Writing Tools** settings.
 
 #### Manuscript Mode
@@ -606,10 +611,10 @@ Use the links after each panel title to jump to its detailed feature documentati
 
 #### Chapter Status Auxiliary Panel (Desktop)
 
-Add **Chapter Status** to any of the four regions in the immersive layout editor. It follows the main editing chapter and shows status, synopsis, foreshadowing, timeline, lore, and upcoming/due/overdue **Planned Recovery Reminders**:
+Add **Chapter Status** to any of the four regions in the immersive layout editor. It follows the main editing chapter and shows status, synopsis, foreshadowing, timeline, lore, and upcoming/due/overdue **Planned Resolution Reminders**:
 - Click any section header to collapse or expand that section individually.
 - Click the status badge to change the chapter status, or click the synopsis area to edit and save the chapter synopsis inline.
-- Foreshadowing and timeline items display their tags and event-type accent colors directly; clicking a planned recovery reminder opens the resolution modal directly.
+- Foreshadowing and timeline items display their tags and event-type accent colors directly; clicking a planned resolution reminder opens the resolution modal directly.
 - Focusing a reference document or another auxiliary panel does not change the chapter it follows.
 
 #### Auxiliary Regions, Break Reminders, and Dashboard Controls
@@ -618,7 +623,7 @@ Use the arrows along the main editor's edges to collapse or restore configured r
 
 The typewriter switch has a quick-adjustment button for center offset (-30% to +30%) and unfocused-line opacity (10% to 100%). **Top Dashboard Display Toggles** can also show session speed, the current time, and typewriter controls. Hiding the controls does not disable typewriter scrolling.
 
-**Pomodoro Reminder** is off by default, with a default interval of 30 minutes and a supported range of 20–180 minutes. It starts on entering Immersive Mode and offers another round or dismissal when reminding you to rest. It is controlled separately from focus/slack statistics.
+**Pomodoro Reminder** is off by default, with a default interval of 30 minutes and a supported range of 20–180 minutes. It starts on entering Immersive Mode and offers another round or dismissal when reminding you to rest. It is controlled separately from focus/idle statistics.
 
 ---
 
@@ -788,9 +793,9 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
 #### Overview
 - **Planned Foreshadowing**: Create foreshadowing entries in advance with **Add Foreshadowing** in the Foreshadowing sidebar or Workbench board before writing any manuscript text (status: **Planned**). When you later mark text in a chapter and select that entry, its excerpt is automatically linked and the status transitions to Unresolved.
 - **Mark & Merge in Editor**: Flag plot threads directly from selected text; the "existing foreshadowing" picker uses a searchable dropdown supporting multi-keyword filtering and keyboard selection for quick merging (including Planned entries).
-- **Visual Edit Modal & Star Marking**: Cards in both the Foreshadowing sidebar and Workbench board support **star** toggles for important entries and open a visual edit modal to update descriptions, tags, status, planned recovery targets, planted excerpts, and recovery logs.
+- **Visual Edit Modal & Star Marking**: Cards in both the Foreshadowing sidebar and Workbench board support **star** toggles for important entries and open a visual edit modal to update descriptions, tags, status, planned resolution targets, planted excerpts, and resolution logs.
 - **Multi-Stage & In-Place Resolution**: Track foreshadowing through progressive stages (`[Stage]`) until final resolution (`[Resolved]`), with support for linking multiple chapters. Right-click selected text in the editor → **Resolve Foreshadowing Here** (also available via the Command Palette) to search for a foreshadowing entry and record a stage update or full resolution linked to the current chapter and selection.
-- **Planned Recovery & Automatic Reminders**: Set a **Planned Recovery** target by **Chapter (Number)**, **Chapter Range (Numbers)**, **Timeline Node**, or **Timeline Range**; when approaching, due, or overdue at the active chapter, the Chapter Status panel displays **Planned Recovery Reminders** with click-to-resolve navigation.
+- **Planned Resolution & Automatic Reminders**: Set a **Planned Resolution** target by **Chapter (Number)**, **Chapter Range (Numbers)**, **Timeline Node**, or **Timeline Range**; when approaching, due, or overdue at the active chapter, the Chapter Status panel displays **Planned Resolution Reminders** with click-to-resolve navigation.
 - **Workbench Board & Enhanced Filtering**: Categorized into collapsible **Pending Resolution** (Planned, Unresolved, and Resolution in Progress), **Resolved**, and **Abandoned** sections, with an independent multi-select tag filter bar, unified keyword-tag search bar, recent search history, and star filtering. **Abandoned** entries no longer highlight or trigger hover popovers in the editor.
 - **Smart Jump & Highlight**: Click any foreshadowing card to automatically open the note and flash-highlight the target line.
 
@@ -801,10 +806,10 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
   1. Select the text you want to mark.
   2. Right-click → `Mark as Foreshadowing` (or use a customized hotkey).
   3. Enter the description and tags, or select an existing entry (including **Planned** entries) from the searchable dropdown to merge the excerpt.
-  4. Optionally configure **Planned Recovery** (chapter number, chapter range, timeline node, or timeline range), then save.
+  4. Optionally configure **Planned Resolution** (chapter number, chapter range, timeline node, or timeline range), then save.
 - **Plan Ahead (Planned Status)**:
   1. Click **Add Foreshadowing** in the Workbench **Foreshadowing Board** or sidebar **Foreshadowing** panel.
-  2. Enter the description, tags, and optional **Planned Recovery** target, then save to create a **Planned** entry with no planted excerpt yet.
+  2. Enter the description, tags, and optional **Planned Resolution** target, then save to create a **Planned** entry with no planted excerpt yet.
   3. Later, when marking manuscript text, select this Planned entry to attach the excerpt and transition it to Unresolved.
 
 ##### Viewing, Filtering & Visual Editing
@@ -812,14 +817,14 @@ If existing floating notes disappear, run **Show/Hide All Floating Notes** from 
   1. Open Writing Workbench and switch to the **Foreshadowing Board** tab.
   2. View entries grouped under **Pending Resolution** (Planned + Unresolved + Resolution in Progress), **Resolved**, and **Abandoned**.
   3. Filter entries in real time using the top unified search bar (Enter to add multi-keyword tags, shared recent search history, and star filter) and the independent multi-select tag filter bar.
-  4. Click the star icon on any card to mark it important, or click the edit icon to open the visual edit modal for descriptions, tags, planned recovery targets, and planted/recovery logs.
+  4. Click the star icon on any card to mark it important, or click the edit icon to open the visual edit modal for descriptions, tags, planned resolution targets, and planted/resolution logs.
 - **Method 2: Sidebar Foreshadowing Panel**
   1. Click the left Ribbon icon (bookmark icon) or command palette → `Toggle Foreshadowing Panel`.
   2. Uses the same unified search bar and star toggle at the top, followed by single-select status filters and multi-select tag filters; cards also support starring and visual editing.
 
 ##### Resolving & Advancing Foreshadowing
 - **From Cards or Chapter Status Reminders**:
-  1. Click **Resolve…** on a foreshadowing card, sidebar entry, or **Planned Recovery Reminders** item in the Chapter Status panel.
+  1. Click **Resolve…** on a foreshadowing card, sidebar entry, or **Planned Resolution Reminders** item in the Chapter Status panel.
   2. Choose **Progress Update** to record progress and link a chapter (status becomes **Resolution in Progress**; if multiple chapters are entered, the first one is used).
   3. Choose **Full Resolution** to mark the entry **Resolved** (separate multiple chapter filenames with commas).
 - **Resolve Directly from Editor Selection**:
@@ -1117,10 +1122,10 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 ### Proofreading
 
 #### Overview
-- **Local Real-Time Scanning & Privacy**: Typo detection, synonym recommendations, sensitive term scanning, punctuation checks, and “De/Di/De” grammar hints all run strictly locally. Manuscript text is never uploaded, and the plugin performs no automatic networking.
+- **Local Real-Time Scanning & Privacy**: Typo detection, synonym recommendations, sensitive term scanning, punctuation checks, and Chinese “De/Di/De” (的/地/得) grammar hints all run strictly locally. Manuscript text is never uploaded, and the plugin performs no automatic networking.
 - **Scope**: Once enabled, proofreading checks every Markdown file in configured workspaces, while dictionary folders are always excluded. Enable **Enable Vault-wide Proofreading** to extend checking to every Markdown file in the current vault.
 
-> **Language scope:** The downloadable **Basic Typo Dictionary** and experimental **“De/Di/De” Grammar Check** support Chinese text only. Both start as "Not Downloaded" (0 entries) with no automatic networking and use their separate update buttons in Settings. Initial grammar-dictionary download does not enable the default-off check automatically. Custom Markdown dictionaries and text-language punctuation checks remain available for English text.
+> **Language scope:** The downloadable **Basic Typo Dictionary** and experimental **Chinese “De/Di/De” (的/地/得) Grammar Check** support Chinese text only. Both start as "Not Downloaded" (0 entries) with no automatic networking and use their separate update buttons in Settings. Initial grammar-dictionary download does not enable the default-off check automatically. Custom Markdown dictionaries and text-language punctuation checks remain available for English text.
 
 - **Custom Markdown Dictionaries (Vault-Editable)**: Custom dictionaries are stored as plain Markdown table files in `Proofreading Dictionaries/` (`Typos.md`, `Synonyms.md`, `Sensitive Words.md`) or Chinese `校对词典/` (`错词.md`, `近义词.md`, `敏感词.md`). Existing dictionary paths and files are strictly preserved across language switches:
   - **Typos**: Table header `| Typo | Suggestion | Description |` (Chinese `| 错词 | 建议 | 说明 |`).
@@ -1136,7 +1141,7 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 3. Type in any Markdown document within the active scope, and diagnostics in the visible viewport will highlight automatically. Hover over or click highlighted text to view replacement options and apply them in place. To check documents outside configured workspaces, enable **Enable Vault-wide Proofreading**.
 4. In any Markdown document except the proofreading dictionary files, select short single-line text and right-click **Add to Proofreading Dictionary** on desktop. You can also assign the command under **Settings → Hotkeys** or add it to Obsidian's mobile toolbar. The first use also prepares the dictionary directory and templates.
 5. Toggle **Punctuation Check** independently in Settings as needed.
-6. To use the downloadable Chinese dictionaries and grammar hints, click **Update Basic Typo Dictionary** or **Update Rule Dictionary** as needed; after downloading the rule dictionary, enable the experimental **“De/Di/De” Grammar Check** manually.
+6. To use the downloadable Chinese dictionaries and grammar hints, click **Update Basic Dictionary** or **Update Grammar Dictionary** as needed; after downloading the rule dictionary, enable the experimental **Chinese De/Di/De (的/地/得) grammar check** manually.
 7. In a suggestion card, choose **Dismiss Here** to hide only that contextual suggestion, or **Never Suggest for Word** to add the word to the global ignored list.
 8. Under **Settings → Proofreading → Ignored Items Management**, review ignored words and contexts, search longer context lists, restore individual items, or clear words, contexts, or all ignored records separately.
 
@@ -1177,7 +1182,7 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 #### Overview
 - **Current Work Info**: Recognized works use the work root's name and total, including chapters inside volumes; eligible chapters without a recognized work can show their immediate parent folder's statistics
 - **Real-Time Statistics**: Displays progress for daily goals and chapter goals
-- **Time Breakdown**: Displays focus time and slack time
+- **Time Breakdown**: Displays focus time and idle time
 - **Historical Charts**: Displays writing data for the last 7 days
 - **Time-Limited Task Progress**: Progress bars and deadline reminders for in-progress tasks, highlighted when goal is met
 
@@ -1190,7 +1195,7 @@ The Workbench **Lore** board offers **Card overview** (the default view), **Appe
 ##### Panel Content
 - **Current Work**: Directory name, total word count
 - **Today's Status**: Daily goal progress, chapter goal progress, time-limited task goal progress
-- **Focus Timer**: Total duration, session writing speed, focus time, slack time
+- **Focus Timer**: Total duration, session writing speed, focus time, idle time
 - **Word Count Statistics**: This week/month/year net increase, cumulative total, 7-day bar chart
 
 Chapter goals, counts, and status summaries follow the current eligible chapter, using the same eligibility rules as word counting without requiring a work marker. The chapter card also shows related foreshadowing, timeline, and lore, with navigation to linked original text when recorded. Chapter information hides for ineligible documents or when all documents close; work context can retain the last recognized work. Focusing sidebar controls keeps the main chapter selected, and work memory survives restarts.
@@ -1201,17 +1206,17 @@ Chapter goals, counts, and status summaries follow the current eligible chapter,
 2. A detailed historical data window opens (using anchored downward dropdown filters)
 3. View statistics for any date; the 30-day bar chart displays a continuous calendar ending today
 
-Click a day in a heatmap or daily bar chart on the homepage, Writing Status panel, or history view to open **Daily Writing Stats**. It shows active hours, total time, focus time, slack time, net words, and writing speed. Deletions reduce net words, which can be negative.
+Click a day in a heatmap or daily bar chart on the homepage, Writing Status panel, or history view to open **Daily Writing Stats**. It shows active hours, total time, focus time, idle time, net words, and writing speed. Deletions reduce net words, which can be negative.
 
 ##### Back Up and Restore History Data (Desktop)
 1. Open **Settings → WebNovel Assistant → Data & Backup**
 2. Under **Export or Restore History Data** at the top, click **Export History Data** and save the JSON backup
 3. After reinstalling the plugin, return to the same location, click **Restore History Data**, and select the backup
-4. After confirmation, the backup's daily word counts, focus time, and slack time replace the current history
+4. After confirmation, the backup's daily word counts, focus time, and idle time replace the current history
 
 > History-only backups do not include plugin settings or sticky notes. Mobile users, and anyone who also needs settings or sticky notes, should continue to back up the complete `data.json` file from the plugin directory.
 
-> **Mobile**: The Writing Status Panel shows focus timing statistics and lets you start or pause tracking with the status button beside Today's Status. The Mobile Floating Word Count & Focus Timer widget controls timing and displays session writing speed after the timer. Session speed divides words added during the session by total duration, including slack time. Its timer filters out screen-off and background time, and data syncs with desktop.
+> **Mobile**: The Writing Status Panel shows focus timing statistics and lets you start or pause tracking with the status button beside Today's Status. The Mobile Floating Word Count & Focus Timer widget controls timing and displays session writing speed after the timer. Session speed divides words added during the session by total duration, including idle time. Its timer filters out screen-off and background time, and data syncs with desktop.
 
 ---
 
@@ -1224,7 +1229,7 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 | Lore, timelines, foreshadowing, tasks, custom proofreading dictionaries | Their vault Markdown documents; plugin-data backups do not replace these files |
 | Word-count cache, downloaded official dictionaries | Device-local caches that can be rebuilt or downloaded again |
 | Native File Recovery snapshots | Current device's Obsidian File Recovery storage; absent from `data.json` and history-backup JSON. Export versions for long-term retention |
-| Object Storage cloud snapshots & backup (Koinu Cloud / self-hosted R2, OSS, S3) | Encrypted chapter snapshots, optional plugin data backup & auto-sync (settings, stats, sticky notes, core story documents, custom proofreading dictionaries, and other workspace Markdown documents), and single-device latest chapter sync; local AES-256-GCM end-to-end encryption is enabled by default for self-hosted storage and enforced for Koinu Cloud, while credentials/passphrases stay in local credential storage (never written to `data.json`) |
+| Object Storage cloud snapshots & backup (Koinu Cloud / self-hosted R2, OSS, S3) | Encrypted chapter snapshots, optional plugin data backup & auto-sync (settings, stats, sticky notes, core story documents, custom proofreading dictionaries, and other workspace Markdown documents), and latest cloud chapter sync; local AES-256-GCM end-to-end encryption is enabled by default for self-hosted storage and enforced for Koinu Cloud, while credentials/passphrases stay in local credential storage (never written to `data.json`) |
 | Fast Note Sync cloud snapshots | When Snapshot Provider is set to Fast Note Sync (sync service), historical versions fetched from your sync server for cross-device comparison, replay, and restoration |
 
 ---
@@ -1235,7 +1240,7 @@ Click a day in a heatmap or daily bar chart on the homepage, Writing Status pane
 
 1. **Choose Snapshot Provider**: Go to **Settings → Data & Backup → Chapter snapshots & data backup** to choose from three providers:
    - **Obsidian File Recovery (Local)** (default): Uses Obsidian's core File Recovery plugin (enable it and wait for initialization; availability depends on its save interval, retention period, and host compatibility).
-   - **Object Storage (OSS / R2 / S3)**: Switch anytime between **Koinu Cloud (zero-config)**—an optional hosted service operated by the plugin author (Koinu Studio) with email OTP or one-time connection code sign-in, a 15-day / 50 MB free trial for new email accounts, a 30-day read-only grace period after expiry, mandatory local end-to-end encryption, and optional multi-vault prefix isolation with no lock-in—and **Self-Hosted Object Storage** (Cloudflare R2, Aliyun OSS, Tencent COS, MinIO, or any S3-compatible private bucket). New chapters, writing progress, and status changes are automatically archived with encryption, with retention pruning by count or days (retention and cleanup policies are shared via the cloud and sync automatically across all devices), integrated into snapshot comparison, replay, and Writing Journey.
+   - **Object Storage (OSS / R2 / S3)**: Switch anytime between **Koinu Cloud (zero-config)**—an optional hosted service operated by the plugin author (Koinu Studio) with email OTP or one-time connection code sign-in, a 15-day / 50 MB free trial for new email accounts, a 30-day read-only grace period after expiry, mandatory local end-to-end encryption, and optional multi-vault prefix isolation with no lock-in—and **Self-Hosted Object Storage** (Cloudflare R2, Aliyun OSS, Tencent COS, MinIO, or any S3-compatible private bucket). New chapters, writing progress, and status changes are automatically archived with encryption, with retention pruning by count or days (retention and cleanup policies are shared via the cloud and sync automatically across all devices), integrated into snapshot comparison, replay, and Writing Journey. Renaming a chapter automatically migrates its cloud snapshot history to the new path so version timelines stay continuous; snapshots of deleted chapters are retained for a 30-day grace period (or your retention days if shorter) before automatic cleanup, and cloud settings also include a two-step **Clean up stale cloud snapshots** tool that automatically protects folders updated within the last 7 days.
    - **Fast Note Sync (sync service)**: If you use the third-party **Fast Note Sync** plugin and its server, configure **Server URL**, **Cloud Vault Name** (leave empty to default to the current vault name), and **API Token** (or click **Read from Plugin** and **Test Connection**) to use cloud history across devices.
 2. Open a Markdown chapter and run **Compare Current Chapter with Snapshot**. You can also select **Compare Snapshot** on a chapter-status event in **Writing Journey**. Events without a recorded snapshot, or snapshots that have expired, show an unavailable message.
 3. Choose the current draft or a retained version on each side. Inspect text changes and YAML attribute differences, navigate between differences, show only differences, swap sides, or use single-side view. Deleted files can still have readable historical snapshots, but have no live current draft.
@@ -1257,7 +1262,7 @@ When the **Object Storage (OSS / R2 / S3)** provider is selected, the following 
 
 - **Encrypted Plugin Data Backup, Auto-Sync & Restore**: Back up writing statistics, sticky notes, plugin settings, core story documents, custom proofreading dictionaries, and other workspace Markdown documents on a schedule, on app background, or manually. Restore automatically creates a local rescue backup first and supports selective module restoration; once auto-backup is enabled, optionally enable per-device **auto-sync** to merge writing stats and Writing Journey while keeping local sticky-note layouts, reviewing conflicts with snapshot-style word-level side-by-side and mobile unified diffs featuring collapsible YAML, a full-text toggle, and diff navigation (also available manually via **Check and sync important cloud data**).
 - **One-Click Bulk Chapter Backup**: Scan and encrypt unbacked-up story chapters in bulk (automatically skips unchanged files and can be cancelled anytime) to establish a cloud baseline. Trigger it from settings or via **Bulk back up story chapters to cloud**.
-- **Single-Device Latest Chapter Sync**: Optionally enable **Auto-sync latest cloud chapters on this device** (stored locally on the device, never written to `data.json`) on a single device such as mobile. On startup or resume, new and unmodified cloud chapters are pulled automatically; if local edits exist, a snapshot-style word-level side-by-side and mobile unified diff modal (with collapsible YAML, a full-text toggle, and diff navigation) lets you overwrite, save a copy, or keep local. You can also pull manually from settings or via **Review and pull latest cloud chapters**.
+- **Latest Cloud Chapter Sync**: Optionally enable **Auto-sync latest cloud chapters on this device** (stored locally on the device along with sync baselines, never written to `data.json`). On startup or resume, new chapters and conflict-free follow-up edits from alternating devices are pulled automatically, and unmodified peer copies of deleted or renamed chapters are safely moved to Trash. For concurrent offline edits, remote deletions with local changes, or local deletions with newer remote updates, a snapshot-style word-level side-by-side and mobile unified diff modal (with collapsible YAML, a full-text toggle, and diff navigation) lets you overwrite, save a copy, move to Trash, restore from cloud, keep local, or keep deleted. You can also pull manually from settings or via **Review and pull latest cloud chapters**.
 
 > **Sync and Backup Scope**: Local native snapshots are available only on the device that created them; they do not sync with `data.json` or Writing Journey. To compare or restore snapshot history across devices, switch to Object Storage or Fast Note Sync under **Settings → Data & Backup → Chapter snapshots & data backup**. A retained journey reference does not guarantee the snapshot text still exists. Export versions you need to keep and back them up separately.
 
@@ -1302,7 +1307,7 @@ When the **Object Storage (OSS / R2 / S3)** provider is selected, the following 
 
 #### How to Use
 1. Open **Plugin Settings → Word Count → Focus Timer & Stats Floating Widget**, enable **Show Focus Timer & Stats Floating Widget**, and select any of the nine stats to display. The floating widget configuration is independent from the immersive mode top bar.
-2. The widget keeps the play/pause button on the left to control focus timing and shows the selected values on the right. Background colors distinguish Total, Focus, and Slack times. Stats wrap when the next value no longer fits, keeping each value on one line.
+2. The widget keeps the play/pause button on the left to control focus timing and shows the selected values on the right. Background colors distinguish Total, Focus, and Idle times. Stats wrap when the next value no longer fits, keeping each value on one line.
 3. Drag to left or right screen edge to trigger edge docking collapse.
 
 > **Tip**: After enabling the floating window, status bar word count is automatically hidden to avoid duplicate display. The focus timer filters out screen-off and background time, and data syncs with desktop.
@@ -1340,7 +1345,7 @@ When the **Object Storage (OSS / R2 / S3)** provider is selected, the following 
 ##### Customize Display Content
 In plugin settings, you can toggle the visibility of:
 - Focus time
-- Slack time
+- Idle time
 - Total duration
 - Current chapter word count and goal
 - Today's goal
@@ -1365,7 +1370,7 @@ For CSS examples and supported selectors, see the [OBS Overlay CSS Guide](OBS_OV
 #### Overview
 - **Multilingual Support**: Simplified Chinese, Traditional Chinese, English, and Japanese (`日本語`), with an option to follow Obsidian
 - **Automatic Language Detection**: Automatically matches a supported language; choose one manually if detection does not match your preference
-- **Seamless Language Switching**: Custom document names are preserved when switching languages, old language documents are automatically matched, and no duplicates are generated
+- **Language Switching Without Duplicate Files**: Custom document names are preserved when switching languages, old language documents are automatically matched, and no duplicates are generated
 - **Cross-Language Document Compatibility**: English mode can recognize old Chinese documents (e.g., `伏笔.md`), and Chinese mode can also recognize English documents
 - **Auto Document Renaming**: When changing the default document name in settings, all old documents under every workspace are automatically renamed in bulk
 
@@ -1543,7 +1548,7 @@ A: In Editing Mode, existing leading spaces or tabs may trigger Obsidian's wrapp
 - **Troubleshooting clue**: Unusual indentation can help you spot leading whitespace, but does not necessarily mean a space was entered by mistake. The plugin's first-line indent changes only the display; it does not automatically add or remove spaces in the text.
 
 ### Q: Why does proofreading miss issues or produce inaccurate or false-positive results?
-A: Proofreading runs entirely locally and does not use AI or online semantic analysis. The official local dictionaries are still growing, so limited coverage can cause missed issues; context-based checks such as De/Di/De and punctuation may also flag proper nouns, fictional phrasing, or ambiguous sentences. Treat every suggestion as a prompt for manual review rather than applying it blindly. Use **Add to Proofreading Dictionary** to add missing entries to your custom dictionaries. Contributions of high-confidence entries and anonymized examples to the repository's `dictionary` branch are also welcome; see the contribution instructions in the Proofreading section.
+A: Proofreading runs entirely locally and does not use AI or online semantic analysis. The official local dictionaries are still growing, so limited coverage can cause missed issues; context-based checks such as Chinese De/Di/De (的/地/得) and punctuation may also flag proper nouns, fictional phrasing, or ambiguous sentences. Treat every suggestion as a prompt for manual review rather than applying it blindly. Use **Add to Proofreading Dictionary** to add missing entries to your custom dictionaries. Contributions of high-confidence entries and anonymized examples to the repository's `dictionary` branch are also welcome; see the contribution instructions in the Proofreading section.
 
 ### Q: Why did history or sticky notes fail to sync through Obsidian Sync, and has this been fixed?
 A: Older plugin versions stored history, sticky notes, and caches in additional JSON files, while Obsidian Sync primarily recognizes a third-party plugin's `data.json`. This could sync settings without syncing history or notes. The latest plugin now stores settings, writing history, and sticky notes together in `data.json`, and performs a one-time migration from old files when the corresponding data has not yet been migrated. `cache-data.json` and downloaded official dictionaries remain device-local because they can be rebuilt or downloaded again. Update every device to the latest version, wait for Obsidian Sync to finish, and then reload the plugin. Before uninstalling, reinstalling, or working on mobile, backing up the complete `data.json` is still recommended.
@@ -1577,9 +1582,9 @@ A: First focus a Markdown document, then search for **Open Chapter Overview** or
 
 ### Q: Lore highlights / hover popovers do not appear, or Workbench shows "No lore entries"?
 A:
-1. **Check Workspace Folders Setting (Common Misconfiguration)**:
-   - **Single Book / Vault-wide Novel Project**: If your entire vault is dedicated to writing, **leave the "Workspace Folders" setting empty**.
-   - **Multiple Works in a Library**: Enter parent directories such as `Novels/`, one per line, rather than an individual work or volume. For works under nested categories, use Novel Info or lore-folder markers to identify the work root so chapters and lore share the same work context.
+1. **Check Work Folder & Workspace Folders Setting (Common Misconfiguration)**:
+   - **Single Book / Work Folder at Vault Root**: Even if your vault is dedicated to a single novel, you **must still create a dedicated work folder** (e.g., `My Novel/`) to hold its chapters, `Novel Info.md`, `Lore/`, etc.—do not place them directly in the vault root, as the vault root itself is never recognized as a work. Keep **"Workspace Folders" empty** in this layout, and do not enter `My Novel` itself as a workspace folder.
+   - **Works Inside a Parent Library Folder (Recommended)**: Enter parent directories such as `Novels/`, one per line, rather than an individual work or volume. For works under nested categories, use Novel Info or lore-folder markers to identify the work root so chapters and lore share the same work context.
 2. **Verify Lore Folder & Entry Format**:
    - Lore markdown files must be placed inside the `Lore/` (or `设定/`) directory under the book root.
    - Use `## Level 2 Headings` for entries in category documents. A document without level-two headings becomes one entry named after its file. Add aliases in the content as needed. Check that **Settings → Writing Tools → Enable Lore Hover Cards** is enabled (turning it off disables both inline dashed underlines and hover popovers).

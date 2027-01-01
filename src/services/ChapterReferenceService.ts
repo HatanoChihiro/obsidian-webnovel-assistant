@@ -618,7 +618,8 @@ export class ChapterReferenceService {
 	private settingsKey(): string {
 		return JSON.stringify([this.plugin.settings.timeline, this.plugin.settings.foreshadowing,
 			this.plugin.settings.workspaceFolders, this.plugin.settings.enableStrictChapterMode,
-			this.plugin.settings.chapterNamingRules, this.plugin.settings.loreFolderName, this.plugin.settings.novelInfo]);
+			this.plugin.settings.strictChapterExceptions, this.plugin.settings.chapterNamingRules,
+			this.plugin.settings.loreFolderName, this.plugin.settings.novelInfo]);
 	}
 	private checkSettings(): void {
 		const key = this.settingsKey();

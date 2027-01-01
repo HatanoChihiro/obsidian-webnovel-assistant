@@ -204,9 +204,7 @@ function renderSnapshotSourceSettings(ctx: SettingsTabContext, containerEl: HTML
 				cloudDataBackupService: ctx.plugin.services?.getOptional?.('CloudDataBackupService'),
 				cloudChapterRelayService: ctx.plugin.services?.getOptional?.('CloudChapterRelayService'),
 				cloudDataSyncService: ctx.plugin.services?.getOptional?.('CloudDataSyncService'),
-				getEligibleChapterFiles: () => ctx.app.vault
-					.getMarkdownFiles()
-					.filter(file => ctx.plugin.cacheManager.isEligibleForChapterList(file)),
+				getEligibleChapterFiles: () => ctx.plugin.getTrackedMarkdownFiles(false),
 				clearCloudCache,
 				saveSettings: () => ctx.plugin.saveSettings(),
 				rerender: () => ctx.renderActiveTabContent(),

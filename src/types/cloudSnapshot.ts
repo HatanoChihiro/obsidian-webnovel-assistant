@@ -248,12 +248,49 @@ export interface CloudRecentChapterEntry {
 	deviceTag: string;
 	digest: string;
 	charCount: number;
+	baseDigests?: string[];
+}
+
+export interface CloudDeletedChapterEntry {
+	path: string;
+	pathHash: string;
+	deletedAt: number;
+	deviceTag: string;
+	deletedDigest?: string;
 }
 
 export interface CloudRecentChaptersIndex {
 	version: 1;
 	updatedAt: number;
 	entries: CloudRecentChapterEntry[];
+	deleted?: CloudDeletedChapterEntry[];
+}
+
+export interface CloudRecentChaptersIndexState {
+	entries: CloudRecentChapterEntry[];
+	deleted: CloudDeletedChapterEntry[];
+}
+
+export interface CloudOrphanChapterGroup {
+	pathHash: string;
+	objectKeys: string[];
+	snapshotCount: number;
+	totalBytes: number;
+	latestTs: number;
+}
+
+export interface CloudOrphanScanResult {
+	totalCloudChapters: number;
+	orphanGroups: CloudOrphanChapterGroup[];
+	orphanSnapshotCount: number;
+	orphanTotalBytes: number;
+	protectedRecentGroups: number;
+}
+
+export interface CloudOrphanCleanupResult {
+	deletedGroups: number;
+	deletedObjects: number;
+	freedBytes: number;
 }
 
 export interface CloudBulkInitProgress {
@@ -274,7 +311,17 @@ export interface CloudBulkInitResult {
 	errors: Array<{ path: string; error: string }>;
 }
 
-export type CloudRelayItemStatus = 'new-file' | 'auto-updatable' | 'conflict' | 'up-to-date';
+export type CloudRelayItemStatus =
+	| 'new-file'
+	| 'auto-updatable'
+	| 'auto-deletable'
+	| 'conflict'
+	| 'up-to-date';
+
+export type CloudRelayConflictReason =
+	| 'both-modified'
+	| 'deleted-locally-modified-remotely'
+	| 'deleted-remotely-modified-locally';
 
 export interface CloudRelayCheckItem {
 	entry: CloudRecentChapterEntry;
@@ -282,11 +329,14 @@ export interface CloudRelayCheckItem {
 	localExists: boolean;
 	localDigest?: string;
 	localCharCount?: number;
+	deletedEntry?: CloudDeletedChapterEntry;
+	conflictReason?: CloudRelayConflictReason;
 }
 
 export interface CloudRelaySyncResult {
 	checked: number;
 	autoApplied: CloudRecentChapterEntry[];
+	autoDeleted: CloudDeletedChapterEntry[];
 	conflicts: CloudRelayCheckItem[];
 	upToDateCount: number;
 	errors: Array<{ path: string; error: string }>;

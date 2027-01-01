@@ -3,6 +3,7 @@ import { Platform, Setting } from 'obsidian';
 import {
 	DEFAULT_CLOUD_S3_SNAPSHOT_SETTINGS,
 	type CloudConfigBundlePayload,
+	type CloudOrphanScanResult,
 	type CloudS3ProviderPreset,
 	type CloudS3SnapshotSettings,
 	type CloudStorageMode,
@@ -22,6 +23,7 @@ import {
 	normalizeOfficialVaultPrefix,
 } from '../../services/cloud/OfficialCloudStorageAdapter';
 import { showImportantNotice } from '../../services/PluginNoticeService';
+import { getDestructiveButtonClass } from '../../utils/ui';
 import { CloudConfigBundleModal } from './CloudConfigBundleModal';
 import { CloudBackupRestoreModal } from './CloudBackupRestoreModal';
 import { CloudLatestChapterSyncModal } from './CloudLatestChapterSyncModal';
@@ -1003,6 +1005,136 @@ export function renderCloudS3SnapshotSettings(
 				await ctx.saveSettings();
 				scheduleRetentionPolicyPush();
 			}));
+
+	if (ctx.cloudSnapshotService && ctx.getEligibleChapterFiles) {
+		let pendingOrphanScan: CloudOrphanScanResult | null = null;
+		let orphanBusy = false;
+		let scanBtnRef: HTMLButtonElement | null = null;
+		let deleteBtnRef: HTMLButtonElement | null = null;
+
+		const orphanSetting = new Setting(containerEl)
+			.setName(t('setting.cloud-orphan-cleanup'))
+			.setDesc(t('setting.cloud-orphan-cleanup-desc'));
+
+		const orphanStatusEl = orphanSetting.descEl.createDiv({ cls: 'wn-cloud-inline-status' });
+
+		const syncOrphanButtons = () => {
+			if (scanBtnRef) {
+				scanBtnRef.disabled = orphanBusy;
+			}
+			if (deleteBtnRef) {
+				const hasOrphans = Boolean(pendingOrphanScan && pendingOrphanScan.orphanGroups.length > 0);
+				deleteBtnRef.disabled = orphanBusy || !hasOrphans;
+				deleteBtnRef.toggleClass('wn-cloud-hidden', !hasOrphans);
+			}
+		};
+
+		orphanSetting.addButton(button => {
+			scanBtnRef = button.buttonEl;
+			button
+				.setButtonText(t('setting.cloud-orphan-scan-btn'))
+				.onClick(async () => {
+					if (orphanBusy || !ctx.cloudSnapshotService || !ctx.getEligibleChapterFiles) return;
+					orphanBusy = true;
+					pendingOrphanScan = null;
+					syncOrphanButtons();
+					orphanStatusEl.removeClass('mod-warning');
+					orphanStatusEl.setText(t('setting.cloud-orphan-scanning'));
+					try {
+						const activePaths = ctx.getEligibleChapterFiles().map(f => f.path);
+						const scan = await ctx.cloudSnapshotService.scanOrphanSnapshots(activePaths);
+						if (!orphanStatusEl.isConnected) return;
+						pendingOrphanScan = scan;
+						if (scan.orphanGroups.length === 0) {
+							orphanStatusEl.setText(
+								scan.protectedRecentGroups > 0
+									? t('setting.cloud-orphan-none-protected', {
+										protected: scan.protectedRecentGroups,
+									})
+									: t('setting.cloud-orphan-none')
+							);
+						} else {
+							const sizeLabel = formatBytesMb(scan.orphanTotalBytes);
+							orphanStatusEl.setText(
+								scan.protectedRecentGroups > 0
+									? t('setting.cloud-orphan-found-protected', {
+										chapters: scan.orphanGroups.length,
+										snapshots: scan.orphanSnapshotCount,
+										size: sizeLabel,
+										protected: scan.protectedRecentGroups,
+									})
+									: t('setting.cloud-orphan-found', {
+										chapters: scan.orphanGroups.length,
+										snapshots: scan.orphanSnapshotCount,
+										size: sizeLabel,
+									})
+							);
+						}
+					} catch (err) {
+						if (!orphanStatusEl.isConnected) return;
+						const msg = t('notice.cloud-orphan-cleanup-failed', {
+							error: mode === 'official'
+								? formatOfficialCloudError(err)
+								: (err instanceof Error ? err.message : String(err)),
+						});
+						orphanStatusEl.addClass('mod-warning');
+						orphanStatusEl.setText(msg);
+						showImportantNotice(msg);
+					} finally {
+						orphanBusy = false;
+						if (orphanStatusEl.isConnected) {
+							syncOrphanButtons();
+						}
+					}
+				});
+		});
+
+		orphanSetting.addButton(button => {
+			deleteBtnRef = button.buttonEl;
+			button
+				.setButtonText(t('setting.cloud-orphan-delete-btn'))
+				.setClass(getDestructiveButtonClass())
+				.onClick(async () => {
+					if (orphanBusy || !pendingOrphanScan || pendingOrphanScan.orphanGroups.length === 0 || !ctx.cloudSnapshotService) {
+						return;
+					}
+					const groups = pendingOrphanScan.orphanGroups;
+					orphanBusy = true;
+					syncOrphanButtons();
+					orphanStatusEl.removeClass('mod-warning');
+					orphanStatusEl.setText(t('setting.cloud-orphan-deleting'));
+					try {
+						const res = await ctx.cloudSnapshotService.deleteOrphanSnapshots(groups);
+						pendingOrphanScan = null;
+						if (!orphanStatusEl.isConnected) return;
+						const msg = t('notice.cloud-orphan-cleanup-done', {
+							chapters: res.deletedGroups,
+							snapshots: res.deletedObjects,
+							size: formatBytesMb(res.freedBytes),
+						});
+						orphanStatusEl.setText(msg);
+						showImportantNotice(msg);
+					} catch (err) {
+						if (!orphanStatusEl.isConnected) return;
+						const msg = t('notice.cloud-orphan-cleanup-failed', {
+							error: mode === 'official'
+								? formatOfficialCloudError(err)
+								: (err instanceof Error ? err.message : String(err)),
+						});
+						orphanStatusEl.addClass('mod-warning');
+						orphanStatusEl.setText(msg);
+						showImportantNotice(msg);
+					} finally {
+						orphanBusy = false;
+						if (orphanStatusEl.isConnected) {
+							syncOrphanButtons();
+						}
+					}
+				});
+		});
+
+		syncOrphanButtons();
+	}
 
 	// 5. 重要数据自动备份与分块恢复
 	containerEl.createDiv({

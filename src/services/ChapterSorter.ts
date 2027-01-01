@@ -5,13 +5,14 @@ import { CHINESE_NUMBERS } from '../constants';
 import type { AccurateCountSettings, ChapterNamingRule } from '../types/settings';
 
 import { getDefaultFileName, getDefaultFileNameCandidates } from '../i18n/data-keys';
+import { isLoreFileExplicitlyInStrictException } from '../utils/path';
 
 const ZH_NUMERIC_COLLATOR = new Intl.Collator('zh-CN', { numeric: true });
 
 export type ChapterSorterSettings = Pick<
 	AccurateCountSettings,
 	'homepagePath' | 'loreFolderName' | 'enableStrictChapterMode' | 'customSortOrder'
->;
+> & Partial<Pick<AccurateCountSettings, 'strictChapterExceptions'>>;
 
 export interface ChapterSorterContext {
 	settings: ChapterSorterSettings;
@@ -147,15 +148,15 @@ export class ChapterSorter {
 
 		const loreCandidates = targetFiles.length > 0 ? this.buildLoreCandidates(plugin) : undefined;
 		targetFiles = targetFiles.filter(f => {
-			// 设定文件夹下的文件默认不认定为章节（也不受章节命名规则影响），除非用户主动设为例外
+			// 设定文件夹下的文件默认不认定为章节（也不受章节命名规则影响），仅当严格模式开启且例外目录显式指向设定目录或其子路径时才放行
 			if (this.isInLoreFolder(f, plugin, loreCandidates)) {
-				return plugin.isFileInStrictChapterException(f);
+				return isLoreFileExplicitlyInStrictException(f.path, plugin.settings);
 			}
-			const isChapter = this.isChapterFile(f.basename);
-			// 如果是未被显式识别/命名为章节的功能性文档，严禁参与章节合并
-			if (this.isFunctionalDoc(f, plugin) && !isChapter) {
+			// 功能性文档（作品信息、伏笔、时间线、任务、创作主页、合并章节产物等）始终不认定为章节
+			if (this.isFunctionalDoc(f, plugin)) {
 				return false;
 			}
+			const isChapter = this.isChapterFile(f.basename);
 			if (plugin.settings.enableStrictChapterMode) {
 				return isChapter || plugin.isFileInStrictChapterException(f);
 			}
@@ -195,14 +196,20 @@ export class ChapterSorter {
 						rawFiles.push(file);
 					}
 				});
-			} else if (typeof app.vault.getMarkdownFiles === 'function') {
+			} else if (typeof app.vault.getRoot === 'function') {
 				const prefix = `${folderPath}/`;
-				for (const f of app.vault.getMarkdownFiles()) {
-					if (f.path.startsWith(prefix)) rawFiles.push(f);
-				}
+				Vault.recurseChildren(app.vault.getRoot(), (file: TAbstractFile) => {
+					if (file instanceof TFile && file.extension === 'md' && file.path.startsWith(prefix)) {
+						rawFiles.push(file);
+					}
+				});
 			}
-		} else if (typeof app.vault.getMarkdownFiles === 'function') {
-			rawFiles.push(...app.vault.getMarkdownFiles());
+		} else if (typeof app.vault.getRoot === 'function') {
+			Vault.recurseChildren(app.vault.getRoot(), (file: TAbstractFile) => {
+				if (file instanceof TFile && file.extension === 'md') {
+					rawFiles.push(file);
+				}
+			});
 		}
 
 		const loreNames = new Set<string>([

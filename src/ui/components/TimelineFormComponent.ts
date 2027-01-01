@@ -29,6 +29,7 @@ export type TimelineFormSettings = ChapterSorterSettings & Pick<AccurateCountSet
 export interface TimelineFormContext extends ChapterSorterContext {
 	settings: TimelineFormSettings;
 	characterManager?: Pick<CharacterManager, 'getCharactersForBook' | 'getCharacterFile' | 'getLoreEntriesInFileOrder'>;
+	timelineManager?: { getTimelineFile?: (folderPath?: string) => { path: string } | null };
 }
 
 export interface TimelineFormOptions {
@@ -213,10 +214,18 @@ export class TimelineFormComponent {
 		}
 
 		// 事件列表容器先准备数据
+		const timelineSourcePath = context.timelineManager?.getTimelineFile?.(folderPath)?.path;
 		const targetFiles = ChapterSorter.getAllChapters(app, context, folderPath);
-		const chapterReferenceIndex = ChapterSorter.createReferenceIndex(app, context, folderPath, { eligibleChapters: targetFiles });
+		const chapterReferenceIndex = ChapterSorter.createReferenceIndex(app, context, folderPath, {
+			eligibleChapters: targetFiles,
+			sourcePath: timelineSourcePath
+		});
 		const chapterOptions = targetFiles.map(file => {
-			const value = ChapterSorter.generateChapterLinktext(app, context, file, folderPath, { eligibleChapters: targetFiles, useAlias: false });
+			const value = ChapterSorter.generateChapterLinktext(app, context, file, folderPath, {
+				sourcePath: timelineSourcePath,
+				eligibleChapters: targetFiles,
+				useAlias: false
+			});
 			const volume = getFileVolumePath(file, folderPath);
 			const label = volume ? `${file.basename} (${volume})` : file.basename;
 			return { file, value, label };

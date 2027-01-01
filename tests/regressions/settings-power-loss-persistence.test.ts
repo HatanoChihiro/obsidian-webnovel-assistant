@@ -17,7 +17,6 @@ vi.mock('obsidian', async () => {
 import { SettingsManager } from '../../src/core/SettingsManager';
 import { AccurateCountSettingTab } from '../../src/ui/SettingsTab';
 import { DEFAULT_SETTINGS } from '../../src/constants';
-import type { DesktopFsDeps } from '../../src/utils/atomicFileWrite';
 
 beforeAll(() => {
 	(globalThis as unknown as { window: typeof globalThis }).window = globalThis;
@@ -25,9 +24,8 @@ beforeAll(() => {
 
 const cloneDefaults = () => JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 
-function createInMemoryAdapter(files: Map<string, string>, basePath?: string) {
+function createInMemoryAdapter(files: Map<string, string>) {
 	return {
-		getBasePath: basePath ? () => basePath : undefined,
 		exists: vi.fn(async (p: string) => files.has(p)),
 		read: vi.fn(async (p: string) => {
 			const content = files.get(p);
@@ -47,7 +45,7 @@ async function flushMicrotasks(turns = 10): Promise<void> {
 }
 
 describe('SettingsManager power-loss safe persistence & single atomic backup', () => {
-	it('writes data.json via plugin.saveData with desktop fsync, keeps only data.json.bak, and cleans orphan temp files on startup', async () => {
+	it('writes data.json via plugin.saveData, atomically replaces data.json.bak via vault.adapter, and cleans orphan temp files on startup', async () => {
 		const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-atomic-settings-'));
 		try {
 			const relDir = '.obsidian/plugins/webnovel-assistant';
@@ -65,13 +63,30 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 			fs.writeFileSync(dataAbs, JSON.stringify(initial, null, 2), 'utf8');
 
 			const adapter = {
-				getBasePath: () => tmpVault,
 				exists: async (p: string) => fs.existsSync(path.join(tmpVault, p)),
 				read: async (p: string) => fs.promises.readFile(path.join(tmpVault, p), 'utf8'),
 				write: async (p: string, data: string) => {
 					const full = path.join(tmpVault, p);
 					await fs.promises.mkdir(path.dirname(full), { recursive: true });
 					await fs.promises.writeFile(full, data, 'utf8');
+				},
+				rename: async (oldPath: string, newPath: string) => {
+					await fs.promises.rename(path.join(tmpVault, oldPath), path.join(tmpVault, newPath));
+				},
+				remove: async (p: string) => {
+					await fs.promises.unlink(path.join(tmpVault, p));
+				},
+				list: async (dir: string) => {
+					const fullDir = path.join(tmpVault, dir);
+					const entries = await fs.promises.readdir(fullDir, { withFileTypes: true });
+					const filesList: string[] = [];
+					const foldersList: string[] = [];
+					for (const entry of entries) {
+						const rel = `${dir}/${entry.name}`;
+						if (entry.isDirectory()) foldersList.push(rel);
+						else filesList.push(rel);
+					}
+					return { files: filesList, folders: foldersList };
 				}
 			};
 			const saveData = vi.fn(async (snapshot: Record<string, unknown>) => {
@@ -84,9 +99,7 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 				saveData
 			};
 
-			const manager = new SettingsManager(plugin as never, cloneDefaults(), {
-				desktopFsDeps: { fs, path }
-			});
+			const manager = new SettingsManager(plugin as never, cloneDefaults());
 			const loaded = await manager.loadSettings();
 			await flushMicrotasks(20);
 			await new Promise<void>(resolve => setTimeout(resolve, 30));
@@ -111,57 +124,49 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 		}
 	});
 
-	it('calls fsync before close and rename on data.json.bak, fsyncs data.json via r+ after saveData, retries transient EBUSY/EPERM, and falls back after persistent failure', async () => {
+	it('writes temp file before adapter.rename on data.json.bak, retries transient EBUSY/EPERM, and falls back to adapter.write after persistent failure', async () => {
 		const callOrder: string[] = [];
 		let renameAttempts = 0;
-		const unlinkPaths: string[] = [];
+		const removedPaths: string[] = [];
 		let renameMode: 'pass' | 'transient' | 'always-fail' = 'pass';
 		let captureOrder = false;
-
-		const createMockDeps = (): DesktopFsDeps => ({
-			fs: {
-				promises: {
-					open: vi.fn(async (p: string, flags: string) => ({
-						writeFile: vi.fn(async () => {
-							if (captureOrder && flags === 'w') callOrder.push('writeFile');
-						}),
-						sync: vi.fn(async () => {
-							if (captureOrder && flags === 'w') callOrder.push('sync');
-							if (captureOrder && flags === 'r+' && p.endsWith('/data.json')) callOrder.push('fsync-data');
-						}),
-						close: vi.fn(async () => {
-							if (captureOrder && flags === 'w') callOrder.push('close');
-							if (captureOrder && flags === 'r+' && p.endsWith('/data.json')) callOrder.push('close-data');
-						})
-					})),
-					rename: vi.fn(async () => {
-						renameAttempts += 1;
-						if (captureOrder) callOrder.push(`rename#${renameAttempts}`);
-						if (renameMode === 'always-fail' || (renameMode === 'transient' && renameAttempts <= 2)) {
-							const err = new Error('locked') as Error & { code: string };
-							err.code = renameAttempts === 1 ? 'EBUSY' : 'EPERM';
-							throw err;
-						}
-					}),
-					unlink: vi.fn(async (p: string) => {
-						unlinkPaths.push(p);
-					}),
-					mkdir: vi.fn(async () => undefined),
-					readdir: vi.fn(async () => [])
-				}
-			},
-			path: {
-				join: (...parts: string[]) => parts.join('/'),
-				dirname: (p: string) => p.slice(0, p.lastIndexOf('/')) || '/'
-			}
-		});
 
 		const relDir = '.obsidian/plugins/webnovel-assistant';
 		const dataPath = `${relDir}/data.json`;
 		const initial = cloneDefaults();
 		initial.defaultGoal = 2000;
 		const files = new Map<string, string>([[dataPath, JSON.stringify(initial)]]);
-		const adapter = createInMemoryAdapter(files, '/mock/vault');
+		const adapter = {
+			exists: vi.fn(async (p: string) => files.has(p)),
+			read: vi.fn(async (p: string) => {
+				const content = files.get(p);
+				if (content === undefined) throw new Error('ENOENT');
+				return content;
+			}),
+			write: vi.fn(async (p: string, content: string) => {
+				if (captureOrder && p.endsWith('.tmp')) callOrder.push('writeTmp');
+				files.set(p, content);
+			}),
+			rename: vi.fn(async (oldPath: string, newPath: string) => {
+				renameAttempts += 1;
+				if (captureOrder) callOrder.push(`rename#${renameAttempts}`);
+				if (renameMode === 'always-fail' || (renameMode === 'transient' && renameAttempts <= 2)) {
+					const err = new Error('locked') as Error & { code: string };
+					err.code = renameAttempts === 1 ? 'EBUSY' : 'EPERM';
+					throw err;
+				}
+				const content = files.get(oldPath);
+				if (content !== undefined) {
+					files.set(newPath, content);
+					files.delete(oldPath);
+				}
+			}),
+			remove: vi.fn(async (p: string) => {
+				removedPaths.push(p);
+				files.delete(p);
+			}),
+			list: vi.fn(async () => ({ files: [], folders: [] }))
+		};
 		const saveData = vi.fn(async (snapshot: Record<string, unknown>) => {
 			if (captureOrder) callOrder.push('saveData');
 			files.set(dataPath, JSON.stringify(snapshot));
@@ -173,10 +178,9 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 			saveData
 		};
 
-		// Case 1: backup retries transient EBUSY/EPERM and succeeds on 3rd rename; data.json uses saveData + r+ fsync
+		// Case 1: backup retries transient EBUSY/EPERM and succeeds on 3rd rename; data.json uses saveData
 		const retryManager = new SettingsManager(plugin as never, cloneDefaults(), {
-			backupIntervalMs: 0,
-			desktopFsDeps: createMockDeps()
+			backupIntervalMs: 0
 		});
 		const loaded = await retryManager.loadSettings();
 		await flushMicrotasks(20);
@@ -196,11 +200,8 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 		await retryManager.saveSettings();
 		await retryManager.flush();
 
-		expect(callOrder.indexOf('writeFile')).toBeLessThan(callOrder.indexOf('sync'));
-		expect(callOrder.indexOf('sync')).toBeLessThan(callOrder.indexOf('close'));
-		expect(callOrder.indexOf('close')).toBeLessThan(callOrder.indexOf('rename#1'));
-		expect(callOrder.indexOf('saveData')).toBeLessThan(callOrder.indexOf('fsync-data'));
-		expect(callOrder.indexOf('fsync-data')).toBeLessThan(callOrder.indexOf('close-data'));
+		expect(callOrder.indexOf('writeTmp')).toBeLessThan(callOrder.indexOf('rename#1'));
+		expect(callOrder.indexOf('rename#3')).toBeLessThan(callOrder.indexOf('saveData'));
 		expect(renameAttempts).toBe(3);
 		expect(saveData).toHaveBeenCalledTimes(2);
 
@@ -208,8 +209,7 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 		captureOrder = false;
 		renameMode = 'pass';
 		const fallbackManager = new SettingsManager(plugin as never, cloneDefaults(), {
-			backupIntervalMs: 0,
-			desktopFsDeps: createMockDeps()
+			backupIntervalMs: 0
 		});
 		const loaded2 = await fallbackManager.loadSettings();
 		await flushMicrotasks(20);
@@ -222,15 +222,15 @@ describe('SettingsManager power-loss safe persistence & single atomic backup', (
 		adapter.write.mockClear();
 		saveData.mockClear();
 		renameAttempts = 0;
-		unlinkPaths.length = 0;
+		removedPaths.length = 0;
 		renameMode = 'always-fail';
 
 		loaded2.defaultGoal = 2900;
 		await fallbackManager.saveSettings();
 		await fallbackManager.flush();
 
-		expect(unlinkPaths.some(p => p.endsWith('.tmp'))).toBe(true);
-		expect(adapter.write).toHaveBeenCalled();
+		expect(removedPaths.some(p => p.endsWith('.tmp'))).toBe(true);
+		expect(adapter.write).toHaveBeenCalledWith(`${relDir}/data.json.bak`, expect.any(String));
 		expect(saveData).toHaveBeenCalledTimes(1);
 		expect(JSON.parse(files.get(dataPath)!).defaultGoal).toBe(2900);
 	});

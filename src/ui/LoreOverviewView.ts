@@ -8,7 +8,7 @@ import type { AccurateCountSettings } from '../types/settings';
 import { VIEW_TYPES } from '../constants';
 import { t } from '../i18n';
 import type { CurrentBookContextPlugin } from '../utils/path';
-import { getCurrentBookContext, findBookRoot } from '../utils/path';
+import { getCurrentBookContext, findBookRoot, isLoreFileExplicitlyInStrictException } from '../utils/path';
 import { LoreBoardRenderer, type LoreBoardCardsPlugin } from './components/LoreBoardRenderer';
 import type { LoreCardSortKey } from './components/lore/LoreSortToolbar';
 import { getLoreAliasesForBook, WorkbenchFilterIndex, rememberWorkbenchSearchHistory } from '../services/WorkbenchFilterIndex';
@@ -49,7 +49,7 @@ export type LoreOverviewSettings = Pick<
 	| 'loreCardHoverPreview'
 	| 'loreCardPreviewPersistent'
 	| 'loreCardPreviewMaxCount'
-> & Partial<Pick<AccurateCountSettings, 'enableStrictChapterMode' | 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState' | 'workbenchSearchHistory' | 'hoverCardDelays'>>;
+> & Partial<Pick<AccurateCountSettings, 'enableStrictChapterMode' | 'strictChapterExceptions' | 'enableSmartChapterSort' | 'customSortOrder' | 'loreBoardState' | 'workbenchSearchHistory' | 'hoverCardDelays'>>;
 
 export type LoreOverviewHomepageManager = Pick<HomepageManager, 'getNovelFolders' | 'getHomepageFilePath'>;
 
@@ -415,7 +415,7 @@ export class LoreOverviewView extends ItemView {
 		const lorePath = this.plugin.settings?.loreFolderName || t('common.default-lore-folder-name');
 		return bookFiles.filter(file => {
 			if (file.path.includes(`/${lorePath}/`) || file.path.startsWith(`${lorePath}/`)) {
-				return Boolean(this.plugin.isFileInStrictChapterException?.(file));
+				return isLoreFileExplicitlyInStrictException(file.path, this.plugin.settings);
 			}
 			if (this.plugin.settings?.enableStrictChapterMode
 				&& !ChapterSorter.isChapterFile(file.name)
